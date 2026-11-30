@@ -2,7 +2,7 @@
 
 ## Overview
 
-The City Model is the pure logic core of Nocity. It transforms plain Markdown notes into a deterministic description of a neon city, with no rendering, storage, or UI concerns. It lives entirely in `src/core` and obeys the project rule that this layer is pure TypeScript: no DOM, no PlayCanvas, no IndexedDB, no `Date.now()`, and no `Math.random()`. All randomness comes from a seeded pseudo-random number generator (mulberry32) fed a 32-bit FNV-1a hash of a stable thread identifier.
+The City Model is the pure logic core of Nocity. It transforms plain Markdown notes into a deterministic description of a cozy neon city, with no rendering, storage, or UI concerns. It lives entirely in `src/core` and obeys the project rule that this layer is pure TypeScript: no DOM, no PlayCanvas, no IndexedDB, no `Date.now()`, and no `Math.random()`. All randomness comes from a seeded pseudo-random number generator (mulberry32) fed a 32-bit FNV-1a hash of a stable thread identifier.
 
 The feature delivers five pure functions and their supporting helpers:
 
@@ -10,7 +10,7 @@ The feature delivers five pure functions and their supporting helpers:
 2. `serializeEntry(entry)` writes an `Entry` back to Markdown note text.
 3. `reduceThreads(entries)` groups entries into `Thread` values and computes floor count, beacon state, reopened-floor indices, and waiting status.
 4. `resolveLots(threads)` assigns each thread a stable tile `Lot`, keeping existing positions and resolving conflicts deterministically.
-5. `generateDescriptor(input)` produces a renderer-friendly `Descriptor` whose shape fields depend only on the thread identifier.
+5. `generateDescriptor(input)` produces a renderer-friendly `Descriptor` whose shape fields, including the `archetype` and `decorSeed` used by the building kit, depend only on the thread identifier.
 
 The design is scoped for a solo beginner to finish in about one working day. It favors small, single-responsibility modules, plain data records over classes, and a handful of focused property tests over broad test suites.
 
@@ -25,7 +25,7 @@ The core promise is **"Your city never moves."** Importing the same notes in any
 ### Key references used in this design
 
 - Steering: `tech.md` (pure-core rules, `yaml`, Vitest + fast-check), `structure.md` (one-way data flow, tests next to code), `product.md` (visual grammar: building = thread, floor = entry, marked floor = reopen, beacon = explained).
-- `docs/decisions.md` entries #11-#21, which lock the constants and the conflict rule used below.
+- `docs/decisions.md` entries #11-#21, which lock the constants and the conflict rule used below, and #27, which adds the archetype and decoration seed.
 - `docs/implementation-plan.md` Task 3, which names the five functions, the sample set, and properties P1-P7.
 
 ## Architecture
@@ -205,6 +205,11 @@ export function mulberry32(seed: number): () => number;   // each call returns a
 ```ts
 export type RoofStyle = 'flat' | 'pitched' | 'stepped' | 'antenna';
 
+export type Archetype =
+  | 'shophouse' | 'apartment' | 'cafe' | 'slim-tower' | 'garden-house' | 'market-stack';
+
+export const ARCHETYPES: readonly Archetype[]; // fixed table of six, in this order
+
 export interface ThreadShapeInput {
   thread: string;
   floors: number;
@@ -224,6 +229,8 @@ export interface Descriptor {
   paletteIndex: number;      // 0..PALETTE_COUNT-1, base structure color
   accentIndex: number;       // 0..ACCENT_COUNT-1, neon accent
   roofStyle: RoofStyle;
+  archetype: Archetype;      // base building style, ambient only
+  decorSeed: number;         // unsigned 32-bit integer for the building kit
 
   // Content fields: from thread state. Change as entries are added.
   floors: number;            // 1..12
@@ -344,9 +351,17 @@ floorHeight    = 0.90 + rng() * 0.40
 paletteIndex   = floor(rng() * PALETTE_COUNT)
 accentIndex    = floor(rng() * ACCENT_COUNT)
 roofStyle      = ROOF_STYLES[floor(rng() * ROOF_STYLES.length)]
+archetype      = ARCHETYPES[floor(rng() * ARCHETYPES.length)]
+decorSeed      = floor(rng() * 2^32)          // unsigned 32-bit integer
 ```
 
 Content and label fields are copied from the input. The draw order is fixed, so the shape is a pure function of the thread id.
+
+`archetype` and `decorSeed` are drawn last (Requirement 6.10). Appending draws to a mulberry32 sequence leaves the earlier draws unchanged, so every existing thread keeps its footprint, floor height, palette, accent, and roof style.
+
+The `ARCHETYPES` table stays at six entries in a fixed order even if the building kit ships fewer archetype modules. The renderer maps an archetype without a module to a fallback archetype. Changing the table size or order would change the archetype of existing threads, so the table is locked like the other constants.
+
+`decorSeed` is the only input the building kit needs for decorations. The kit derives each floor's decorations from `decorSeed` and the floor index, so adding a floor never changes the decorations of the floors below it. That rule belongs to the `building-kit` spec; the City_Model only supplies the seed.
 
 ## Correctness Properties
 
@@ -378,9 +393,9 @@ A property is a characteristic or behavior that should hold true across all vali
 
 ### Property 5: Body text does not change shape
 
-*For any* thread, changing only entry body text (and therefore the body-derived content, not the thread id) leaves the Descriptor shape fields (`footprintWidth`, `footprintDepth`, `floorHeight`, `paletteIndex`, `accentIndex`, `roofStyle`) unchanged.
+*For any* thread, changing only entry body text (and therefore the body-derived content, not the thread id) leaves the Descriptor shape fields (`footprintWidth`, `footprintDepth`, `floorHeight`, `paletteIndex`, `accentIndex`, `roofStyle`, `archetype`, `decorSeed`) unchanged.
 
-**Validates: Requirements 6.2, 6.3, 6.4**
+**Validates: Requirements 6.2, 6.3, 6.4, 6.8, 6.9**
 
 ### Property 6: Orphan follow-ups wait then attach
 
@@ -432,6 +447,7 @@ Property tests cover the universal behavior; a small number of example tests pin
 - Reduce a thread whose last event is `explained` then `reopen` and assert the beacon flips (4.4-4.6).
 - Assert `spiral(0, 0)` yields the Glossary's ring-1 sequence exactly, and that `areaSpiralTiles(0, 0)` returns all 16 tiles of area `(0, 0)` (supports 5.6, 5.7).
 - Parse every `samples/*.md` file and assert no parse error (7.5).
+- For a fixed list of thread ids, assert that the first six shape fields equal a reference computed with the original six-draw sequence, that `archetype` is one of `ARCHETYPES`, and that `decorSeed` is an integer in `[0, 2^32)` (6.8, 6.9, 6.10).
 
 ### Deliberately breaking the lot resolver
 
@@ -472,3 +488,4 @@ Locked by decision #21 and used across the modules:
 - FNV-1a 32-bit offset basis `0x811c9dc5`, prime `0x01000193`
 - mulberry32 as the only PRNG, seeded by `fnv1a32(thread)`
 - `PALETTE_COUNT`, `ACCENT_COUNT`, and `ROOF_STYLES` are small fixed tables in `descriptor.ts`; their exact sizes are a renderer concern and may be tuned without affecting determinism.
+- `ARCHETYPES` holds six values in the order `shophouse`, `apartment`, `cafe`, `slim-tower`, `garden-house`, `market-stack` (decision #27). Its size and order are locked.

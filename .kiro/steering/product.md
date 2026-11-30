@@ -6,7 +6,7 @@ inclusion: always
 
 ## One-liner
 
-**Notes that build a city.** Each thought becomes a building in a neon night city. Returning to it adds floors. Explaining it lights a rooftop beacon. Notes are plain Markdown files, and the game engine rebuilds the city from them.
+**Notes that build a city.** Each thought becomes a building in a cozy neon city that moves through morning, midday, dusk, and night. Returning to it adds floors. Explaining it lights a rooftop beacon. Notes are plain Markdown files, and the game engine rebuilds the city from them.
 
 ## Problem
 
@@ -40,8 +40,12 @@ People who think a lot but freeze when asked to write freely: students, working 
 | District | A user-chosen topic area |
 | Neon sign | The thread's short title only, never the private body text |
 | Window lights | Ambient decoration only; they carry no information |
+| Archetype and decorations | Ambient variety only; they carry no information |
+| Time of day and weather | Ambient only; they never reflect the user's activity or progress |
 
-Buildings never shrink. Shape is seeded from the thread `id`, not the text, so editing text never changes appearance.
+Buildings never shrink. Shape, archetype, and decorations are seeded from the thread `id`, not the text, so editing text never changes appearance. Adding a floor never changes the decorations of the floors below it.
+
+The rooftop beacon is drawn as a lantern with a vertical beam of light so that it stays readable in a warm palette and in daylight. This shape is provisional; the owner decides after the visual spike.
 
 ## Core promise
 

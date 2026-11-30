@@ -7,23 +7,44 @@ fileMatchPattern: 'src/render/**'
 
 ## Target
 
-A cinematic, rain-soaked night city that feels alive. High fidelity that balances realism and pixel art. Never a flat, lifeless low-poly look, and never a screen-wide "censored" pixelation.
+A cozy neon city that feels lived-in and calm. Warm windows, small shops, plants, and lanterns, with neon as an accent rather than the main mood. The city moves through four times of day and changing weather. High fidelity that balances realism and pixel art. Never a flat, lifeless low-poly look, and never a screen-wide "censored" pixelation.
 
-Internal style references only (never named in the pitch or UI): Anno: Mutationem (primary: ambiance, cinematic lighting, color grading, reflections), Nivalis, Cyberpunk 2077.
+Internal style references only (never named in the pitch or UI): Anno: Mutationem and Nivalis (primary: ambiance, cinematic lighting, color grading, quiet lived-in streets). Cyberpunk 2077 is a reference for material and signage detail only, not for mood.
 
 ## Principles
 
 1. **Pixel lives in materials and shapes, not the screen.** Blocky, voxel-like geometry. Small pixel-art textures drawn in code onto canvas, sampled with nearest filtering. Lighting, bloom, and fog render at full resolution.
-2. **Light comes from the city.** Neon, windows, street lamps, and signs are the main light sources. Keep shadows deep so neon reads clearly. Moonlight is a weak cool fill at most.
-3. **Air carries the light.** Volumetric fog lit by local omni and spot lights, rain, and steam make light visible in space.
-4. **Everything moves a little.** Neon flicker, rain, steam vents, windows turning on and off, drifting drones.
+2. **Light follows the time of day.** By day, a low sun and the sky light the city. At dusk and night, windows, street lamps, lanterns, and signs become the main light sources, and moonlight is a weak cool fill at most.
+3. **Air carries the light.** Fog, rain, and steam from kitchens make light visible in space.
+4. **Everything moves a little, and slowly.** Neon pulses softly instead of flickering sharply. Rain, steam, swaying plants, and windows turning on and off.
+5. **Abundant, small decoration.** Every building has many small details: balconies, AC units, plants, awnings, laundry lines, shutters, signboards, water tanks, roof gardens. Decorations never hide the floor stack, the violet reopened floors, or the beacon.
 
 ## Palette
 
-- Base: deep blue-black and desaturated teal for structures and ground.
-- Neon accents: magenta, cyan, amber. Use at most two accents per building.
-- Beacon: a single, distinct warm white-gold reserved for "explained". Do not use it anywhere else.
+- Base: soft indigo and desaturated teal for structures and ground at night; warm stone, cream, and terracotta tones by day.
+- Warm light: amber and soft orange for windows, lamps, and lanterns.
+- Neon accents: soft pink, mint, and amber. At most one neon sign and two accent colors per building.
+- Beacon: a single, distinct white-gold vertical beam reserved for "explained". Do not use a vertical beam or this color anywhere else.
 - Reopened floors: a distinct accent band (violet) that is not used for decoration.
+
+## Building variety
+
+- Six archetypes: shophouse, apartment, cafe, slim tower, garden house, and market stack. Each must look right from 1 floor (scaffold) to 12 floors.
+- Archetype and decorations come from the Descriptor (`archetype`, `decorSeed`). Each floor's decorations are seeded from `decorSeed` and the floor index, so adding a floor never changes the floors below.
+- Archetype and decorations are ambient variety only and carry no information.
+
+## Time of day
+
+- Four phases: Morning, Midday, Dusk, and Night.
+- Default: follow the device clock. Settings offer a manual choice for each phase.
+- Each phase is a preset: sun direction and color, sky color, ambient light, share of lit windows, and neon strength. Phase changes blend over about 10 seconds.
+
+## Weather
+
+- Three states: Clear, Rain, and Fog.
+- Default: change automatically and slowly, every few minutes. Settings can lock one state.
+- Each state is a preset: fog density, rain particle rate, and street wetness. Weather presets layer on top of the time-of-day preset; there are no hand-made combinations.
+- Weather is ambient only. It never reflects the user's activity or progress.
 
 ## Texel density
 
@@ -38,10 +59,11 @@ Internal style references only (never named in the pitch or UI): Anno: Mutatione
 
 ## Effects (CameraFrame)
 
-- High tier: HDR bloom, volumetric fog with local lights, SSAO, color grading, vignette, TAA.
-- Low tier: bloom, simple height fog or none, no SSAO, fewer particles, fewer lights.
+- High tier: HDR bloom, volumetric fog with local lights, SSAO, color grading, vignette, TAA, sun shadows.
+- Low tier: bloom, simple height fog or none, no SSAO, no sun shadows (a soft fake shadow under each building instead), fewer decorations, fewer particles, fewer lights.
+- Merge each building's boxes into a few meshes to keep draw calls low.
 
 ## Readability
 
 - The neon sign shows the thread title only, in a code-defined pixel font, truncated to fit.
-- UI text overlays must stay readable over the city; use a dark translucent panel behind forms.
+- UI text overlays must stay readable over the city in every time of day; use a translucent panel behind forms.

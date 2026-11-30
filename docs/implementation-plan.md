@@ -43,15 +43,16 @@ Maybe the discount campaign.
   - `beacon` = state set by the last `explained` or `reopen` event.
   - `reopenedFloors` = indices of `reopen` entries.
   - `waiting` = true when entries exist but the start entry is missing.
-- The descriptor is a pure function of (thread id, floors, reopened indices, beacon, title, district).
+- The descriptor is a pure function of (thread id, floors, reopened indices, beacon, title, district). It includes an `archetype` and a `decorSeed` for the building kit (decision #27).
+- The building kit turns a descriptor into a list of boxes. The renderer merges them into a few meshes per building (decision #29).
 - Lot resolver:
-  - An existing `lot` is kept unless two threads claim the same tile. The lexicographically smaller `id` keeps the tile; the other moves to the nearest free tile in a fixed spiral order.
+  - An existing `lot` is kept unless two threads claim the same tile. The thread whose start entry is earliest keeps the tile (ties by smaller `thread` id); the other moves to the nearest free tile in a fixed spiral order (decisions #19, #22).
   - New threads get the nearest free tile next to their district, or the next free district area on a spiral for a new district. The chosen lot is written into the file.
 
 ## Kiro artifacts
 
 - **Steering:** `product.md`, `tech.md`, `structure.md`, `visual-style.md`, `kiroween-2026.md`, `workspace-workflow.md`.
-- **Specs:** `city-model`, `city-renderer`, `storage-import-export`, `thought-capture`, `thread-actions`, `home-recommendation`.
+- **Specs:** `city-model`, `building-kit`, `city-renderer`, `storage-import-export`, `thought-capture`, `thread-actions`, `home-recommendation`, `environment`.
 - **Hooks:**
   - `test-core-on-save`: on save in `src/core/`, run `npx vitest run src/core`.
   - `typecheck-on-save`: on save of `.ts` files, run `npx tsc --noEmit`.
@@ -86,16 +87,27 @@ Maybe the discount campaign.
   - P7 lot conflicts resolve the same way regardless of order.
 - **Done when:** `npm test` passes. Deliberately breaking the lot resolver shows a shrunk counterexample, which is recorded in `decisions.md` for the write-up.
 
-### Task 4: Visual spike, one street corner at night (timebox about 6 hours, go/no-go)
-- 3–4 hand-placed procedural blocky buildings in `src/render`.
-- Code-drawn canvas pixel textures (window grids, grime, signage) with nearest filtering; emissive windows; neon sign with a code-defined pixel font.
-- `CameraFrame`: bloom, volumetric fog with local lights, grading, vignette. Rain, neon flicker, glossy street (fake puddles if reflections are costly).
+### Task 4: Visual spike, one cozy street corner (timebox about 6 hours, go/no-go)
+- 3–4 hand-placed procedural blocky buildings in `src/render`, with one archetype carrying a dense set of small decorations.
+- Code-drawn canvas pixel textures (window grids, grime, signage) with nearest filtering; warm emissive windows; one neon sign with a code-defined pixel font.
+- `CameraFrame`: bloom, volumetric fog with local lights, grading, vignette. Soft neon pulse, glossy street when wet (fake puddles if reflections are costly).
+- Four time-of-day presets (Morning, Midday, Dusk, Night) and two weather presets (Clear, Rain), switchable from a debug control, with a 10-second blend.
+- The beacon as a rooftop lantern with a vertical beam, shown at every time of day (decision #28).
 - Orbit, pan, zoom, pitch clamped to 20–60°, touch gestures. High/Low toggle and FPS readout.
-- Screenshots in `docs/visual-spike/`.
-- **Go when:** the owner approves the mood, laptop High ≥ 50 fps, owner's phone Low ≥ 30 fps. If no-go, drop volumetric fog on Low or fall back to height fog plus bloom, and log the decision.
+- Screenshots of each time of day in `docs/visual-spike/`.
+- **Go when:** the owner approves the mood and the beacon, laptop High ≥ 50 fps, owner's phone Low ≥ 30 fps. If no-go, drop volumetric fog on Low or fall back to height fog plus bloom, and log the decision.
+
+### Task 4a: Building kit contract (spec `building-kit`)
+- Feature Spec for `src/core/kit/`: box and material types, the archetype and decoration module interfaces, per-floor decoration seeding, budgets, and the fallback for archetypes without a module.
+- `city-model` task 13: `archetype` and `decorSeed` in descriptors (decision #27).
+- Property tests that every module must pass: same seed gives the same boxes, boxes stay inside the lot, adding a floor leaves lower floors unchanged, and the box count stays under budget.
+- One reference archetype and a few reference decorations.
+- A `?gallery` page that shows every archetype at 1, 4, and 12 floors.
+- **Done when:** the gallery renders the reference archetype, and the kit tests pass for every module in the folder.
+- Further archetype and decoration modules are added against this contract in parallel with Tasks 5–9, one commit per module task.
 
 ### Task 5: City renderer from descriptors (spec `city-renderer`)
-- `BuildingBuilder` from descriptors: scaffold look at 1 floor, stacked floors, violet reopened floors, beacon on/off, truncated title sign.
+- `BuildingBuilder` from descriptors through the building kit, with each building's boxes merged into a few meshes: scaffold look at 1 floor, stacked floors, violet reopened floors, beacon on/off, truncated title sign.
 - District ground plates with labels.
 - Scene diff keyed by thread id; changed buildings animate (floor rises, beacon ignites). Camera fly-to helper.
 - **Done when:** the live URL renders the sample city from Markdown fixtures and reloading gives an identical city.
@@ -123,6 +135,12 @@ Maybe the discount campaign.
 - Tapping the pick flies to the building and opens Continue.
 - **Done when:** a sample city shows a pick card with a reason that leads straight into Continue.
 
+### Task 9a: Time of day and weather (spec `environment`)
+- Time of day follows the device clock by default; Settings offer Auto, Morning, Midday, Dusk, and Night (decision #25).
+- Weather changes automatically and slowly; Settings offer Auto, Clear, Rain, and Fog (decision #26). Fog is added to the two spike presets.
+- Weather presets layer on top of time-of-day presets, and every change blends over about 10 seconds.
+- **Done when:** the city blends between all four times of day and all three weather states, and a manual choice survives a reload.
+
 ### Task 10: Mobile, performance, and accessibility polish
 - Automatic quality tier with manual override; capped lights on Low.
 - Loading screen, `prefers-reduced-motion`, readable sizes, focus states, keyboard support.
@@ -148,17 +166,20 @@ Maybe the discount campaign.
 | Day | Tasks |
 | --- | --- |
 | Nov 30 (tonight) | Task 1, Task 2 |
-| Dec 1 | Task 3, Task 4 (timeboxed) |
-| Dec 2 | Task 5, Task 6 |
-| Dec 3 | Task 7, Task 8, Task 9 |
-| Dec 4 | Task 10, Task 11 if ahead, Task 12, submit by evening |
+| Dec 1 | Task 3 (done), Task 4 (timeboxed), Task 4a |
+| Dec 2 | Task 5, Task 6, archetype and decoration modules |
+| Dec 3 | Task 7, Task 8, Task 9, archetype and decoration modules |
+| Dec 4 | Task 9a, Task 10, Task 11 if ahead, Task 12, submit by evening |
 
 ## Cut order if behind
 
 1. Task 11.
-2. Rain and volumetric fog on the Low tier.
-3. Kind-specific prompts (replace with one generic prompt).
-4. Recommendation alternatives (keep only the pick).
-5. Zip import (keep multiple `.md` import).
+2. Automatic weather changes and the Fog state (keep one fixed weather).
+3. Rain and volumetric fog on the Low tier.
+4. Time of day reduced to Midday and Night.
+5. Kind-specific prompts (replace with one generic prompt).
+6. Archetypes reduced from six modules to three (shophouse, apartment, cafe); the others fall back. Fewer decoration modules.
+7. Recommendation alternatives (keep only the pick).
+8. Zip import (keep multiple `.md` import).
 
 Never cut: the Task 3 properties, the Task 6 round-trip demo, and Task 12.

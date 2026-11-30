@@ -1,6 +1,6 @@
 # Nocity
 
-**Notes that build a city.** Every question, opinion, or idea you write becomes a building in a neon night city. Each time you come back to it, the building gains a floor. When you can finally explain it, its rooftop beacon lights up.
+**Notes that build a city.** Every question, opinion, or idea you write becomes a building in a cozy neon city that moves from morning to night. Each time you come back to it, the building gains a floor. When you can finally explain it, its rooftop beacon lights up.
 
 Your notes are plain Markdown files, and a real-time game engine (PlayCanvas) rebuilds the whole city from them. Import the same files on any device, in any order, and you get the same city. Nocity is an entry in the **Frankenstein** category of Kiroween 2026.
 

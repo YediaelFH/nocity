@@ -10,7 +10,7 @@ This feature delivers five pure functions and their supporting data flow:
 2. `serializeEntry` writes an Entry value back to the Markdown note format.
 3. `reduceThreads` groups entries into Threads and computes floor count, beacon state, reopened-floor indices, and waiting status.
 4. `resolveLots` assigns each Thread a stable tile position, keeping existing positions and resolving conflicts deterministically.
-5. `generateDescriptor` produces the shape description of one building from stable thread properties, seeded only from the thread identifier so that body text never changes a building's appearance.
+5. `generateDescriptor` produces the shape description of one building from stable thread properties, including its Archetype and Decoration_Seed, seeded only from the thread identifier so that body text never changes a building's appearance.
 
 The core promise is **"Your city never moves"**: importing the same notes in any order, any number of times, produces the same city, and adding a note never moves an existing building. These requirements encode that promise as testable behavior.
 
@@ -40,6 +40,8 @@ Out of scope: 3D rendering, IndexedDB storage, import/export, capture UI, buildi
 - **Unclaimed_District_Area**: A District_Area that no District has claimed.
 - **Descriptor**: A plain data record describing one building's shape and labels, used later by the renderer.
 - **Descriptor_Generator**: The `generateDescriptor` function. Produces a Descriptor from stable Thread properties.
+- **Archetype**: The base building style of a Descriptor. One of `shophouse`, `apartment`, `cafe`, `slim-tower`, `garden-house`, or `market-stack`. An Archetype is ambient variety only and carries no information about the Thread.
+- **Decoration_Seed**: An unsigned 32-bit integer in a Descriptor. The building kit uses it to place decorations on each Floor and on the roof.
 - **Thread_Hash**: The FNV-1a 32-bit hash computed over the UTF-8 bytes of a Thread's `thread` identifier.
 - **Seeded_PRNG**: A mulberry32 pseudo-random number generator seeded with the Thread_Hash. It is the only source of randomness in the City_Model.
 - **Floor**: One Entry rendered as one storey of a building.
@@ -135,6 +137,9 @@ Out of scope: 3D rendering, IndexedDB storage, import/export, capture UI, buildi
 5. THE Descriptor_Generator SHALL include the Thread title in the Descriptor for use as a sign label.
 6. WHEN the Floor count is exactly 1, THE Descriptor_Generator SHALL report the building as a scaffold-only shape.
 7. WHEN the Floor count is 2 or more, THE Descriptor_Generator SHALL report the building as stacked Floors.
+8. THE Descriptor_Generator SHALL derive the Descriptor Archetype from the Seeded_PRNG as one of the six Archetype values.
+9. THE Descriptor_Generator SHALL derive the Descriptor Decoration_Seed from the Seeded_PRNG as an unsigned 32-bit integer.
+10. THE Descriptor_Generator SHALL draw the Archetype and the Decoration_Seed after every other shape value, so that the other shape values of every Thread stay equal to the values produced before the Archetype and Decoration_Seed were added.
 
 ### Requirement 7: Provide sample city fixtures
 
@@ -158,7 +163,7 @@ Out of scope: 3D rendering, IndexedDB storage, import/export, capture UI, buildi
 2. THE City_Model SHALL verify that for any set of Entries, reducing then resolving Lots produces the same Threads and Lots regardless of input order, validating Requirements 4.1, 5.11.
 3. THE City_Model SHALL verify that for any set of Entries, adding Entries that reuse existing `id` values, with equal or different content, produces the same reduced Threads as the set that keeps only the Entry with the lexicographically smallest serialized text per `id`, regardless of input order, validating Requirement 4.12.
 4. THE City_Model SHALL verify that for any resolved city, adding one new Entry whose Created_Time is later than every existing Entry changes only its own Thread and moves no other Thread's Lot, validating Requirements 5.4, 5.5, 5.8, 5.10.
-5. THE City_Model SHALL verify that for any Thread, changing only Entry body text leaves the Descriptor shape fields unchanged, validating Requirement 6.4.
+5. THE City_Model SHALL verify that for any Thread, changing only Entry body text leaves the Descriptor shape fields, including the Archetype and the Decoration_Seed, unchanged, validating Requirements 6.4, 6.8, 6.9.
 6. THE City_Model SHALL verify that for any Thread whose Start_Entry is absent, the Thread stays a Waiting_Thread with no Lot until its Start_Entry is added, after which the Thread is no longer waiting, validating Requirements 4.10, 4.11, 5.2.
 7. THE City_Model SHALL verify that for any set of Threads with conflicting tile claims, the Thread whose Start_Entry has the earliest Created_Time (ties broken by smallest `thread` identifier) keeps the tile and the resolved Lots are the same regardless of input order, validating Requirements 5.5, 5.11.
 8. WHEN every property-based test is run with the project test command, THE City_Model SHALL pass each test with at least 100 generated cases per property.
