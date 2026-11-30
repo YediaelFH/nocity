@@ -86,8 +86,19 @@ Conventions for every task:
   - [x] 11.2 Route `?gallery` in `src/main.ts` to `createGallery(canvas)` instead of the city scene
     - _Requirements: 9.2, 9.4_
 
-- [ ] 12. Checkpoint: owner review in the gallery
+- [x] 12. Checkpoint: owner review in the gallery
   - Run `npx vitest run` and `npx tsc --noEmit`, start `npm run dev`, and ask the owner to review `?gallery` on a laptop and a phone. Record any style change in `visual-style.md` before continuing.
+  - Outcome (2026-12-01): the owner found the buildings lifeless and not cozy. Lighting and materials come from the visual spike (implementation plan Task 4); the reference shophouse gets more detail in task 22 before the other archetypes are built (decision #30).
+
+- [ ] 22. Raise the shophouse reference to the target level of detail (commit: `feat(building-kit): task 22 detailed shophouse reference`)
+  - Do this after the visual spike, and before tasks 13–17, which follow the shophouse as their example. Numbered 22 so that the module task numbers stay stable.
+  - Windows: frames, sills, and recessed panes; window types vary per floor from the floor's `rng`
+  - Facade: a cornice or overhang per floor, a downpipe, and a plinth on the ground floor
+  - Upper floors: `balcony` Slots on some floors, chosen from the floor's `rng`, plus `facade` and `ledge` Slots
+  - Ground floor: a blank shop board above the shopfront (no text; the sign overlay stays the only text), a door canopy spot, and `ground` Slots
+  - Roof: at least three `roof` Slots on flat roofs, and roof clutter that reads well from far away
+  - Stay within the box budgets with decorations included, and check the result in `?gallery` with the spike's lighting
+  - _Requirements: 3.1, 3.4, 3.5, 5.6, 6.1–6.5, 10.1_
 
 - [ ] 13. Apartment archetype (commit: `feat(building-kit): task 13 apartment archetype`)
   - Create `src/core/kit/archetypes/apartment.ts`: balconies, AC spots, and laundry spots on upper floors; a lobby ground floor
@@ -129,7 +140,7 @@ Conventions for every task:
 
 - The cut order in `docs/implementation-plan.md` allows dropping tasks 15, 16, and 17. The Descriptor still draws all six archetypes; missing ones fall back to `shophouse` (decision #27).
 - Decorative boards never carry text. The `sign` overlay is the only text on a building, and it shows the thread title only (`product.md`).
-- Tasks 13–20 do not depend on each other. Each one adds new files only, so they can be done in any order or in parallel.
+- Tasks 18–20 can start as soon as the kit core exists. Tasks 13–17 wait for task 22, so they follow the detailed shophouse. Within each group, tasks do not depend on each other; each adds new files only.
 - No new runtime dependency is needed.
 
 ## Task Dependency Graph
@@ -146,9 +157,10 @@ Conventions for every task:
     { "id": 6, "tasks": ["9"] },
     { "id": 7, "tasks": ["10.1", "10.2"] },
     { "id": 8, "tasks": ["11.1", "11.2"] },
-    { "id": 9, "tasks": ["12"] },
-    { "id": 10, "tasks": ["13", "14", "15", "16", "17", "18", "19", "20"] },
-    { "id": 11, "tasks": ["21"] }
+    { "id": 9, "tasks": ["12", "18", "19", "20"] },
+    { "id": 10, "tasks": ["22"] },
+    { "id": 11, "tasks": ["13", "14", "15", "16", "17"] },
+    { "id": 12, "tasks": ["21"] }
   ]
 }
 ```

@@ -88,7 +88,8 @@ Maybe the discount campaign.
 - **Done when:** `npm test` passes. Deliberately breaking the lot resolver shows a shrunk counterexample, which is recorded in `decisions.md` for the write-up.
 
 ### Task 4: Visual spike, one cozy street corner (timebox about 6 hours, go/no-go)
-- 3–4 hand-placed procedural blocky buildings in `src/render`, with one archetype carrying a dense set of small decorations.
+- 3–4 buildings built with the building kit (`buildBlueprint` and `boxesToEntity`) on hand-placed lots, so textures and lighting apply to every kit module and the FPS test uses real box counts (decision #30).
+- The `?gallery` page uses the spike's lighting, so modules are reviewed in their real look.
 - Code-drawn canvas pixel textures (window grids, grime, signage) with nearest filtering; warm emissive windows; one neon sign with a code-defined pixel font.
 - `CameraFrame`: bloom, volumetric fog with local lights, grading, vignette. Soft neon pulse, glossy street when wet (fake puddles if reflections are costly).
 - Four time-of-day presets (Morning, Midday, Dusk, Night) and two weather presets (Clear, Rain), switchable from a debug control, with a 10-second blend.
@@ -104,7 +105,7 @@ Maybe the discount campaign.
 - One reference archetype and a few reference decorations.
 - A `?gallery` page that shows every archetype at 1, 4, and 12 floors.
 - **Done when:** the gallery renders the reference archetype, and the kit tests pass for every module in the folder.
-- Further archetype and decoration modules are added against this contract in parallel with Tasks 5–9, one commit per module task.
+- Decoration modules are added against this contract in parallel with Task 4. After Task 4, the shophouse reference is raised to the target level of detail; the other archetype modules follow it, in parallel with Tasks 5–9. One commit per module task.
 
 ### Task 5: City renderer from descriptors (spec `city-renderer`)
 - `BuildingBuilder` from descriptors through the building kit, with each building's boxes merged into a few meshes: scaffold look at 1 floor, stacked floors, violet reopened floors, beacon on/off, truncated title sign.
@@ -166,8 +167,8 @@ Maybe the discount campaign.
 | Day | Tasks |
 | --- | --- |
 | Nov 30 (tonight) | Task 1, Task 2 |
-| Dec 1 | Task 3 (done), Task 4 (timeboxed), Task 4a |
-| Dec 2 | Task 5, Task 6, archetype and decoration modules |
+| Dec 1 | Task 3 (done), Task 4a (done), Task 4 (timeboxed), decoration modules |
+| Dec 2 | Detailed shophouse reference, Task 5, Task 6, archetype modules |
 | Dec 3 | Task 7, Task 8, Task 9, archetype and decoration modules |
 | Dec 4 | Task 9a, Task 10, Task 11 if ahead, Task 12, submit by evening |
 
