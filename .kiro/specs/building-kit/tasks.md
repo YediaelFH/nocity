@@ -14,10 +14,10 @@ Conventions for every task:
 
 ## Tasks
 
-- [ ] 1. Define kit types and constants (commit: `feat(building-kit): task 1 types and constants`)
-  - [ ] 1.1 Create `src/core/kit/types.ts` with `MaterialId`, `Box`, `Vec3`, `SlotKind`, `Facing`, `Slot`, `SignAnchor`, `Part`, `GroundPart`, `RoofPart`, `Frame`, `Rng`, `FloorContext`, `RoofContext`, `ArchetypeModule`, `DecorationModule`, `DetailLevel`, and `Blueprint` as in the design
+- [x] 1. Define kit types and constants (commit: `feat(building-kit): task 1 types and constants`)
+  - [x] 1.1 Create `src/core/kit/types.ts` with `MaterialId`, `Box`, `Vec3`, `SlotKind`, `Facing`, `Slot`, `SignAnchor`, `Part`, `GroundPart`, `RoofPart`, `Frame`, `Rng`, `FloorContext`, `RoofContext`, `ArchetypeModule`, `DecorationModule`, `DetailLevel`, and `Blueprint` as in the design
     - _Requirements: 1.1, 1.2, 3.1, 3.4, 4.1_
-  - [ ] 1.2 Create `src/core/kit/constants.ts` with `TILE_SIZE`, the three budgets, `ROOF_MAX_HEIGHT`, `SLOT_FILL_RATE`, `LOW_DETAIL_KEEP`, `RESERVED_MATERIALS`, and `BEACON_BEAM_HEIGHT`
+  - [x] 1.2 Create `src/core/kit/constants.ts` with `TILE_SIZE`, the three budgets, `ROOF_MAX_HEIGHT`, `SLOT_FILL_RATE`, `LOW_DETAIL_KEEP`, `RESERVED_MATERIALS`, and `BEACON_BEAM_HEIGHT`
     - _Requirements: 4.5, 5.6, 6.3, 6.5, 7.1_
 
 - [ ] 2. Implement seeds and the frame (commit: `feat(building-kit): task 2 seeds and frame`)
