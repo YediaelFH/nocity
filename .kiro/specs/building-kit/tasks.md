@@ -125,7 +125,7 @@ Conventions for every task:
   - Add `balcony-rail`, `shutter-pair`, `flower-box`, `laundry-line`, and `wall-lamp` in `src/core/kit/decor/`
   - _Requirements: 4.1, 4.6, 5.6_
 
-- [ ] 19. Roof decorations (commit: `feat(building-kit): task 19 roof decorations`)
+- [x] 19. Roof decorations (commit: `feat(building-kit): task 19 roof decorations`)
   - Add `water-tank`, `solar-panel`, `roof-garden`, `antenna`, `string-lights`, `work-desk` (a small table with a laptop and a lamp), `deck-chair`, and `hanging-plant` (fits `balcony` and `facade` too) in `src/core/kit/decor/`
   - _Requirements: 4.1, 4.6, 5.6_
 
