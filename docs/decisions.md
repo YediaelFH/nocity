@@ -22,3 +22,20 @@ Each entry records a product or technical decision, the date (WIB), and the reas
 | 16 | 2026-11-30 | Core promise: **"Your city never moves."** It is enforced with property-based tests and a hook. | A moving or duplicated building breaks spatial navigation and the import demo. This is the main Kiro story for the write-up. |
 | 17 | 2026-11-30 | Personal entrant details are kept in a local-only steering file excluded through `.git/info/exclude`, not `.gitignore`. | Keeps personal data out of the public repository while `.kiro/` stays tracked as the rules require. |
 | 18 | 2026-12-01 | Start on the current major versions: Vite 8, TypeScript 7, Vitest 5, PlayCanvas 2.24. CI runs on Node.js 24 LTS. | Avoids upgrades in the middle of the hackathon. The headless check confirmed that the WebGL 2 fallback renders when WebGPU is unavailable. |
+| 19 | 2026-12-01 | City model lot conflicts: the Thread whose start Entry has the earlier `created` keeps a contested tile (ties by smaller `thread` id); the other moves to the nearest free tile in spiral order. Threads are placed in that same order, and waiting threads get no Lot. Replaces the earlier "smaller id keeps the tile" rule in `city-model` Requirement 5. | The id rule let a newly imported note displace an existing building, which broke "Your city never moves" (Requirement 8.4). |
+| 20 | 2026-12-01 | City model notes: `title` and `district` are required only on `start` Entries; when several Entries share an `id`, the one with the lexicographically smallest serialized text is kept. | Follow-up notes should not repeat thread metadata, and duplicate ids with different content need a deterministic, order-independent winner. |
+| 21 | 2026-12-01 | City model constants are locked: Floor_Cap 12, clockwise square spiral starting east (+x east, +y south), 4×4 district areas claimed on a district-level spiral from the origin, FNV-1a 32-bit hash feeding mulberry32, and structural (not byte-for-byte) round-trip equality. | Concrete values make the requirements testable and remove ambiguity before design starts. |
+| 22 | 2026-12-01 | City model lot resolver uses a single pass in Placement_Order instead of two passes (kept explicit lots first, then the rest). Refines #19. | The two-pass version let a later thread's explicit lot take a tile an earlier lot-less thread would have received (counterexample: `a` Work no lot at t0 gets (1,1); adding later `b` with lot [1,1] moved `a` to (2,1)), breaking "Your city never moves" (#16). |
+| 23 | 2026-12-01 | City model experiment: temporarily restored the old rule (a later thread with a smaller id takes a contested tile) and confirmed the property tests catch it, then reverted. See [Evidence for #23](#evidence-for-23). | Shows that P4 enforces "Your city never moves" (#16) and that the earliest-start rule (#19, #22) is needed: with the old rule, a later import with a smaller id evicted an existing building. P7 failed too (seed -490438418). |
+
+### Evidence for #23
+
+Shrunk P4 counterexample (fast-check, shrunk 31 times). Two threads in Work: a later import with a smaller id would have evicted an existing building.
+
+```text
+seed: 767617625
+path: 1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:1:1:1:1
+before: thread "0"    start 2026-11-30T12:00:00Z,      no lot   -> [1,1]
+added:  thread "!tag" start 2026-11-30T12:01+00:00,    lot [1,1]
+after:  thread "0" moved to [2,1] because "!tag" < "0" (expected [1,1])
+```
