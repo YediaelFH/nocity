@@ -20,12 +20,12 @@ Conventions for every task:
   - [x] 1.2 Create `src/core/kit/constants.ts` with `TILE_SIZE`, the three budgets, `ROOF_MAX_HEIGHT`, `SLOT_FILL_RATE`, `LOW_DETAIL_KEEP`, `RESERVED_MATERIALS`, and `BEACON_BEAM_HEIGHT`
     - _Requirements: 4.5, 5.6, 6.3, 6.5, 7.1_
 
-- [ ] 2. Implement seeds and the frame (commit: `feat(building-kit): task 2 seeds and frame`)
-  - [ ] 2.1 Create `src/core/kit/seed.ts` with `floorSeed`, `roofSeed`, and `subRng`, using `fnv1a32` and `mulberry32` from `src/core`
+- [x] 2. Implement seeds and the frame (commit: `feat(building-kit): task 2 seeds and frame`)
+  - [x] 2.1 Create `src/core/kit/seed.ts` with `floorSeed`, `roofSeed`, and `subRng`, using `fnv1a32` and `mulberry32` from `src/core`
     - _Requirements: 2.2_
-  - [ ] 2.2 Create `src/core/kit/frame.ts` with `frameOf(descriptor)`
+  - [x] 2.2 Create `src/core/kit/frame.ts` with `frameOf(descriptor)`
     - _Requirements: 6.1_
-  - [ ] 2.3 Write `src/core/kit/seed.test.ts`: fixed seed values, and different floor indices give different seeds
+  - [x] 2.3 Write `src/core/kit/seed.test.ts`: fixed seed values, and different floor indices give different seeds
     - _Requirements: 2.2_
 
 - [ ] 3. Build the module registry (commit: `feat(building-kit): task 3 module registry`)
