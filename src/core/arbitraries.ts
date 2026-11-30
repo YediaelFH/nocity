@@ -138,6 +138,33 @@ export const createdArb: fc.Arbitrary<string> = fc
   )
   .map(([epoch, offset, precision, zeroAsZ]) => formatCreated(epoch, offset, precision, zeroAsZ));
 
+const PRECISION_MS: Record<CreatedPrecision, number> = { minutes: 60_000, seconds: 1_000, millis: 1 };
+
+/** Largest gap `laterCreatedArb` adds after the reference instant: one week. */
+const LATER_MAX_DELTA_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * A `created` value whose Created_Time is strictly later than `afterMs`, written
+ * in a random offset and precision. The instant is rounded up to the chosen
+ * precision so truncation in `formatCreated` never moves it back to `afterMs`.
+ * Offsets are whole minutes, so rounding in UTC equals rounding in local time.
+ * With `afterMs` before 2100 the year keeps four digits.
+ */
+export function laterCreatedArb(afterMs: number): fc.Arbitrary<string> {
+  return fc
+    .tuple(
+      fc.integer({ min: 1, max: LATER_MAX_DELTA_MS }),
+      offsetMinutesArb,
+      fc.constantFrom<CreatedPrecision>('minutes', 'seconds', 'millis'),
+      fc.boolean(),
+    )
+    .map(([delta, offset, precision, zeroAsZ]) => {
+      const step = PRECISION_MS[precision];
+      const epoch = Math.ceil((afterMs + delta) / step) * step;
+      return formatCreated(epoch, offset, precision, zeroAsZ);
+    });
+}
+
 /** Body lines that exercise headings, delimiter look-alikes, and trailing whitespace. */
 export const BODY_LINES: readonly string[] = [
   "I don't get why orders went up but revenue went down.",
@@ -240,6 +267,36 @@ export const smallLotArb: fc.Arbitrary<Lot> = fc.tuple(
   fc.integer({ min: -2, max: 2 }),
 );
 
+/** A small fixed pool of district names, so several threads share a district and its areas. */
+export const DISTRICT_POOL: readonly string[] = ['Work', 'Learning', 'Life'];
+
+export const smallDistrictArb: fc.Arbitrary<string> = fc.constantFrom(...DISTRICT_POOL);
+
+/** A few fixed instants, some equal and some one minute or one hour apart. */
+const TIED_INSTANTS: readonly number[] = [
+  Date.UTC(2026, 10, 30, 12, 0, 0),
+  Date.UTC(2026, 10, 30, 12, 1, 0),
+  Date.UTC(2026, 10, 30, 13, 0, 0),
+];
+
+/**
+ * A `created` value drawn from a few instants, each written in one of several
+ * offsets. Different strings often name the same Created_Time, which forces ties
+ * in entry order and in Placement_Order.
+ */
+export const tiedCreatedArb: fc.Arbitrary<string> = fc
+  .tuple(fc.constantFrom(...TIED_INSTANTS), fc.constantFrom(0, 420, -300, 330))
+  .map(([epoch, offset]) => formatCreated(epoch, offset, 'seconds'));
+
+/**
+ * Lots on the 3×3 block around tile (1, 1), the first tile area (0, 0) fills.
+ * Explicit lots drawn here collide often with each other and with auto-placed threads.
+ */
+export const tightLotArb: fc.Arbitrary<Lot> = fc.tuple(
+  fc.integer({ min: 0, max: 2 }),
+  fc.integer({ min: 0, max: 2 }),
+);
+
 export interface EntrySetOptions {
   /** Smallest thread pool size. Default 1. */
   minThreads?: number;
@@ -257,6 +314,8 @@ export interface EntrySetOptions {
   lot?: fc.Arbitrary<Lot>;
   /** Body arbitrary. Default `bodyArb` (raw, mixed line endings). */
   body?: fc.Arbitrary<string>;
+  /** District arbitrary, for example `smallDistrictArb` so districts share areas. Default `textArb`. */
+  district?: fc.Arbitrary<string>;
 }
 
 export interface EntrySet {
@@ -281,13 +340,14 @@ export function entrySetArb(options: EntrySetOptions = {}): fc.Arbitrary<EntrySe
     created,
     lot,
     body,
+    district,
   } = options;
   return fc
     .uniqueArray(idArb, { minLength: minThreads, maxLength: maxThreads })
     .chain((threadPool) =>
       fc
         .uniqueArray(
-          entryArb({ thread: fc.constantFrom(...threadPool), event, created, lot, body }),
+          entryArb({ thread: fc.constantFrom(...threadPool), event, created, lot, body, district }),
           { minLength: minEntries, maxLength: maxEntries, selector: (entry) => entry.id },
         )
         .map((entries) => ({ threadPool, entries })),

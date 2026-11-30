@@ -12,6 +12,8 @@ import {
   textArb,
 } from './arbitraries';
 import type { Entry, EventKind, Kind, Lot } from './entry';
+import { resolveLots } from './lots';
+import type { LotAssignment } from './lots';
 import { reduceThreads } from './reduce';
 import type { Thread } from './reduce';
 import { serializeEntry } from './serialize';
@@ -168,6 +170,13 @@ function findThread(threads: readonly Thread[], thread: string): Thread {
   return found as Thread;
 }
 
+/** Every assignment belongs to a known thread that is not waiting (Requirement 5.2). */
+function expectOnlyPlacedThreads(assignments: readonly LotAssignment[], threads: readonly Thread[]): void {
+  for (const assignment of assignments) {
+    expect(findThread(threads, assignment.thread).waiting).toBe(false);
+  }
+}
+
 describe('reduceThreads', () => {
   // Feature: city-model, Property 6: For any thread whose start entry is absent, the thread stays a Waiting_Thread with no lot until its start entry is added, after which the thread is no longer waiting and receives a lot.
   it('keeps orphan follow-ups waiting until their start entry arrives, then attaches them', () => {
@@ -182,6 +191,11 @@ describe('reduceThreads', () => {
         expect(waiting).not.toHaveProperty('district');
         expect(waiting.entries).toHaveLength(followUps.length);
 
+        // While waiting, the thread gets no lot, and only non-waiting threads get one.
+        const waitingLots = resolveLots(waitingThreads);
+        expect(waitingLots.some((assignment) => assignment.thread === orphanThread)).toBe(false);
+        expectOnlyPlacedThreads(waitingLots, waitingThreads);
+
         // Phase 2: the start entry arrives. The thread attaches and takes its labels.
         const attachedThreads = reduceThreads([...others, ...followUps, start]);
         const attached = findThread(attachedThreads, orphanThread);
@@ -190,6 +204,11 @@ describe('reduceThreads', () => {
         expect(attached.title).toBe(start.title);
         expect(attached.district).toBe(start.district);
         expect(attached.entries).toHaveLength(followUps.length + 1);
+
+        // Once attached, the thread receives exactly one lot.
+        const attachedLots = resolveLots(attachedThreads);
+        expect(attachedLots.filter((assignment) => assignment.thread === orphanThread)).toHaveLength(1);
+        expectOnlyPlacedThreads(attachedLots, attachedThreads);
       }),
       { numRuns: 200 },
     );
