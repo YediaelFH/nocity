@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Test core on save",
+      "trigger": "PostFileSave",
+      "description": "Runs the src/core test suite (unit and property tests) whenever a file in src/core is saved.",
+      "matcher": "src/core/.*\\.ts$",
+      "action": {
+        "type": "command",
+        "command": "npx vitest run src/core",
+        "timeout": 120
+      }
+    }
+  ]
+}

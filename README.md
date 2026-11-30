@@ -4,14 +4,27 @@
 
 Your notes are plain Markdown files, and a real-time game engine (PlayCanvas) rebuilds the whole city from them. Import the same files on any device, in any order, and you get the same city. Nocity is an entry in the **Frankenstein** category of Kiroween 2026.
 
-> Status: in development. Setup instructions, the live demo link, and screenshots will be added as the build progresses.
+> Status: in development. Live build: <https://yediaelfh.github.io/nocity/>
 
-## Planned stack
+## Stack
 
-- Vite + TypeScript
+- Vite + TypeScript (strict), vanilla DOM
 - PlayCanvas engine (WebGPU with WebGL 2 fallback), code only, no editor
 - Local-first storage in IndexedDB, with Markdown export and import
 - Vitest and fast-check for tests
+
+## Run locally
+
+Requires Node.js 24 or newer.
+
+```bash
+npm install
+npm run dev      # start the dev server
+npm test         # run unit and property tests once
+npm run build    # typecheck and build into dist/
+```
+
+Every push to `main` runs the tests, builds the app, and deploys it to GitHub Pages through [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
 
 ## Built with Kiro
 
