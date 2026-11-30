@@ -11,6 +11,10 @@ A cozy neon city that feels lived-in and calm. Warm windows, small shops, plants
 
 Internal style references only (never named in the pitch or UI): Anno: Mutationem and Nivalis (primary: ambiance, cinematic lighting, color grading, quiet lived-in streets). Cyberpunk 2077 is a reference for material and signage detail only, not for mood.
 
+Mood target, described in words (the owner's reference image is not stored in the repository): a high-angle view of a rainy street corner at dusk. Every window glows warm and shows a room behind it: shelves, lamps, curtains, plants. Paper lanterns hang on strings across the street. A cafe has a terrace with tables, chairs, and warm bulbs under a fabric awning. Balconies and rooftops are full of plants, AC units, water tanks, solar panels, and small gardens. The wet street reflects the warm light. The scene feels inhabited even with no one in view.
+
+The style stays pixel art: blocky shapes and code-drawn pixel textures. Curves (arches, rounded corners, curved awnings) are built from stepped boxes or drawn into textures, never from smooth low-poly geometry.
+
 ## Principles
 
 1. **Pixel lives in materials and shapes, not the screen.** Blocky, voxel-like geometry. Small pixel-art textures drawn in code onto canvas, sampled with nearest filtering. Lighting, bloom, and fog render at full resolution.
@@ -24,6 +28,7 @@ Internal style references only (never named in the pitch or UI): Anno: Mutatione
 - Base: soft indigo and desaturated teal for structures and ground at night; warm stone, cream, and terracotta tones by day.
 - Warm light: amber and soft orange for windows, lamps, and lanterns.
 - Neon accents: soft pink, mint, and amber. At most one neon sign and two accent colors per building.
+- Neon is only for the title sign. No decorative neon icons or pictograms. Decorative glow comes from lanterns, string lights, wall lamps, and windows.
 - Beacon: a single, distinct white-gold vertical beam reserved for "explained". Do not use a vertical beam or this color anywhere else.
 - Reopened floors: a distinct accent band (violet) that is not used for decoration.
 
@@ -32,6 +37,15 @@ Internal style references only (never named in the pitch or UI): Anno: Mutatione
 - Six archetypes: shophouse, apartment, cafe, slim tower, garden house, and market stack. Each must look right from 1 floor (scaffold) to 12 floors.
 - Archetype and decorations come from the Descriptor (`archetype`, `decorSeed`). Each floor's decorations are seeded from `decorSeed` and the floor index, so adding a floor never changes the floors below.
 - Archetype and decorations are ambient variety only and carry no information.
+
+## City layout (to be proven in the visual spike)
+
+- Buildings stand side by side in rows, like shophouses, so the city feels dense.
+- Every front facade faces open space: a street or a wide central lane inside the block (with trees, lanterns, and cafe tables). No facade faces a neighbor's wall.
+- A building's facing comes from its lot position, never from its neighbors, so it never changes when notes are added.
+- Empty lots become small parks or plazas, never filler buildings, because a building always means a thread.
+- Life goes where the high-angle camera looks most: roofs, balconies, terraces, and ground-floor fronts. Side walls stay mostly plain.
+- More small details appear as the camera zooms in, and tapping a building flies the camera to a balcony-height view of its facade, like looking across the street from a neighbor's balcony.
 
 ## Time of day
 
@@ -53,7 +67,7 @@ Internal style references only (never named in the pitch or UI): Anno: Mutatione
 ## Camera
 
 - Perspective camera, narrow FOV (about 15–20°), placed far away for a near-isometric diorama view.
-- Orbit 360°, pan, zoom. Pitch clamped to 20–60°.
+- Orbit 360°, pan, zoom. Pitch clamped to 20–60° when far away; the visual spike tests a lower limit (about 10°) when zoomed in close.
 - Touch: one-finger pan, pinch zoom, two-finger rotate.
 - Fly-to on building completion and on selection.
 

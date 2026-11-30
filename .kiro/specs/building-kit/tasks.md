@@ -92,6 +92,7 @@ Conventions for every task:
 
 - [ ] 22. Raise the shophouse reference to the target level of detail (commit: `feat(building-kit): task 22 detailed shophouse reference`)
   - Do this after the visual spike, and before tasks 13–17, which follow the shophouse as their example. Numbered 22 so that the module task numbers stay stable.
+  - Apply the spike's layout results and decision #34 first: slots on fronts, backs, and roofs only (no side-wall decorations), and the proportions chosen for this archetype
   - Windows: frames, sills, and recessed panes; window types vary per floor from the floor's `rng`
   - Facade: a cornice or overhang per floor, a downpipe, and a plinth on the ground floor
   - Upper floors: `balcony` Slots on some floors, chosen from the floor's `rng`, plus `facade` and `ledge` Slots
@@ -125,11 +126,11 @@ Conventions for every task:
   - _Requirements: 4.1, 4.6, 5.6_
 
 - [ ] 19. Roof decorations (commit: `feat(building-kit): task 19 roof decorations`)
-  - Add `water-tank`, `solar-panel`, `roof-garden`, `antenna`, and `string-lights` in `src/core/kit/decor/`
+  - Add `water-tank`, `solar-panel`, `roof-garden`, `antenna`, `string-lights`, `work-desk` (a small table with a laptop and a lamp), `deck-chair`, and `hanging-plant` (fits `balcony` and `facade` too) in `src/core/kit/decor/`
   - _Requirements: 4.1, 4.6, 5.6_
 
 - [ ] 20. Ground decorations (commit: `feat(building-kit): task 20 ground decorations`)
-  - Add `bench`, `bicycle`, `crates`, `street-plant`, and `steam-vent` in `src/core/kit/decor/`
+  - Add `bench`, `bicycle`, `crates`, `street-plant`, `steam-vent`, `cafe-table` (a table with two chairs), `chalkboard` (blank, no text), and `vending-machine` in `src/core/kit/decor/`
   - _Requirements: 4.1, 4.6, 5.6_
 
 - [ ] 21. Final checkpoint: full test suite, type check, and gallery review

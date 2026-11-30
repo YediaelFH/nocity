@@ -87,17 +87,20 @@ Maybe the discount campaign.
   - P7 lot conflicts resolve the same way regardless of order.
 - **Done when:** `npm test` passes. Deliberately breaking the lot resolver shows a shrunk counterexample, which is recorded in `decisions.md` for the write-up.
 
-### Task 4: Visual spike, one cozy street corner (timebox about 6 hours, go/no-go)
-- 3–4 buildings built with the building kit (`buildBlueprint` and `boxesToEntity`) on hand-placed lots, so textures and lighting apply to every kit module and the FPS test uses real box counts (decision #30).
-- The `?gallery` page uses the spike's lighting, so modules are reviewed in their real look.
-- Code-drawn canvas pixel textures (window grids, grime, signage) with nearest filtering; warm emissive windows; one neon sign with a code-defined pixel font.
-- `CameraFrame`: bloom, volumetric fog with local lights, grading, vignette. Soft neon pulse, glossy street when wet (fake puddles if reflections are costly).
+### Task 4: Visual spike, one cozy city block (timebox about 6 hours, go/no-go)
+- A spike, not a spec: explore freely, then record the results. The parts that work become the `city-renderer` and `environment` specs and the `building-kit` updates listed under decision #34.
+- One district block laid out as in `visual-style.md` "City layout": rows of 4–6 kit buildings (`buildBlueprint` and `boxesToEntity`) side by side, every facade facing a street or the wide central lane, and one empty lot shown as a small park (decision #33).
+- Life where the camera looks: roofs, balconies, terraces, and ground-floor fronts. Windows show code-drawn pixel interiors (shelves, lamps, curtains, plants) behind recessed panes.
+- Code-drawn canvas pixel textures (plaster, brick, wood, roof tiles, paving, striped fabric) with nearest filtering; warm emissive windows that turn on and off by time of day; one title sign per building in a code-defined pixel font. No decorative neon (decision #32).
+- Lanterns on strings across the lane, wall lamps, and street lamps as local lights.
+- `CameraFrame`: bloom, volumetric fog with local lights, grading, vignette. Soft neon pulse, glossy street when wet (fake reflections under lamps if real ones are costly).
 - Four time-of-day presets (Morning, Midday, Dusk, Night) and two weather presets (Clear, Rain), switchable from a debug control, with a 10-second blend.
 - The beacon as a rooftop lantern with a vertical beam, shown at every time of day (decision #28).
-- Orbit, pan, zoom, pitch clamped to 20–60°, touch gestures. High/Low toggle and FPS readout.
-- Screenshots of each time of day in `docs/visual-spike/`.
-- **Go when:** the owner approves the mood and the beacon, laptop High ≥ 50 fps, owner's phone Low ≥ 30 fps. If no-go, drop volumetric fog on Low or fall back to height fog plus bloom, and log the decision.
-
+- Camera: orbit, pan, zoom, touch gestures. Pitch 20–60° when far, down to about 10° when close. More small details appear when zoomed in. Tapping a building flies to a balcony-height view of its facade.
+- High/Low toggle and FPS readout.
+- The `?gallery` page uses the spike's lighting, so modules are reviewed in their real look (decision #30).
+- Results in `docs/visual-spike/README.md`: what worked, what did not, FPS numbers on laptop and phone, and screenshots of each time of day in `docs/visual-spike/`.
+- **Go when:** the owner approves the mood, the layout, and the beacon, laptop High ≥ 50 fps, owner's phone Low ≥ 30 fps. If no-go, drop volumetric fog on Low or fall back to height fog plus bloom, and log the decision.
 ### Task 4a: Building kit contract (spec `building-kit`)
 - Feature Spec for `src/core/kit/`: box and material types, the archetype and decoration module interfaces, per-floor decoration seeding, budgets, and the fallback for archetypes without a module.
 - `city-model` task 13: `archetype` and `decorSeed` in descriptors (decision #27).
