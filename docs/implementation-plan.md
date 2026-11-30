@@ -87,7 +87,8 @@ Maybe the discount campaign.
   - P7 lot conflicts resolve the same way regardless of order.
 - **Done when:** `npm test` passes. Deliberately breaking the lot resolver shows a shrunk counterexample, which is recorded in `decisions.md` for the write-up.
 
-### Task 4: Visual spike, one cozy city block (timebox about 6 hours, go/no-go)
+### Task 4: Visual spike, one cozy city block (done with an exception, decision #36)
+- **Outcome:** built and measured; results in `docs/visual-spike/README.md`. The owner likes the graphics. The frame rate fell short (High 45–56 fps on the reference laptop), so the owner's review of mood, layout, and beacon moves to Task 4c, after Task 4b. The phone criterion is dropped for now.
 - A spike, not a spec: explore freely, then record the results. The parts that work become the `city-renderer` and `environment` specs and the `building-kit` updates listed under decision #34.
 - One district block laid out as in `visual-style.md` "City layout": rows of 4–6 kit buildings (`buildBlueprint` and `boxesToEntity`) side by side, every facade facing a street or the wide central lane, and one empty lot shown as a small park (decision #33).
 - Life where the camera looks: roofs, balconies, terraces, and ground-floor fronts. Windows show code-drawn pixel interiors (shelves, lamps, curtains, plants) behind recessed panes.
@@ -101,6 +102,15 @@ Maybe the discount campaign.
 - The `?gallery` page uses the spike's lighting, so modules are reviewed in their real look (decision #30).
 - Results in `docs/visual-spike/README.md`: what worked, what did not, FPS numbers on laptop and phone, and screenshots of each time of day in `docs/visual-spike/`.
 - **Go when:** the owner approves the mood, the layout, and the beacon, laptop High ≥ 50 fps, owner's phone Low ≥ 30 fps. If no-go, drop volumetric fog on Low or fall back to height fog plus bloom, and log the decision.
+### Task 4b: Render pipeline foundation (spec `render-pipeline`)
+- Feature Spec for the shared stage: quality tiers, frame budget, lighting budget, shadows, ambient occlusion, fog and weather effects, post-processing, texture and mesh efficiency, and a repeatable benchmark (decision #36).
+- Requirements first. The design phase follows `docs/research/graphics-plan.md`: web research, prototypes on a lab page, and measurements.
+- **Done when:** the High tier holds 60 fps on the reference laptop (decision #36) in every benchmark view, the visual checklist passes on the fixed shot set, and the benchmark runs from the repository.
+
+### Task 4c: Mood, layout, and beacon review
+- With the Task 4b pipeline in place, the owner reviews and, if needed, explores mood, layout (decision #33), and the beacon (decision #28).
+- **Done when:** the owner confirms or replaces #28 and #33 in `docs/decisions.md`.
+
 ### Task 4a: Building kit contract (spec `building-kit`)
 - Feature Spec for `src/core/kit/`: box and material types, the archetype and decoration module interfaces, per-floor decoration seeding, budgets, and the fallback for archetypes without a module.
 - `city-model` task 13: `archetype` and `decorSeed` in descriptors (decision #27).
