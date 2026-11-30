@@ -120,7 +120,7 @@ Conventions for every task:
   - Create `src/core/kit/archetypes/market-stack.ts`: stalls with tents and lanterns on the ground floor, homes above
   - _Requirements: 3.1, 3.4, 3.5, 5.6, 6.1–6.5_
 
-- [ ] 18. Facade decorations (commit: `feat(building-kit): task 18 facade decorations`)
+- [x] 18. Facade decorations (commit: `feat(building-kit): task 18 facade decorations`)
   - Add `balcony-rail`, `shutter-pair`, `flower-box`, `laundry-line`, and `wall-lamp` in `src/core/kit/decor/`
   - _Requirements: 4.1, 4.6, 5.6_
 
