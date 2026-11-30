@@ -53,13 +53,13 @@ Conventions for every task:
   - [x] 6.2 Write `src/core/kit/overlays.test.ts`: scaffold at 1 floor only, one band for `reopenedFloors: [2]` in Floor_Band 2, beacon on and off, one sign
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5_
 
-- [ ] 7. Build the Assembler (commit: `feat(building-kit): task 7 assembler`)
-  - [ ] 7.1 Create `src/core/kit/blueprint.ts` with `buildBlueprint(descriptor, detail, reg = registry)` and `fillSlots` as in the design
+- [x] 7. Build the Assembler (commit: `feat(building-kit): task 7 assembler`)
+  - [x] 7.1 Create `src/core/kit/blueprint.ts` with `buildBlueprint(descriptor, detail, reg = registry)` and `fillSlots` as in the design
     - Four draws per Slot whatever the outcome, weighted pick with the pick draw, `subRng` for each decoration, low detail keeps priority < 0.5
     - _Requirements: 1.1, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 4.4, 4.5, 7.1, 7.2_
-  - [ ] 7.2 Create `src/core/kit/index.ts` that re-exports the public types, constants, `buildBlueprint`, `registry`, and the helpers in `boxes.ts`; do not export `arbitraries.ts`
+  - [x] 7.2 Create `src/core/kit/index.ts` that re-exports the public types, constants, `buildBlueprint`, `registry`, and the helpers in `boxes.ts`; do not export `arbitraries.ts`
     - _Requirements: 1.1_
-  - [ ] 7.3 Write `src/core/kit/blueprint.test.ts`: an empty Slot stays empty, exactly four draws per Slot with a counting Rng, and an unknown archetype uses `shophouse`
+  - [x] 7.3 Write `src/core/kit/blueprint.test.ts`: an empty Slot stays empty, exactly four draws per Slot with a counting Rng, and an unknown archetype uses `shophouse`
     - _Requirements: 1.4, 4.4, 4.5_
 
 - [ ] 8. Write the contract property tests (commit: `test(building-kit): task 8 contract properties`)
