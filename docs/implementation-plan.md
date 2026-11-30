@@ -1,0 +1,164 @@
+# Implementation plan: Nocity (Direction A, "City of open questions")
+
+Deadline: Devpost submission before **Saturday, December 5, 2026, 05:00 WIB**. Target: submit on the evening of December 4.
+
+Product context lives in [`.kiro/steering/product.md`](../.kiro/steering/product.md). Decisions and their reasons live in [`decisions.md`](decisions.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI[Capture & building panel UI] -->|new entry| SER[Serializer]
+  SER --> MD[(IndexedDB: raw .md strings)]
+  FILES[.md / .zip files] <-->|import / export| MD
+  MD --> PARSE[Parser]
+  PARSE --> REDUCE[Thread reducer]
+  REDUCE --> LOTS[Lot resolver]
+  LOTS --> GEN[Seeded building generator]
+  GEN --> DESC[Building descriptors]
+  DESC --> R[PlayCanvas renderer + diff animator]
+```
+
+## Entry file format
+
+```markdown
+---
+id: 2026-11-30-k3f9
+thread: 2026-11-30-k3f9
+event: start            # start | continue | explained | reopen
+kind: question          # question | opinion | idea (start only, optional)
+title: Orders up, revenue down
+district: Work
+lot: [3, -2]            # start only; tile coordinates
+created: 2026-11-30T19:42:00+07:00
+---
+I don't get why orders went up but revenue went down.
+
+## What's your best guess right now?
+Maybe the discount campaign.
+```
+
+- Thread state is reduced from entries sorted by (`created`, `id`):
+  - `floors` = number of entries, capped for rendering.
+  - `beacon` = state set by the last `explained` or `reopen` event.
+  - `reopenedFloors` = indices of `reopen` entries.
+  - `waiting` = true when entries exist but the start entry is missing.
+- The descriptor is a pure function of (thread id, floors, reopened indices, beacon, title, district).
+- Lot resolver:
+  - An existing `lot` is kept unless two threads claim the same tile. The lexicographically smaller `id` keeps the tile; the other moves to the nearest free tile in a fixed spiral order.
+  - New threads get the nearest free tile next to their district, or the next free district area on a spiral for a new district. The chosen lot is written into the file.
+
+## Kiro artifacts
+
+- **Steering:** `product.md`, `tech.md`, `structure.md`, `visual-style.md`, `kiroween-2026.md`, `workspace-workflow.md`.
+- **Specs:** `city-model`, `city-renderer`, `storage-import-export`, `thought-capture`, `thread-actions`, `home-recommendation`.
+- **Hooks:**
+  - `test-core-on-save`: on save in `src/core/`, run `npx vitest run src/core`.
+  - `typecheck-on-save`: on save of `.ts` files, run `npx tsc --noEmit`.
+  - `spec-sync-check`: on save of any `requirements.md`, ask the agent to reconcile `design.md` and `tasks.md`.
+
+## Tasks
+
+### Task 1: Repository bootstrap, steering, and public GitHub repo
+- Public repo `YediaelFH/nocity`, MIT license, README stub, `.gitignore` (never ignoring `.kiro/`), steering files, decision log, this plan.
+- Personal entrant details stay in a local-only steering file excluded with `.git/info/exclude`.
+- **Done when:** the public repo shows the README, the MIT license in About, and `.kiro/steering/`.
+
+### Task 2: App skeleton, test harness, hooks, and live deploy
+- Vite + vanilla TypeScript; install `playcanvas`, `vitest`, `fast-check`, `yaml`, `fflate`, `idb-keyval`.
+- Full-window canvas, WebGPU device with WebGL 2 fallback, `maxPixelRatio` ≤ 2.
+- Narrow-FOV perspective camera, dark ground plane, one box.
+- GitHub Actions: install, test, build, deploy to Pages (`base: '/nocity/'`).
+- The three hooks and one trivial test in `src/core`.
+- **Done when:** the live Pages URL shows the scene on laptop and phone and the Actions run is green.
+
+### Task 3: City model core (spec `city-model`) with property-based tests
+- Feature Spec (Requirements-First) with EARS acceptance criteria; run Analyze Requirements.
+- `parseEntry`, `serializeEntry`, `reduceThreads`, `resolveLots`, `generateDescriptor` (seeded mulberry32 from a hash of `id`).
+- `samples/` with about 10 English fixture notes across 3 districts, covering continue, explained, and reopen.
+- fast-check properties:
+  - P1 parse/serialize round-trip.
+  - P2 input order does not change descriptors.
+  - P3 duplicate files are idempotent.
+  - P4 adding an entry changes only its own thread, and no other lot moves.
+  - P5 body text changes do not change shape fields.
+  - P6 an orphan follow-up stays `waiting` and attaches when its parent arrives.
+  - P7 lot conflicts resolve the same way regardless of order.
+- **Done when:** `npm test` passes. Deliberately breaking the lot resolver shows a shrunk counterexample, which is recorded in `decisions.md` for the write-up.
+
+### Task 4: Visual spike, one street corner at night (timebox about 6 hours, go/no-go)
+- 3–4 hand-placed procedural blocky buildings in `src/render`.
+- Code-drawn canvas pixel textures (window grids, grime, signage) with nearest filtering; emissive windows; neon sign with a code-defined pixel font.
+- `CameraFrame`: bloom, volumetric fog with local lights, grading, vignette. Rain, neon flicker, glossy street (fake puddles if reflections are costly).
+- Orbit, pan, zoom, pitch clamped to 20–60°, touch gestures. High/Low toggle and FPS readout.
+- Screenshots in `docs/visual-spike/`.
+- **Go when:** the owner approves the mood, laptop High ≥ 50 fps, owner's phone Low ≥ 30 fps. If no-go, drop volumetric fog on Low or fall back to height fog plus bloom, and log the decision.
+
+### Task 5: City renderer from descriptors (spec `city-renderer`)
+- `BuildingBuilder` from descriptors: scaffold look at 1 floor, stacked floors, violet reopened floors, beacon on/off, truncated title sign.
+- District ground plates with labels.
+- Scene diff keyed by thread id; changed buildings animate (floor rises, beacon ignites). Camera fly-to helper.
+- **Done when:** the live URL renders the sample city from Markdown fixtures and reloading gives an identical city.
+
+### Task 6: Storage, import/export, and settings (spec `storage-import-export`)
+- Raw Markdown in IndexedDB keyed by entry `id`; the city is always rebuilt from the store.
+- Import `.md` (multiple) and `.zip`, reporting imported and skipped counts. Export `nocity-notes-YYYY-MM-DD.zip`.
+- Settings: Load sample city (clearly labeled), Clear data (with confirmation), quality toggle.
+- **Done when:** export → clear → import restores the identical city, and importing a single `explained` follow-up lights the beacon on an existing building without moving anything.
+
+### Task 7: Thought capture flow (spec `thought-capture`)
+- Sentence-starter chips, textarea, editable auto-suggested title, district chips (default "Loose thoughts"), Save.
+- Save writes a start entry with a resolved lot; the scaffold appears and the camera flies to it.
+- Optional kind question and kind-specific prompt appended to the same entry.
+- Mobile: city on top, form below, keyboard never hides the form. Desktop: side by side.
+- **Done when:** on a phone, a thought is captured in under 30 seconds and a scaffold rises.
+
+### Task 8: Building panel and thread actions (spec `thread-actions`)
+- Tap (raycast) opens a panel with title, district, and dated history.
+- Continue, I can explain this now (1–2 sentences required), Reopen ("What made you doubt it?"). Each writes a new entry and triggers the diff animation.
+- **Done when:** continue → explain → reopen works on one building, and the building never shrinks.
+
+### Task 9: Home screen and recommendations (spec `home-recommendation`)
+- Pure `recommend(threads)`: the pick is the most recently active open thread; two alternatives; a "Why this?" string; an empty city shows sentence starters directly.
+- Tapping the pick flies to the building and opens Continue.
+- **Done when:** a sample city shows a pick card with a reason that leads straight into Continue.
+
+### Task 10: Mobile, performance, and accessibility polish
+- Automatic quality tier with manual override; capped lights on Low.
+- Loading screen, `prefers-reduced-motion`, readable sizes, focus states, keyboard support.
+- Manual checklist in `docs/qa-checklist.md`.
+
+### Task 11 (stretch, only if ahead by December 4 midday): "Work on this" focus screen
+- Thread question pinned, optional 25-minute timer, one textarea. Finishing saves a `continue` entry. Typing is never cut off when time runs out.
+
+### Task 12: Submission package
+- README with live URL, setup, how to try it, architecture, license.
+- `docs/kiro-usage.md` with concrete evidence: the property counterexample, hook files, a spec change from a change of mind, any Bugfix Specs.
+- Demo video under 3 minutes, public on YouTube:
+  1. 10-second capture.
+  2. Return, continue, explain, beacon lights.
+  3. Empty session: import one note, then one follow-up, beacon lights.
+  4. Export, clear, import: same city.
+  5. Visual flyover.
+- Devpost text in English, Frankenstein category. Personal bonus details only in the Devpost form.
+- Verify the live URL in a fresh logged-out browser and confirm "Submitted" status.
+
+## Schedule (WIB)
+
+| Day | Tasks |
+| --- | --- |
+| Nov 30 (tonight) | Task 1, Task 2 |
+| Dec 1 | Task 3, Task 4 (timeboxed) |
+| Dec 2 | Task 5, Task 6 |
+| Dec 3 | Task 7, Task 8, Task 9 |
+| Dec 4 | Task 10, Task 11 if ahead, Task 12, submit by evening |
+
+## Cut order if behind
+
+1. Task 11.
+2. Rain and volumetric fog on the Low tier.
+3. Kind-specific prompts (replace with one generic prompt).
+4. Recommendation alternatives (keep only the pick).
+5. Zip import (keep multiple `.md` import).
+
+Never cut: the Task 3 properties, the Task 6 round-trip demo, and Task 12.
