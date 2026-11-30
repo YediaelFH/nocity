@@ -30,3 +30,40 @@ body {
 #status:empty {
   display: none;
 }
+
+/* ?gallery page */
+.gallery-labels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.gallery-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(5, 7, 13, 0.75);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.gallery-toggle {
+  position: fixed;
+  right: 12px;
+  top: 12px;
+  padding: 6px 12px;
+  border: 1px solid #d7e3f0;
+  border-radius: 4px;
+  background: rgba(5, 7, 13, 0.8);
+  color: #d7e3f0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.gallery-toggle:focus-visible {
+  outline: 2px solid #ffd68a;
+  outline-offset: 2px;
+}

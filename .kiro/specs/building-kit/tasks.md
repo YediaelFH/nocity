@@ -80,10 +80,10 @@ Conventions for every task:
   - [x] 10.2 Create a simple Material_Id to `StandardMaterial` table for the gallery, with palette colors for `wall` and `trim` and accent colors for `fabric` and `neon`
     - _Requirements: 9.1_
 
-- [ ] 11. Build the gallery (commit: `feat(building-kit): task 11 gallery`)
-  - [ ] 11.1 Create `src/render/gallery.ts` with archetype rows at 1, 4, and 12 floors (12 floors with `reopenedFloors: [5]` and a lit beacon), a decoration row per module and Slot_Kind, DOM labels, drag to rotate, wheel to zoom, and a High/Low toggle
+- [x] 11. Build the gallery (commit: `feat(building-kit): task 11 gallery`)
+  - [x] 11.1 Create `src/render/gallery.ts` with archetype rows at 1, 4, and 12 floors (12 floors with `reopenedFloors: [5]` and a lit beacon), a decoration row per module and Slot_Kind, DOM labels, drag to rotate, wheel to zoom, and a High/Low toggle
     - _Requirements: 9.2, 9.3, 9.4_
-  - [ ] 11.2 Route `?gallery` in `src/main.ts` to `createGallery(canvas)` instead of the city scene
+  - [x] 11.2 Route `?gallery` in `src/main.ts` to `createGallery(canvas)` instead of the city scene
     - _Requirements: 9.2, 9.4_
 
 - [ ] 12. Checkpoint: owner review in the gallery
