@@ -7,6 +7,7 @@
  * and explicit lots from the same pieces.
  */
 import fc from 'fast-check';
+import { normalizeBody } from './entry';
 import type { Entry, EventKind, Kind, Lot } from './entry';
 
 export const EVENT_KINDS: readonly EventKind[] = ['start', 'continue', 'explained', 'reopen'];
@@ -228,4 +229,67 @@ export function entryArb(overrides: EntryOverrides = {}): fc.Arbitrary<Entry> {
       }
       return entry;
     });
+}
+
+/** A body that is already normalized (LF only, no trailing whitespace). */
+export const normalizedBodyArb: fc.Arbitrary<string> = bodyArb.map(normalizeBody);
+
+/** Lots on a 5×5 block around the origin, so lots drawn for several threads often repeat a tile. */
+export const smallLotArb: fc.Arbitrary<Lot> = fc.tuple(
+  fc.integer({ min: -2, max: 2 }),
+  fc.integer({ min: -2, max: 2 }),
+);
+
+export interface EntrySetOptions {
+  /** Smallest thread pool size. Default 1. */
+  minThreads?: number;
+  /** Largest thread pool size. Default 5. */
+  maxThreads?: number;
+  /** Smallest number of entries. Default 0. */
+  minEntries?: number;
+  /** Largest number of entries. Default 20. */
+  maxEntries?: number;
+  /** Event arbitrary, for example one without `start` to build orphan follow-ups. */
+  event?: fc.Arbitrary<EventKind>;
+  /** `created` arbitrary, for example a few fixed instants to force ties. */
+  created?: fc.Arbitrary<string>;
+  /** Lot arbitrary for start entries, for example `smallLotArb` to force repeated tiles. */
+  lot?: fc.Arbitrary<Lot>;
+  /** Body arbitrary. Default `bodyArb` (raw, mixed line endings). */
+  body?: fc.Arbitrary<string>;
+}
+
+export interface EntrySet {
+  /** The distinct thread ids entries were drawn from. Some may have no entries. */
+  threadPool: string[];
+  /** Valid entries with unique `id` values, each on a thread from `threadPool`. */
+  entries: Entry[];
+}
+
+/**
+ * A set of valid entries with unique ids whose `thread` values come from a small
+ * pool, so several entries share a thread. Options narrow the events, times,
+ * lots, or bodies for a specific property.
+ */
+export function entrySetArb(options: EntrySetOptions = {}): fc.Arbitrary<EntrySet> {
+  const {
+    minThreads = 1,
+    maxThreads = 5,
+    minEntries = 0,
+    maxEntries = 20,
+    event,
+    created,
+    lot,
+    body,
+  } = options;
+  return fc
+    .uniqueArray(idArb, { minLength: minThreads, maxLength: maxThreads })
+    .chain((threadPool) =>
+      fc
+        .uniqueArray(
+          entryArb({ thread: fc.constantFrom(...threadPool), event, created, lot, body }),
+          { minLength: minEntries, maxLength: maxEntries, selector: (entry) => entry.id },
+        )
+        .map((entries) => ({ threadPool, entries })),
+    );
 }
