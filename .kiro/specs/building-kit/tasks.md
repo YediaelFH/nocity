@@ -34,10 +34,10 @@ Conventions for every task:
   - [x] 3.2 Write `src/core/kit/registry.test.ts`: sorting by id, duplicate ids throw with the id in the message, fallback, and `decorationsFor` filtering by `fits` and `archetypes`
     - _Requirements: 1.4, 3.2, 3.3, 4.2, 4.3_
 
-- [ ] 4. Add box helpers and reference decorations (commit: `feat(building-kit): task 4 box helpers and reference decorations`)
-  - [ ] 4.1 Create `src/core/kit/boxes.ts` with `box`, `slab`, `within`, and `clampToSlot`
+- [x] 4. Add box helpers and reference decorations (commit: `feat(building-kit): task 4 box helpers and reference decorations`)
+  - [x] 4.1 Create `src/core/kit/boxes.ts` with `box`, `slab`, `within`, and `clampToSlot`
     - _Requirements: 4.6_
-  - [ ] 4.2 Create `src/core/kit/decor/ac-unit.ts` (fits `facade`), `src/core/kit/decor/plant-pot.ts` (fits `ledge`, `balcony`, `ground`, `roof`), and `src/core/kit/decor/awning.ts` (fits `facade`, uses `fabric`)
+  - [x] 4.2 Create `src/core/kit/decor/ac-unit.ts` (fits `facade`), `src/core/kit/decor/plant-pot.ts` (fits `ledge`, `balcony`, `ground`, `roof`), and `src/core/kit/decor/awning.ts` (fits `facade`, uses `fabric`)
     - _Requirements: 4.1, 4.6, 5.6, 10.2_
 
 - [ ] 5. Build the shophouse reference archetype (commit: `feat(building-kit): task 5 shophouse archetype`)
