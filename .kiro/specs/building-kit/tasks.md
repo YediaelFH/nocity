@@ -47,10 +47,10 @@ Conventions for every task:
     - Roof: a parapet or roof shape chosen from `frame.roofStyle`, a beacon anchor at the highest point, and `roof` Slots
     - _Requirements: 3.1, 3.4, 3.5, 5.6, 6.1, 6.2, 6.3, 6.4, 6.5, 10.1_
 
-- [ ] 6. Build the overlays (commit: `feat(building-kit): task 6 overlays`)
-  - [ ] 6.1 Create `src/core/kit/overlays.ts` with the scaffold, reopen bands, sign, and beacon lantern and beam as in the design
+- [x] 6. Build the overlays (commit: `feat(building-kit): task 6 overlays`)
+  - [x] 6.1 Create `src/core/kit/overlays.ts` with the scaffold, reopen bands, sign, and beacon lantern and beam as in the design
     - _Requirements: 2.4, 5.1, 5.2, 5.3, 5.4, 5.5_
-  - [ ] 6.2 Write `src/core/kit/overlays.test.ts`: scaffold at 1 floor only, one band for `reopenedFloors: [2]` in Floor_Band 2, beacon on and off, one sign
+  - [x] 6.2 Write `src/core/kit/overlays.test.ts`: scaffold at 1 floor only, one band for `reopenedFloors: [2]` in Floor_Band 2, beacon on and off, one sign
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5_
 
 - [ ] 7. Build the Assembler (commit: `feat(building-kit): task 7 assembler`)
