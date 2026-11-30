@@ -62,16 +62,16 @@ Conventions for every task:
   - [x] 7.3 Write `src/core/kit/blueprint.test.ts`: an empty Slot stays empty, exactly four draws per Slot with a counting Rng, and an unknown archetype uses `shophouse`
     - _Requirements: 1.4, 4.4, 4.5_
 
-- [ ] 8. Write the contract property tests (commit: `test(building-kit): task 8 contract properties`)
-  - [ ] 8.1 Create `src/core/kit/arbitraries.ts` with the Descriptor and Slot arbitraries from the design
+- [x] 8. Write the contract property tests (commit: `test(building-kit): task 8 contract properties`)
+  - [x] 8.1 Create `src/core/kit/arbitraries.ts` with the Descriptor and Slot arbitraries from the design
     - _Requirements: 8.1_
-  - [ ] 8.2 Write properties K1–K7 in `src/core/kit/contract.test.ts`, run once per registered archetype module with `describe.each`
+  - [x] 8.2 Write properties K1–K7 in `src/core/kit/contract.test.ts`, run once per registered archetype module with `describe.each`
     - **K1** same input gives the same Blueprint. **K2** adding a floor keeps the floors below. **K3** title, district, beacon, and reopened floors do not change floors or roof. **K4** bounds for boxes and Slots. **K5** budgets at high detail. **K6** overlays carry the meaning and modules emit no Reserved_Material. **K7** low detail is a subset of high detail
     - **Validates: Requirements 1.2, 2.1, 2.3, 2.4, 3.5, 5.1–5.6, 6.1–6.5, 7.1, 7.2, 8.1, 8.2, 8.4**
-  - [ ] 8.3 Write property K8 in `src/core/kit/contract.test.ts`, run once per registered decoration module and Slot_Kind it fits
+  - [x] 8.3 Write property K8 in `src/core/kit/contract.test.ts`, run once per registered decoration module and Slot_Kind it fits
     - **Validates: Requirements 4.6, 5.6, 8.3, 8.4**
 
-- [ ] 9. Checkpoint: kit core
+- [x] 9. Checkpoint: kit core
   - Run `npx vitest run` and `npx tsc --noEmit`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 10. Build the box mesher (commit: `feat(building-kit): task 10 box mesher`)
