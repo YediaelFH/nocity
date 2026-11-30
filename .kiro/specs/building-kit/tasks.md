@@ -28,10 +28,10 @@ Conventions for every task:
   - [x] 2.3 Write `src/core/kit/seed.test.ts`: fixed seed values, and different floor indices give different seeds
     - _Requirements: 2.2_
 
-- [ ] 3. Build the module registry (commit: `feat(building-kit): task 3 module registry`)
-  - [ ] 3.1 Create `src/core/kit/registry.ts` with `buildRegistry`, `registry` (discovered with `import.meta.glob`, excluding `*.test.ts`), `archetypeFor` with the `shophouse` fallback, and `decorationsFor`
+- [x] 3. Build the module registry (commit: `feat(building-kit): task 3 module registry`)
+  - [x] 3.1 Create `src/core/kit/registry.ts` with `buildRegistry`, `registry` (discovered with `import.meta.glob`, excluding `*.test.ts`), `archetypeFor` with the `shophouse` fallback, and `decorationsFor`
     - _Requirements: 1.3, 1.4, 3.2, 3.3, 4.2, 4.3_
-  - [ ] 3.2 Write `src/core/kit/registry.test.ts`: sorting by id, duplicate ids throw with the id in the message, fallback, and `decorationsFor` filtering by `fits` and `archetypes`
+  - [x] 3.2 Write `src/core/kit/registry.test.ts`: sorting by id, duplicate ids throw with the id in the message, fallback, and `decorationsFor` filtering by `fits` and `archetypes`
     - _Requirements: 1.4, 3.2, 3.3, 4.2, 4.3_
 
 - [ ] 4. Add box helpers and reference decorations (commit: `feat(building-kit): task 4 box helpers and reference decorations`)
