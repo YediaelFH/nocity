@@ -1,0 +1,372 @@
+/**
+ * The shared stage for the city and the `?gallery` page: graphics device,
+ * application, camera with `CameraFrame` effects, sun, environment
+ * (time of day and weather), and the High/Low quality tiers.
+ */
+import {
+  AppBase,
+  AppOptions,
+  CameraComponentSystem,
+  CameraFrame,
+  Color,
+  DEVICETYPE_WEBGL2,
+  DEVICETYPE_WEBGPU,
+  Entity,
+  FILLMODE_FILL_WINDOW,
+  FOG_LINEAR,
+  FOG_NONE,
+  LIGHTFALLOFF_INVERSESQUARED,
+  LightComponentSystem,
+  Quat,
+  RESOLUTION_AUTO,
+  RenderComponentSystem,
+  SHADOWUPDATE_NONE,
+  SHADOWUPDATE_THISFRAME,
+  SHADOW_PCF3_32F,
+  SSAOTYPE_LIGHTING,
+  SSAOTYPE_NONE,
+  TONEMAP_ACES2,
+  Vec3,
+  createGraphicsDevice,
+} from 'playcanvas';
+import type { BoundingBox, GraphicsDevice } from 'playcanvas';
+import { CityMaterials } from './cityMaterials';
+import { EnvironmentBlender } from './environment';
+import type { EnvParams, Rgb, TimeOfDay, Weather } from './environment';
+
+export type Quality = 'high' | 'low';
+
+/** Upper bound for the device pixel ratio (`tech.md`). */
+const MAX_PIXEL_RATIO = 2;
+/**
+ * High tier render scale. TAA upscaling accumulates the jittered frames at full
+ * resolution, so 0.75 looked the same as 1 in the spike at about 10 fps more.
+ */
+const HIGH_RENDER_SCALE = 0.75;
+/** Local lights kept on the Low tier. */
+export const LOW_LIGHT_CAP = 8;
+
+/** A local light the environment and quality tier control. */
+export interface CityLight {
+  entity: Entity;
+  /** Intensity at full strength. */
+  intensity: number;
+  /** Lamps follow the time of day; beacons stay on. */
+  kind: 'lamp' | 'beacon';
+  /** Kept on the Low tier. */
+  keepOnLow: boolean;
+}
+
+export interface StageOptions {
+  time: TimeOfDay;
+  weather: Weather;
+  quality: Quality;
+}
+
+const color = (c: Rgb) => new Color(c[0], c[1], c[2]);
+
+export class Stage {
+  readonly app: AppBase;
+  readonly device: GraphicsDevice;
+  readonly camera: Entity;
+  readonly frame: CameraFrame;
+  readonly sun: Entity;
+  readonly env: EnvironmentBlender;
+  readonly materials: CityMaterials;
+  readonly lights: CityLight[] = [];
+  quality: Quality;
+  /** Frames per second, averaged over half a second. */
+  fps = 0;
+  /** Seconds since the stage started. */
+  time = 0;
+  /** Distance from the camera to what it looks at; set by the camera rig, used for fog and shadows. */
+  viewDistance = 80;
+  private readonly listeners: ((dt: number) => void)[] = [];
+  private envDirty = true;
+  /** Set when new materials were created and need the current environment once. */
+  materialsDirty = true;
+  private frameCount = 0;
+  private frameTime = 0;
+  /** Camera pose when the sun shadow map was last rendered; NaN forces the first render. */
+  private readonly shadowPose = new Float64Array(7).fill(Number.NaN);
+  private shadowFov = Number.NaN;
+  /** True when the shadow map is fitted to fixed caster bounds (`setShadowCasterBounds`). */
+  private shadowsFixed = false;
+
+  private constructor(app: AppBase, options: StageOptions) {
+    this.app = app;
+    this.device = app.graphicsDevice;
+    this.quality = options.quality;
+    this.env = new EnvironmentBlender(options.time, options.weather);
+    this.materials = new CityMaterials(this.device);
+
+    this.camera = new Entity('camera');
+    this.camera.addComponent('camera', {
+      clearColor: new Color(0.1, 0.1, 0.15),
+      fov: 18,
+      nearClip: 0.5,
+      farClip: 900,
+      toneMapping: TONEMAP_ACES2,
+    });
+    app.root.addChild(this.camera);
+
+    this.sun = new Entity('sun');
+    this.sun.addComponent('light', {
+      type: 'directional',
+      color: new Color(1, 0.9, 0.8),
+      intensity: 1,
+      castShadows: true,
+      shadowResolution: 2048,
+      shadowDistance: 160,
+      shadowBias: 0.25,
+      normalOffsetBias: 0.06,
+      shadowType: SHADOW_PCF3_32F,
+      numCascades: 1,
+      // The city is static, so the shadow map renders only when the camera,
+      // the sun, or the scene changes (see `updateShadows`).
+      shadowUpdateMode: SHADOWUPDATE_NONE,
+    });
+    app.root.addChild(this.sun);
+
+    const cameraComponent = this.camera.camera;
+    if (!cameraComponent) throw new Error('Camera component missing');
+    this.frame = new CameraFrame(app, cameraComponent);
+    this.frame.rendering.toneMapping = TONEMAP_ACES2;
+    this.frame.grading.enabled = true;
+    this.frame.vignette.inner = 0.55;
+    this.frame.vignette.outer = 1.35;
+    this.frame.vignette.curvature = 0.6;
+    this.frame.bloom.blurLevel = 7;
+    const fog = this.frame.volumetricFog;
+    fog.heightBase = 0;
+    fog.heightFalloff = 0.12;
+    fog.anisotropy = 0.55;
+    fog.extinction = 0.6;
+    fog.localIntensity = 1.2;
+    // TAA smooths the raymarch noise, so few steps are enough (spike measurements).
+    fog.localSteps = 6;
+    fog.steps = 12;
+    fog.maxDistance = 400;
+    this.applyQuality();
+
+    app.on('update', (dt: number) => this.tick(dt));
+  }
+
+  static async create(canvas: HTMLCanvasElement, options: StageOptions): Promise<Stage> {
+    const device = await createGraphicsDevice(canvas, {
+      deviceTypes: [DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2],
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    const appOptions = new AppOptions();
+    appOptions.graphicsDevice = device;
+    appOptions.componentSystems = [RenderComponentSystem, CameraComponentSystem, LightComponentSystem];
+    const app = new AppBase(canvas);
+    app.init(appOptions);
+    app.setCanvasFillMode(FILLMODE_FILL_WINDOW);
+    app.setCanvasResolution(RESOLUTION_AUTO);
+    const onResize = () => app.resizeCanvas();
+    window.addEventListener('resize', onResize);
+    app.on('destroy', () => window.removeEventListener('resize', onResize));
+    app.scene.lighting.maxLightsPerCell = 16;
+    app.scene.lighting.shadowsEnabled = false;
+    app.scene.lighting.cookiesEnabled = false;
+    const stage = new Stage(app, options);
+    app.start();
+    return stage;
+  }
+
+  get deviceType(): string {
+    return this.device.deviceType;
+  }
+
+  onUpdate(listener: (dt: number) => void): void {
+    this.listeners.push(listener);
+  }
+
+  setEnvironment(time: TimeOfDay, weather: Weather, instant = false): void {
+    this.env.set(time, weather, instant);
+    this.envDirty = true;
+  }
+
+  setQuality(quality: Quality): void {
+    this.quality = quality;
+    this.applyQuality();
+    this.envDirty = true;
+  }
+
+  /** Adds an omni or spot light that follows the environment and quality tier. */
+  addLight(light: CityLight): void {
+    const component = light.entity.light;
+    if (component) component.falloffMode = LIGHTFALLOFF_INVERSESQUARED;
+    this.lights.push(light);
+    this.envDirty = true;
+  }
+
+  /**
+   * Effects switched off for profiling with `?off=fog,ssao,taa,shadows,bloom,lights`.
+   * Development only; never set by the product UI.
+   */
+  private readonly off = new Set((new URLSearchParams(window.location.search).get('off') ?? '').split(','));
+
+  private applyQuality(): void {
+    const high = this.quality === 'high';
+    this.device.maxPixelRatio = Math.min(window.devicePixelRatio || 1, high ? MAX_PIXEL_RATIO : 1);
+    this.app.resizeCanvas();
+    const f = this.frame;
+    f.rendering.samples = 1;
+    const taa = high && !this.off.has('taa');
+    f.taa.enabled = taa;
+    // Upscaling needs TAA; without it, a lower scale only blurs the pixel textures.
+    f.taa.upscale = taa;
+    f.rendering.renderTargetScale = taa ? HIGH_RENDER_SCALE : 1;
+    f.rendering.sharpness = taa ? 0.5 : 0;
+    f.ssao.type = high && !this.off.has('ssao') ? SSAOTYPE_LIGHTING : SSAOTYPE_NONE;
+    f.ssao.intensity = 0.45;
+    f.ssao.radius = 12;
+    f.ssao.scale = 0.5;
+    f.volumetricFog.enabled = high && !this.off.has('fog');
+    f.volumetricFog.localOmniLights = high && !this.off.has('foglights');
+    f.volumetricFog.localSpotLights = high && !this.off.has('foglights');
+    f.volumetricFog.scale = 0.5;
+    f.bloom.highQuality = false;
+    if (this.sun.light) this.sun.light.castShadows = high;
+    f.update();
+  }
+
+  private applyEnvironment(env: EnvParams): void {
+    const high = this.quality === 'high';
+    const scene = this.app.scene;
+    scene.ambientLight = color(env.ambientColor);
+
+    // Sun direction: the light shines along its local -Y, so rotate +Y onto the direction toward the sun.
+    const el = (env.sunElevation * Math.PI) / 180;
+    const az = (env.sunAzimuth * Math.PI) / 180;
+    const toSun = new Vec3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
+    const up = Vec3.UP;
+    const axis = new Vec3().cross(up, toSun);
+    const rotation = new Quat();
+    if (axis.length() > 1e-5) {
+      axis.normalize();
+      rotation.setFromAxisAngle(axis, (Math.acos(Math.min(1, Math.max(-1, up.dot(toSun)))) * 180) / Math.PI);
+    }
+    this.sun.setRotation(rotation);
+    const sunLight = this.sun.light;
+    if (sunLight) {
+      sunLight.color = color(env.sunColor);
+      sunLight.intensity = env.sunIntensity;
+      if (!this.shadowsFixed) sunLight.shadowDistance = this.viewDistance + 70;
+      sunLight.castShadows = high && env.sunIntensity > 0.4 && !this.off.has('shadows');
+    }
+
+    const cameraComponent = this.camera.camera;
+    if (cameraComponent) cameraComponent.clearColor = color(env.skyColor);
+
+    // Low tier: cheap distance fog that starts behind what the camera looks at.
+    if (high) {
+      scene.fog.type = FOG_NONE;
+    } else {
+      scene.fog.type = FOG_LINEAR;
+      scene.fog.color = color(env.skyColor);
+      scene.fog.start = this.viewDistance * 0.9;
+      scene.fog.end = this.viewDistance * 0.9 + 1.1 / Math.max(env.fogDensity, 0.002);
+    }
+
+    const f = this.frame;
+    const fog = f.volumetricFog;
+    fog.density = env.fogDensity;
+    fog.tint = color(env.fogColor);
+    fog.ambientColor = color(env.fogColor);
+    fog.ambientIntensity = env.fogAmbient;
+    fog.light = env.sunIntensity > 0.3 ? (sunLight ?? null) : null;
+    fog.intensity = 1;
+    f.bloom.intensity = this.off.has('bloom') ? 0 : env.bloom;
+    f.grading.brightness = env.brightness;
+    f.grading.contrast = env.contrast;
+    f.grading.saturation = env.saturation;
+    f.grading.tint = color(env.tint);
+    f.vignette.intensity = env.vignette;
+    f.update();
+
+    let kept = 0;
+    for (const light of this.lights) {
+      const component = light.entity.light;
+      if (!component) continue;
+      const strength = light.kind === 'beacon' ? 1 : env.lamps;
+      const allowed = !this.off.has('lights') && (high || (light.keepOnLow && kept < LOW_LIGHT_CAP));
+      if (!high && allowed) kept++;
+      const on = allowed && strength > 0.02;
+      light.entity.enabled = on;
+      if (on) component.intensity = light.intensity * strength;
+    }
+  }
+
+  private tick(dt: number): void {
+    this.time += dt;
+    this.frameCount++;
+    this.frameTime += dt;
+    if (this.frameTime >= 0.5) {
+      this.fps = this.frameCount / this.frameTime;
+      this.frameCount = 0;
+      this.frameTime = 0;
+    }
+    if (this.env.update(dt)) this.envDirty = true;
+    const changed = this.envDirty || this.materialsDirty;
+    if (this.envDirty) {
+      this.applyEnvironment(this.env.current);
+      this.envDirty = this.env.blending;
+    }
+    this.materials.apply(this.env.current, this.time, changed);
+    this.materialsDirty = false;
+    for (const listener of this.listeners) listener(dt);
+    this.updateShadows(changed);
+  }
+
+  /**
+   * Renders the sun shadow map only on frames where the camera moved or the
+   * environment or scene changed. The directional shadow map is fitted to the
+   * camera view, so a still camera can reuse it. Saves the shadow pass, the
+   * most expensive High tier effect, whenever the view is idle.
+   */
+  private updateShadows(sceneChanged: boolean): void {
+    const light = this.sun.light;
+    if (!light) return;
+    if (this.shadowsFixed) {
+      if (sceneChanged) light.shadowUpdateMode = SHADOWUPDATE_THISFRAME;
+      return;
+    }
+    const p = this.camera.getPosition();
+    const r = this.camera.getRotation();
+    const pose = [p.x, p.y, p.z, r.x, r.y, r.z, r.w];
+    const fov = this.camera.camera?.fov ?? 0;
+    let moved = Math.abs(fov - this.shadowFov) > 1e-4;
+    for (let i = 0; i < pose.length; i++) {
+      if (!(Math.abs((pose[i] ?? 0) - (this.shadowPose[i] ?? Number.NaN)) < 1e-4)) moved = true;
+    }
+    if (moved || sceneChanged) {
+      this.shadowPose.set(pose);
+      this.shadowFov = fov;
+      light.shadowUpdateMode = SHADOWUPDATE_THISFRAME;
+    }
+  }
+
+  /**
+   * Fits the sun shadow map to a fixed world box around the static shadow
+   * casters instead of the camera view. The map then renders only when the sun
+   * or the scene changes, never because the camera moved, and its texel density
+   * stays constant at every zoom level. Pass `null` to fit it to the camera.
+   */
+  setShadowCasterBounds(bounds: BoundingBox | null): void {
+    const light = this.sun.light;
+    if (!light) return;
+    light.shadowBounds = bounds;
+    this.shadowsFixed = bounds !== null;
+    this.envDirty = true;
+  }
+
+  /** Call when the view distance changed a lot, so fog and shadows follow. */
+  markViewChanged(): void {
+    this.envDirty = true;
+  }
+}
