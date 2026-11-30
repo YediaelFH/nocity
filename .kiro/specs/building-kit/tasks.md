@@ -74,10 +74,10 @@ Conventions for every task:
 - [x] 9. Checkpoint: kit core
   - Run `npx vitest run` and `npx tsc --noEmit`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 10. Build the box mesher (commit: `feat(building-kit): task 10 box mesher`)
-  - [ ] 10.1 Create `src/render/boxMesh.ts` with `boxesToMeshes(boxes, materials)`: one mesh per Material_Id, positions, normals, and world-scale UVs
+- [x] 10. Build the box mesher (commit: `feat(building-kit): task 10 box mesher`)
+  - [x] 10.1 Create `src/render/boxMesh.ts` with `boxesToMeshes(boxes, materials)`: one mesh per Material_Id, positions, normals, and world-scale UVs
     - _Requirements: 9.1_
-  - [ ] 10.2 Create a simple Material_Id to `StandardMaterial` table for the gallery, with palette colors for `wall` and `trim` and accent colors for `fabric` and `neon`
+  - [x] 10.2 Create a simple Material_Id to `StandardMaterial` table for the gallery, with palette colors for `wall` and `trim` and accent colors for `fabric` and `neon`
     - _Requirements: 9.1_
 
 - [ ] 11. Build the gallery (commit: `feat(building-kit): task 11 gallery`)
