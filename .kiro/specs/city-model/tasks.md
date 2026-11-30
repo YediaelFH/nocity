@@ -182,20 +182,20 @@ Conventions for every task:
     - Commit only `docs/decisions.md`
     - _Requirements: 5.5, 8.4, 8.7_
 
-- [ ] 13. Add the archetype and decoration seed to descriptors (commit: `feat(city-model): task 13 archetype and decoration seed`)
-  - [ ] 13.1 Extend `src/core/descriptor.ts`
+- [x] 13. Add the archetype and decoration seed to descriptors (commit: `feat(city-model): task 13 archetype and decoration seed`)
+  - [x] 13.1 Extend `src/core/descriptor.ts`
     - Export the `Archetype` type and the `ARCHETYPES` table: `shophouse`, `apartment`, `cafe`, `slim-tower`, `garden-house`, `market-stack`, in that order
     - After the existing six draws, draw `archetype = ARCHETYPES[floor(rng() * 6)]` and then `decorSeed = floor(rng() * 2^32)`; do not reorder the earlier draws
     - Add `archetype` and `decorSeed` to `Descriptor`, and re-export the new type and table from `src/core/index.ts`
     - _Requirements: 6.8, 6.9, 6.10_
-  - [ ] 13.2 Extend property test P5 in `src/core/descriptor.test.ts`
+  - [x] 13.2 Extend property test P5 in `src/core/descriptor.test.ts`
     - Add `archetype` and `decorSeed` to the shape fields compared by P5, and update the P5 tag comment to list them
     - Assert that `archetype` is one of `ARCHETYPES` and that `decorSeed` is an integer in `[0, 2^32)`
     - **Validates: Requirements 6.8, 6.9, 8.5, 8.8**
-  - [ ] 13.3 Write a draw-order regression test in `src/core/descriptor.test.ts`
+  - [x] 13.3 Write a draw-order regression test in `src/core/descriptor.test.ts`
     - For a fixed list of thread ids (including every thread in `samples/`), recompute the original six draws with `mulberry32(fnv1a32(id))` inside the test and assert that the first six shape fields of `generateDescriptor` equal them
     - _Requirements: 6.10_
-  - [ ] 13.4 Checkpoint: run `npx vitest run` and `npx tsc --noEmit`; ensure all tests pass, ask the user if questions arise
+  - [x] 13.4 Checkpoint: run `npx vitest run` and `npx tsc --noEmit`; ensure all tests pass, ask the user if questions arise
 
 ## Notes
 

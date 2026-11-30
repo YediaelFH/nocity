@@ -2,16 +2,43 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { bodyArb, entrySetArb } from './arbitraries';
 import type { EntrySet } from './arbitraries';
-import { ACCENT_COUNT, PALETTE_COUNT, ROOF_STYLES, generateDescriptor } from './descriptor';
+import {
+  ACCENT_COUNT,
+  ARCHETYPES,
+  DECOR_SEED_RANGE,
+  PALETTE_COUNT,
+  ROOF_STYLES,
+  generateDescriptor,
+} from './descriptor';
 import type { Descriptor, ThreadShapeInput } from './descriptor';
 import type { Entry } from './entry';
+import { fnv1a32 } from './hash';
+import { mulberry32 } from './prng';
 import { reduceThreads } from './reduce';
 import type { Thread } from './reduce';
 
 /** The Descriptor fields seeded only from the thread id hash. */
 function shapeFields(descriptor: Descriptor) {
-  const { footprintWidth, footprintDepth, floorHeight, paletteIndex, accentIndex, roofStyle } = descriptor;
-  return { footprintWidth, footprintDepth, floorHeight, paletteIndex, accentIndex, roofStyle };
+  const {
+    footprintWidth,
+    footprintDepth,
+    floorHeight,
+    paletteIndex,
+    accentIndex,
+    roofStyle,
+    archetype,
+    decorSeed,
+  } = descriptor;
+  return {
+    footprintWidth,
+    footprintDepth,
+    floorHeight,
+    paletteIndex,
+    accentIndex,
+    roofStyle,
+    archetype,
+    decorSeed,
+  };
 }
 
 /** The Descriptor fields copied from thread state. */
@@ -47,7 +74,7 @@ const bodyRewriteArb: fc.Arbitrary<{ original: Entry[]; rewritten: Entry[] }> = 
 );
 
 describe('generateDescriptor', () => {
-  // Feature: city-model, Property 5: For any thread, changing only entry body text (and therefore the body-derived content, not the thread id) leaves the Descriptor shape fields (footprintWidth, footprintDepth, floorHeight, paletteIndex, accentIndex, roofStyle) unchanged.
+  // Feature: city-model, Property 5: For any thread, changing only entry body text (and therefore the body-derived content, not the thread id) leaves the Descriptor shape fields (footprintWidth, footprintDepth, floorHeight, paletteIndex, accentIndex, roofStyle, archetype, decorSeed) unchanged.
   it('keeps every shape field when only entry bodies change', () => {
     fc.assert(
       fc.property(bodyRewriteArb, ({ original, rewritten }) => {
@@ -85,6 +112,10 @@ describe('generateDescriptor', () => {
           expect(descriptorA.accentIndex).toBeGreaterThanOrEqual(0);
           expect(descriptorA.accentIndex).toBeLessThan(ACCENT_COUNT);
           expect(ROOF_STYLES).toContain(descriptorA.roofStyle);
+          expect(ARCHETYPES).toContain(descriptorA.archetype);
+          expect(Number.isInteger(descriptorA.decorSeed)).toBe(true);
+          expect(descriptorA.decorSeed).toBeGreaterThanOrEqual(0);
+          expect(descriptorA.decorSeed).toBeLessThan(DECOR_SEED_RANGE);
         });
       }),
       { numRuns: 200 },
@@ -148,5 +179,25 @@ describe('generateDescriptor', () => {
     const b = generateDescriptor(exampleInput({ title: 'A completely different title' }));
     expect(shapeFields(b)).toEqual(shapeFields(a));
     expect(b.title).toBe('A completely different title');
+  });
+
+  it('keeps the original six shape draws after adding archetype and decorSeed', () => {
+    // Reference: the draw sequence before Requirement 6.10, recomputed here on purpose.
+    const ids = ['work-orders', 'work-standup', 'learn-rust', 'life-moving', 'life-budget', 'mystery-thread', '', 'a', '!tag', '0'];
+    for (const thread of ids) {
+      const rng = mulberry32(fnv1a32(thread));
+      const reference = {
+        footprintWidth: 0.6 + rng() * 0.32,
+        footprintDepth: 0.6 + rng() * 0.32,
+        floorHeight: 0.9 + rng() * 0.4,
+        paletteIndex: Math.floor(rng() * PALETTE_COUNT),
+        accentIndex: Math.floor(rng() * ACCENT_COUNT),
+        roofStyle: ROOF_STYLES[Math.floor(rng() * ROOF_STYLES.length)],
+      };
+      const { archetype, decorSeed, ...firstSix } = shapeFields(generateDescriptor(exampleInput({ thread })));
+      expect(firstSix).toEqual(reference);
+      expect(ARCHETYPES).toContain(archetype);
+      expect(Number.isInteger(decorSeed)).toBe(true);
+    }
   });
 });

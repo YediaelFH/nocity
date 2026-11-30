@@ -18,6 +18,31 @@ export const PALETTE_COUNT = 6;
 /** Number of neon accent colors the renderer provides. */
 export const ACCENT_COUNT = 5;
 
+export type Archetype =
+  | 'shophouse'
+  | 'apartment'
+  | 'cafe'
+  | 'slim-tower'
+  | 'garden-house'
+  | 'market-stack';
+
+/**
+ * Archetypes in draw order. The size and order are locked (decision #27):
+ * changing them would change the archetype of existing threads. If the
+ * building kit ships fewer modules, the renderer falls back instead.
+ */
+export const ARCHETYPES: readonly [Archetype, Archetype, Archetype, Archetype, Archetype, Archetype] = [
+  'shophouse',
+  'apartment',
+  'cafe',
+  'slim-tower',
+  'garden-house',
+  'market-stack',
+];
+
+/** Exclusive upper bound of `decorSeed`: seeds are unsigned 32-bit integers. */
+export const DECOR_SEED_RANGE = 2 ** 32;
+
 /** The stable thread properties a building is built from. */
 export interface ThreadShapeInput {
   thread: string;
@@ -39,6 +64,8 @@ export interface Descriptor {
   paletteIndex: number; // 0..PALETTE_COUNT-1, base structure color
   accentIndex: number; // 0..ACCENT_COUNT-1, neon accent
   roofStyle: RoofStyle;
+  archetype: Archetype; // base building style, ambient only
+  decorSeed: number; // unsigned 32-bit integer for the building kit
 
   // Content fields: from thread state. Change as entries are added.
   floors: number; // 1..12
@@ -70,6 +97,9 @@ export function generateDescriptor(input: ThreadShapeInput): Descriptor {
   const accentIndex = Math.floor(rng() * ACCENT_COUNT);
   // rng() is in [0, 1), so the index is always in range; the fallback only satisfies the type checker.
   const roofStyle = ROOF_STYLES[Math.floor(rng() * ROOF_STYLES.length)] ?? ROOF_STYLES[0];
+  // Appended draws (Requirement 6.10): the six draws above keep their values.
+  const archetype = ARCHETYPES[Math.floor(rng() * ARCHETYPES.length)] ?? ARCHETYPES[0];
+  const decorSeed = Math.floor(rng() * DECOR_SEED_RANGE);
 
   return {
     threadId: input.thread,
@@ -79,6 +109,8 @@ export function generateDescriptor(input: ThreadShapeInput): Descriptor {
     paletteIndex,
     accentIndex,
     roofStyle,
+    archetype,
+    decorSeed,
     floors: input.floors,
     isScaffold: input.floors === 1,
     reopenedFloors: [...input.reopenedFloors],

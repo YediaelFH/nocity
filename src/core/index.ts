@@ -21,5 +21,12 @@ export type { Thread } from './reduce';
 export { resolveLots } from './lots';
 export type { LotAssignment } from './lots';
 
-export { generateDescriptor, PALETTE_COUNT, ACCENT_COUNT, ROOF_STYLES } from './descriptor';
-export type { Descriptor, RoofStyle, ThreadShapeInput } from './descriptor';
+export {
+  generateDescriptor,
+  PALETTE_COUNT,
+  ACCENT_COUNT,
+  ROOF_STYLES,
+  ARCHETYPES,
+  DECOR_SEED_RANGE,
+} from './descriptor';
+export type { Archetype, Descriptor, RoofStyle, ThreadShapeInput } from './descriptor';
