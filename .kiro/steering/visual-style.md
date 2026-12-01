@@ -73,9 +73,11 @@ The style stays pixel art: blocky shapes and code-drawn pixel textures. Curves (
 
 ## Effects (CameraFrame)
 
-- High tier: HDR bloom, volumetric fog with local lights, SSAO, color grading, vignette, TAA, sun shadows.
-- Low tier: bloom, simple height fog or none, no SSAO, no sun shadows (a soft fake shadow under each building instead), fewer decorations, fewer particles, fewer lights.
-- Merge each building's boxes into a few meshes to keep draw calls low.
+- Both tiers: ambient occlusion baked into vertex colors where boxes meet (no SSAO), a fixed pool of real lights moved to the lamps nearest the camera target with all other lamps drawn as emissive bulbs and ground glow decals, bloom, color grading, and vignette.
+- High tier: HDR bloom, volumetric fog lit by spot lights only, TAA with upscaling, sun shadows rendered only when the sun or the scene changes.
+- Low tier: linear scene fog, no TAA, no sun shadows (a soft blob shadow under each building instead), fewer decorations, fewer particles, fewer real lights.
+- Merge each building's boxes into at most one mesh per material, and batch buildings and props per district and material to keep draw calls low.
+- The `render-pipeline` design holds the exact settings and frame budgets.
 
 ## Readability
 

@@ -21,7 +21,8 @@ Out of scope:
 - **Reference_Laptop**: The owner's Toshiba Portégé R30-C with an Intel Core i5-6200U and Intel HD Graphics 520, running Chromium with WebGPU.
 - **Reference_Viewport**: 1366 × 768 CSS pixels at a device pixel ratio of 1, the Reference_Laptop's display.
 - **Quality_Tier**: `high` or `low`.
-- **Frame_Time**: The time between two consecutive presented frames, measured with `requestAnimationFrame` with vsync off.
+- **Frame_Time**: The time between two consecutive presented frames, measured with `requestAnimationFrame` with vsync on, at the display's refresh rate.
+- **GPU_Frame_Time**: The GPU time to render one frame, summed over all render passes, measured with WebGPU timestamp queries.
 - **Hitch**: A single Frame_Time over 50 ms after the Warm_Up.
 - **Warm_Up**: The first 6 seconds after the first frame of a Benchmark_Run.
 - **Environment**: One time of day (`morning`, `midday`, `dusk`, `night`) combined with one weather (`clear`, `rain`).
@@ -48,7 +49,7 @@ Out of scope:
 1. WHILE the Quality_Tier is `high`, THE Render_Pipeline SHALL keep the median Frame_Time at or below 16.7 ms on the Reference_Laptop at the Reference_Viewport, in every Benchmark_View and on the Benchmark_Path, in every Environment, for the Benchmark_City of 15 buildings and the one of 50 buildings.
 2. WHILE the Quality_Tier is `high`, THE Render_Pipeline SHALL keep the 95th percentile Frame_Time at or below 20 ms under the conditions of criterion 1.
 3. WHILE an Environment_Blend runs, THE Render_Pipeline SHALL meet criteria 1 and 2.
-4. WHILE the Quality_Tier is `low`, THE Render_Pipeline SHALL keep the median Frame_Time at or below 10 ms under the conditions of criterion 1.
+4. WHILE the Quality_Tier is `low`, THE Render_Pipeline SHALL keep the median GPU_Frame_Time at or below 10 ms on the Reference_Laptop at the Reference_Viewport on WebGPU, in every Benchmark_View and on the Benchmark_Path, in every Environment, for the Benchmark_City of 15 buildings and the one of 50 buildings.
 5. THE Render_Pipeline SHALL produce no Hitch during any Benchmark_Run, including when Lamps turn on or off, when the Environment changes, and when the Quality_Tier changes.
 6. THE Benchmark_Tool SHALL record the Frame_Time of the Benchmark_City of 150 buildings for both Quality_Tiers, so that the cost of a large city is known.
 
@@ -60,7 +61,7 @@ Out of scope:
 
 1. THE Benchmark_Tool SHALL run from an npm script in a headless Chromium with WebGPU enabled, without manual steps after the dev server starts.
 2. THE Benchmark_Tool SHALL repeat each Benchmark_Run at least 3 times and report the median of the runs.
-3. THE Benchmark_Tool SHALL report, for each Benchmark_Run: the median and 95th percentile Frame_Time, the Hitch count, the draw call count, the mesh instance count, the active Real_Light count, the device type, and the GPU time per render pass where the browser supports timestamp queries.
+3. THE Benchmark_Tool SHALL report, for each Benchmark_Run: the median and 95th percentile Frame_Time, the Hitch count, the draw call count, the mesh instance count, the active Real_Light count, the device type, and the GPU time per render pass and the median GPU_Frame_Time where the browser supports timestamp queries.
 4. THE Benchmark_Tool SHALL report the time from navigation to the first rendered city frame.
 5. THE Benchmark_Tool SHALL capture the Shot_Set for a given Quality_Tier.
 6. THE Render_Pipeline SHALL offer switches that turn single effects off for profiling, available only through URL parameters in development builds and never in the product UI.
