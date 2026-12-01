@@ -9,7 +9,7 @@
  * - `view` = overview | lane | street, or `focus` = building index (0..14)
  * - `ui=0` hides the debug panel
  */
-import { BoundingBox, Entity, Vec3 } from 'playcanvas';
+import { BoundingBox, Vec3 } from 'playcanvas';
 import { createDebugPanel } from '../ui/debugPanel';
 import { SpikeBlock } from './block';
 import type { BuildingView } from './block';
@@ -88,17 +88,11 @@ export async function createSpike(canvas: HTMLCanvasElement): Promise<{ deviceTy
   stage.onUpdate((dt) => {
     rig.update(dt);
     stage.setFocus(rig.current.target, rig.current.distance);
-    block.update(rig.current.distance);
+    block.update();
     rain.update(dt, rig.current.target.x, rig.current.target.z, rig.current.distance);
   });
 
-  const countMeshes = () => {
-    let n = 0;
-    stage.app.root.forEach((node) => {
-      if (node instanceof Entity && node.enabled && node.render?.enabled) n += node.render.meshInstances.length;
-    });
-    return n;
-  };
+  const countMeshes = () => stage.meshInstanceCount();
   let meshCount = 0;
   let meshAge = 99;
   if (params.get('ui') !== '0') {

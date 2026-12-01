@@ -6,6 +6,7 @@
 import {
   AppBase,
   AppOptions,
+  BatchManager,
   CameraComponentSystem,
   CameraFrame,
   Color,
@@ -28,7 +29,8 @@ import {
   Vec3,
   createGraphicsDevice,
 } from 'playcanvas';
-import type { BoundingBox, GraphicsDevice } from 'playcanvas';
+import type { BoundingBox, GraphicsDevice, MeshInstance } from 'playcanvas';
+import { DistrictBatching } from './batching';
 import { CityMaterials } from './cityMaterials';
 import { parseDevSwitches } from './devSwitches';
 import type { DevSwitches } from './devSwitches';
@@ -74,6 +76,11 @@ export class Stage {
   readonly materials: CityMaterials;
   /** Every Lamp of the scene and the fixed Real_Light pool that lights the nearest ones. */
   readonly lamps: Lamps;
+  /**
+   * Static batch groups per district and detail level. The stage shows the
+   * detail level for the camera distance and tier every frame.
+   */
+  readonly batching: DistrictBatching;
   /** Development-only profiling switches; empty in production builds. */
   readonly switches: DevSwitches;
   quality: Quality;
@@ -89,6 +96,8 @@ export class Stage {
   private envDirty = true;
   /** Set when new materials were created and need the current environment once. */
   materialsDirty = true;
+  /** Set by `markSceneChanged`; re-renders the sun shadow map on the next frame. */
+  private sceneDirty = false;
   private frameCount = 0;
   private frameTime = 0;
   /** Camera pose when the sun shadow map was last rendered; NaN forces the first render. */
@@ -112,6 +121,8 @@ export class Stage {
     });
     this.lamps.realLightsEnabled = !switches.off.has('lights');
     this.lamps.decalsEnabled = !switches.off.has('decals');
+    // `?off=batching` keeps every mesh separate; the detail switch then toggles entities.
+    this.batching = new DistrictBatching(app, { enabled: !switches.off.has('batching') });
 
     this.camera = new Entity('camera');
     this.camera.addComponent('camera', {
@@ -183,6 +194,8 @@ export class Stage {
     const appOptions = new AppOptions();
     appOptions.graphicsDevice = device;
     appOptions.componentSystems = [RenderComponentSystem, CameraComponentSystem, LightComponentSystem];
+    // Static batching per district (design D4, `batching.ts`).
+    appOptions.batchManager = BatchManager;
     const app = new AppBase(canvas);
     app.init(appOptions);
     app.setCanvasFillMode(FILLMODE_FILL_WINDOW);
@@ -220,7 +233,33 @@ export class Stage {
     this.quality = quality;
     this.applyQuality();
     this.lamps.setBudget(TIERS[quality].realLightBudget);
+    // Shows the other detail group if the tier changes it; creates no mesh.
+    this.batching.update(this.viewDistance, TIERS[quality]);
     this.envDirty = true;
+  }
+
+  /**
+   * Call after adding, changing, or moving buildings or props in a district:
+   * its batch groups are rebuilt on the next frame (static batches bake world
+   * positions) and the sun shadow map renders once more.
+   */
+  markSceneChanged(district: string): void {
+    this.batching.markDistrictDirty(district);
+    this.sceneDirty = true;
+  }
+
+  /**
+   * Mesh instances the renderer can draw: every visible mesh instance in the
+   * scene's layers, each counted once. A batch counts as one; the source meshes
+   * it replaced are out of the layers and do not count. Hidden batches of the
+   * detail level not shown do not count either.
+   */
+  meshInstanceCount(): number {
+    const seen = new Set<MeshInstance>();
+    for (const layer of this.app.scene.layers.layerList) {
+      for (const instance of layer.meshInstances) if (instance.visible) seen.add(instance);
+    }
+    return seen.size;
   }
 
   /**
@@ -329,7 +368,8 @@ export class Stage {
       this.frameTime = 0;
     }
     if (this.env.update(dt)) this.envDirty = true;
-    const changed = this.envDirty || this.materialsDirty;
+    const changed = this.envDirty || this.materialsDirty || this.sceneDirty;
+    this.sceneDirty = false;
     if (this.envDirty) {
       this.applyEnvironment(this.env.current);
       this.envDirty = this.env.blending;
@@ -337,6 +377,8 @@ export class Stage {
     this.materials.apply(this.env.current, this.time, changed);
     this.materialsDirty = false;
     for (const listener of this.listeners) listener(dt);
+    // After the listeners, so the detail level follows this frame's camera distance.
+    this.batching.update(this.viewDistance, TIERS[this.quality]);
     // After the listeners, so the pool ranks Lamps against this frame's focus.
     this.lamps.update(dt, this.env.current, this.focus);
     this.updateShadows(changed);

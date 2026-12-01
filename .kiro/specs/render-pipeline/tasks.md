@@ -87,7 +87,7 @@ Conventions for every task:
   - [x] 1.15 Commit task 1
     - Stage the files of this task by name and commit `render-pipeline: task 1 - benchmark tool and spike baseline`
 
-- [ ] 2. Tier settings and the lamp light pool (commit: `render-pipeline: task 2 - tier settings and lamp light pool`)
+- [x] 2. Tier settings and the lamp light pool (commit: `render-pipeline: task 2 - tier settings and lamp light pool`)
   - [x] 2.1 Implement `src/render/tiers.ts` (pure)
     - Export `TierSettings` and `TIERS` with the High and Low values from the design table (pool 16 and 6, pixel ratio cap 2 and 1, render scale 0.75 and 1, TAA, sharpness, fog settings, sun or blob shadows, low-detail distance, rain streak count); no meaning element is controlled by a tier field
     - Move the `Quality` type here and re-export it from `stage.ts`
@@ -124,22 +124,22 @@ Conventions for every task:
     - Honor `?off=lights` and `?off=decals`; `nocityBench.stats()` reports the active Real_Light count from the pool
     - Run `npx vitest run`, `npm run typecheck`, and `npm run bench -- --quick --tier=high`; check that active Real_Lights never exceed 16
     - _Requirements: 1.1, 5.1, 5.2, 5.4_
-  - [-] 2.10 Commit task 2
+  - [x] 2.10 Commit task 2
     - Commit `render-pipeline: task 2 - tier settings and lamp light pool`
 
 - [ ] 3. Static batching per district (commit: `render-pipeline: task 3 - static batching`)
-  - [~] 3.1 Implement `src/render/batching.ts`
+  - [x] 3.1 Implement `src/render/batching.ts`
     - One batch group per district and detail level with `dynamic = false` and `maxAabbSize` equal to the district size plus streets; `markDistrictDirty(district)` calls `app.batcher.markGroupDirty`
     - Title signs, decals, rain, pooled lights, puddles, and blob shadows stay unbatched
     - Both detail groups exist from startup; the detail switch by camera distance (`lowDetailFromDistance`) and the tier switch enable one group and disable the other, so no mesh is created on a switch
     - Log in development when a district splits into more than one batch per material
     - _Requirements: 6.2, 6.3, 5.4_
-  - [~] 3.2 Wire batching into the stage, block, and bench page
+  - [x] 3.2 Wire batching into the stage, block, and bench page
     - Pass `BatchManager` in `AppOptions` in `Stage.create`; add `Stage.markSceneChanged(district)`
     - Assign batch groups when blocks build; replace the per-building detail toggles in `SpikeBlock.update` with the group switch
     - Honor `?off=batching`; check draw calls and mesh instances with `npm run bench -- --quick`
     - _Requirements: 1.1, 6.3_
-  - [~] 3.3 Commit task 3
+  - [-] 3.3 Commit task 3
     - Commit `render-pipeline: task 3 - static batching`
 
 - [~] 4. Checkpoint: quick benchmark against the baseline

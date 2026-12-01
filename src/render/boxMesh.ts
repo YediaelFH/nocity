@@ -27,6 +27,13 @@ export interface BoxMeshOptions {
   groups?: Partial<Record<MaterialId, number>>;
   /** Per-building seed for picture and group choice. */
   seed?: number;
+  /**
+   * Materials whose meshes go on their own child entity, named
+   * `<name>:<material>`, instead of the returned entity's render component.
+   * Static batching merges whole render components, so this keeps meshes such
+   * as title signs out of a batch (`batchPlan.ts`, `isUnbatched`).
+   */
+  separate?: readonly MaterialId[];
 }
 
 // Each face: outward normal and the two in-plane axes used for corners and UVs.
@@ -142,6 +149,7 @@ export function boxesToEntity(
     pushBox(entry.buffers, b, atlas);
   }
   const meshInstances: MeshInstance[] = [];
+  const separate = new Map<MaterialId, MeshInstance[]>();
   for (const { id, group, buffers } of groups.values()) {
     const mesh = new Mesh(device);
     mesh.setPositions(buffers.positions);
@@ -149,9 +157,21 @@ export function boxesToEntity(
     mesh.setUvs(0, buffers.uvs);
     mesh.setIndices(buffers.indices);
     mesh.update();
-    meshInstances.push(new MeshInstance(mesh, materials(id, group)));
+    const instance = new MeshInstance(mesh, materials(id, group));
+    if (options.separate?.includes(id)) {
+      let list = separate.get(id);
+      if (!list) separate.set(id, (list = []));
+      list.push(instance);
+    } else {
+      meshInstances.push(instance);
+    }
   }
   const entity = new Entity(name);
   entity.addComponent('render', { meshInstances });
+  for (const [id, list] of separate) {
+    const child = new Entity(`${name}:${id}`);
+    child.addComponent('render', { meshInstances: list });
+    entity.addChild(child);
+  }
   return entity;
 }

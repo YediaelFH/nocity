@@ -7,13 +7,20 @@
  *
  * By default it shows the spike's fixed threads at the origin. The `?bench`
  * page builds one block per district from other threads and a block offset.
+ *
+ * Each block is one district for static batching (`batching.ts`): building
+ * meshes join the district's high or low detail group, and the ground, lane,
+ * park, and street lamps join its shared group, and the close-up props its
+ * close-up group (shown below `CLOSE_UP_DISTANCE`). Title signs, blob
+ * shadows, the street plane, and the street paint and far sidewalks (longer
+ * than a batch group may be) keep their own draw calls.
  */
 import { BoundingBox, Entity, Ray, Vec3 } from 'playcanvas';
 import type { StandardMaterial } from 'playcanvas';
 import { generateDescriptor } from '../core';
 import type { Descriptor } from '../core';
 import { allBoxes, box, buildBlueprint } from '../core/kit';
-import type { Box, DetailLevel } from '../core/kit';
+import type { Box } from '../core/kit';
 import { mulberry32 } from '../core/prng';
 import { boxesBounds, boxesToEntity } from './boxMesh';
 import { BUILDING_MESH_OPTIONS } from './cityMaterials';
@@ -69,6 +76,11 @@ export interface SpikeBlockOptions {
    * Only one block of a multi-block scene needs it. Default true.
    */
   streetPlane?: boolean;
+  /**
+   * District of the block's batch groups; one block is one district. Default:
+   * the first thread's district, or 'Spike'.
+   */
+  district?: string;
 }
 
 export interface BuildingView {
@@ -184,67 +196,86 @@ export class SpikeBlock {
   readonly buildings: BuildingView[] = [];
   /** Every Lamp of the block, in registration order. The bench page re-registers them in its `lamps` event. */
   readonly lamps: BlockLamp[] = [];
-  private readonly closeUp: Entity;
-  private detail: DetailLevel | undefined;
   private quality: string | undefined;
   /** World offset of the block origin. */
   readonly offset: { x: number; z: number };
+  /** District of the block's batch groups; pass it to `stage.markSceneChanged` after changes. */
+  readonly district: string;
 
   constructor(
     private readonly stage: Stage,
     options: SpikeBlockOptions = {},
   ) {
     this.offset = { x: options.offset?.x ?? 0, z: options.offset?.z ?? 0 };
+    const threads = options.threads ?? SPIKE_THREADS;
+    this.district = options.district ?? threads[0]?.district ?? 'Spike';
     this.root.setPosition(this.offset.x, 0, this.offset.z);
     stage.app.root.addChild(this.root);
     this.addGround(options.streetPlane ?? true);
-    for (const thread of options.threads ?? SPIKE_THREADS) this.addBuilding(thread);
+    for (const thread of threads) this.addBuilding(thread);
     this.addLane();
     for (const lot of options.parkLots ?? PARK_LOTS) this.addPark(lot);
     this.addStreetLamps();
-    this.closeUp = this.addCloseUpProps();
+    this.addCloseUpProps();
     stage.materialsDirty = true;
   }
 
   private addGround(streetPlane: boolean): void {
     const m = this.stage.materials;
     const device = this.stage.device;
-    const parts: [GroundKind, Box[]][] = [];
-    const ground = (kind: GroundKind, ...boxes: Box[]) => parts.push([kind, boxes]);
+    // Block ground (batched with the district) and street ground that reaches
+    // past the next crossings (longer than a batch group, so left unbatched).
+    const blockParts: [GroundKind, Box[]][] = [];
+    const streetParts: [GroundKind, Box[]][] = [];
+    const ground = (kind: GroundKind, ...boxes: Box[]) => blockParts.push([kind, boxes]);
     // Streets everywhere, then raised plates for the block and the sidewalks across the streets.
-    if (streetPlane) ground('street', bmin(-150, -0.2, -150, 316, 0.2, 325));
+    if (streetPlane) streetParts.push(['street', [bmin(-150, -0.2, -150, 316, 0.2, 325)]]);
     ground('sidewalk', bmin(0, 0, 0, BLOCK_X, PLATE, 2 * 4), bmin(0, 0, 2 * 4 + LANE, BLOCK_X, PLATE, 2 * 4));
     ground('lane', bmin(0, 0, 2 * 4, BLOCK_X, PLATE - 0.02, LANE));
-    // Sidewalk strips around the block and on the far side of each street.
+    // Sidewalk strips around the block.
     ground(
       'sidewalk',
       bmin(-SIDEWALK, 0, -SIDEWALK, BLOCK_X + 2 * SIDEWALK, PLATE, SIDEWALK),
       bmin(-SIDEWALK, 0, BLOCK_Z, BLOCK_X + 2 * SIDEWALK, PLATE, SIDEWALK),
       bmin(-SIDEWALK, 0, 0, SIDEWALK, PLATE, BLOCK_Z),
       bmin(BLOCK_X, 0, 0, SIDEWALK, PLATE, BLOCK_Z),
-      bmin(-STREET - 20, 0, -STREET, BLOCK_X + 2 * STREET + 40, PLATE, SIDEWALK),
-      bmin(-STREET - 20, 0, BLOCK_Z + STREET - SIDEWALK, BLOCK_X + 2 * STREET + 40, PLATE, SIDEWALK),
-      bmin(-STREET, 0, -STREET - 20, SIDEWALK, PLATE, BLOCK_Z + 2 * STREET + 40),
-      bmin(BLOCK_X + STREET - SIDEWALK, 0, -STREET - 20, SIDEWALK, PLATE, BLOCK_Z + 2 * STREET + 40),
     );
+    // Sidewalk strips on the far side of each street.
+    streetParts.push([
+      'sidewalk',
+      [
+        bmin(-STREET - 20, 0, -STREET, BLOCK_X + 2 * STREET + 40, PLATE, SIDEWALK),
+        bmin(-STREET - 20, 0, BLOCK_Z + STREET - SIDEWALK, BLOCK_X + 2 * STREET + 40, PLATE, SIDEWALK),
+        bmin(-STREET, 0, -STREET - 20, SIDEWALK, PLATE, BLOCK_Z + 2 * STREET + 40),
+        bmin(BLOCK_X + STREET - SIDEWALK, 0, -STREET - 20, SIDEWALK, PLATE, BLOCK_Z + 2 * STREET + 40),
+      ],
+    ]);
     const groundRoot = new Entity('ground');
-    for (const [kind, boxes] of parts) {
+    const streets = new Entity('streets');
+    for (const [kind, boxes] of blockParts) {
       groundRoot.addChild(boxesToEntity(device, boxes, () => m.ground(kind), `ground:${kind}`));
     }
-    // Curbs and dashed center lines.
+    for (const [kind, boxes] of streetParts) {
+      streets.addChild(boxesToEntity(device, boxes, () => m.ground(kind), `ground:${kind}`));
+    }
+    // Curbs around the block, and dashed center lines along the streets.
     const curb = m.prop('curb', [0.82, 0.8, 0.76], 'stone');
     const paint = m.prop('paint', [0.92, 0.88, 0.7]);
-    const p = new PropBuilder();
-    p.add(curb, bmin(-SIDEWALK - 0.12, 0, -SIDEWALK - 0.12, BLOCK_X + 2 * SIDEWALK + 0.24, PLATE + 0.02, 0.12));
-    p.add(curb, bmin(-SIDEWALK - 0.12, 0, BLOCK_Z + SIDEWALK, BLOCK_X + 2 * SIDEWALK + 0.24, PLATE + 0.02, 0.12));
+    const curbs = new PropBuilder();
+    curbs.add(curb, bmin(-SIDEWALK - 0.12, 0, -SIDEWALK - 0.12, BLOCK_X + 2 * SIDEWALK + 0.24, PLATE + 0.02, 0.12));
+    curbs.add(curb, bmin(-SIDEWALK - 0.12, 0, BLOCK_Z + SIDEWALK, BLOCK_X + 2 * SIDEWALK + 0.24, PLATE + 0.02, 0.12));
+    groundRoot.addChild(curbs.build(this.stage, 'curbs'));
+    const lines = new PropBuilder();
     for (let x = -STREET - 18; x < BLOCK_X + STREET + 18; x += 3) {
-      p.add(paint, bmin(x, 0, -STREET / 2 - 0.06, 1.4, 0.015, 0.12), bmin(x, 0, BLOCK_Z + STREET / 2 - 0.06, 1.4, 0.015, 0.12));
+      lines.add(paint, bmin(x, 0, -STREET / 2 - 0.06, 1.4, 0.015, 0.12), bmin(x, 0, BLOCK_Z + STREET / 2 - 0.06, 1.4, 0.015, 0.12));
     }
     for (let z = -STREET - 18; z < BLOCK_Z + STREET + 18; z += 3) {
-      p.add(paint, bmin(-STREET / 2 - 0.06, 0, z, 0.12, 0.015, 1.4), bmin(BLOCK_X + STREET / 2 - 0.06, 0, z, 0.12, 0.015, 1.4));
+      lines.add(paint, bmin(-STREET / 2 - 0.06, 0, z, 0.12, 0.015, 1.4), bmin(BLOCK_X + STREET / 2 - 0.06, 0, z, 0.12, 0.015, 1.4));
     }
-    groundRoot.addChild(p.build(this.stage, 'street-details'));
+    streets.addChild(lines.build(this.stage, 'street-lines'));
     this.root.addChild(groundRoot);
+    this.root.addChild(streets);
+    this.stage.batching.assign(groundRoot, this.district, 'shared');
   }
 
   private addBuilding(thread: SpikeThread): void {
@@ -266,7 +297,8 @@ export class SpikeBlock {
       ? m.signMaterial(thread.title, descriptor.accentIndex, signBox.w, signBox.h, (descriptor.decorSeed % 628) / 100)
       : undefined;
     const lookup = m.lookup(descriptor.paletteIndex, descriptor.accentIndex, sign);
-    const options = { ...BUILDING_MESH_OPTIONS, seed: descriptor.decorSeed };
+    // Title signs go on their own child entity, so they stay out of the batches.
+    const options = { ...BUILDING_MESH_OPTIONS, seed: descriptor.decorSeed, separate: ['sign'] as const };
     const highBoxes = allBoxes(high);
     const highEntity = boxesToEntity(stage.device, highBoxes, lookup, `${thread.thread}:high`, options);
     const lowEntity = boxesToEntity(stage.device, allBoxes(low), lookup, `${thread.thread}:low`, options);
@@ -286,6 +318,9 @@ export class SpikeBlock {
     shadow.setLocalScale(half.x * 2 + 1.6, 1, half.z * 2 + 1.6);
     root.addChild(shadow);
     this.root.addChild(root);
+    // Both detail levels join the district's batches; the blob shadow stays under the tier toggle.
+    stage.batching.assign(highEntity, this.district, 'high');
+    stage.batching.assign(lowEntity, this.district, 'low');
 
     // World bounds: the kit footprint rotated by 0° or 180° about the tile center, plus the block offset.
     const c = kitBounds.center;
@@ -414,7 +449,7 @@ export class SpikeBlock {
         groundY: PLATE,
       });
     });
-    this.root.addChild(p.build(stage, 'lane'));
+    this.addShared(p.build(stage, 'lane'));
   }
 
   private addPark(lot: readonly [number, number]): void {
@@ -434,7 +469,7 @@ export class SpikeBlock {
     for (let i = 0; i < 4; i++) {
       p.add(path, box(place.x + 0.6 - i * 0.05, PLATE + 0.07, place.z + (1.6 - i * 0.7) * place.front.z, 0.6, 0.03, 0.4, 'stone'));
     }
-    this.root.addChild(p.build(this.stage, 'park'));
+    this.addShared(p.build(this.stage, 'park'));
   }
 
   private addStreetLamps(): void {
@@ -472,7 +507,13 @@ export class SpikeBlock {
         groundY: PLATE,
       });
     }
-    this.root.addChild(p.build(stage, 'street-lamps'));
+    this.addShared(p.build(stage, 'street-lamps'));
+  }
+
+  /** Adds props shown at both detail levels and puts them into the district's shared batches. */
+  private addShared(entity: Entity): void {
+    this.root.addChild(entity);
+    this.stage.batching.assign(entity, this.district, 'shared');
   }
 
   /** Registers a Lamp with the stage's light pool and decals. */
@@ -480,8 +521,12 @@ export class SpikeBlock {
     this.lamps.push({ id: this.stage.lamps.add(spec), spec });
   }
 
-  /** Small things that only appear when the camera is close. */
-  private addCloseUpProps(): Entity {
+  /**
+   * Small things that only appear when the camera is close. They join the
+   * district's close-up batch group, which `stage.batching` shows and hides by
+   * camera distance (never by toggling the entity, which would rebuild it).
+   */
+  private addCloseUpProps(): void {
     const m = this.stage.materials;
     const rng = mulberry32(5150);
     const p = new PropBuilder();
@@ -511,23 +556,20 @@ export class SpikeBlock {
     }
     const entity = p.build(this.stage, 'close-up');
     this.root.addChild(entity);
-    return entity;
+    this.stage.batching.assign(entity, this.district, 'close-up');
   }
 
-  /** Detail level and Low-tier stand-ins follow the camera distance and the quality tier. */
-  update(cameraDistance: number): void {
+  /**
+   * Low-tier blob shadows follow the quality tier. The detail level and the
+   * close-up props follow the camera distance per batch group, switched by
+   * the stage (`stage.batching`), not here.
+   */
+  update(): void {
     const quality = this.stage.quality;
-    const detail: DetailLevel = quality === 'high' || cameraDistance < 30 ? 'high' : 'low';
-    if (detail !== this.detail || quality !== this.quality) {
-      for (const b of this.buildings) {
-        b.high.enabled = detail === 'high';
-        b.low.enabled = detail === 'low';
-        b.shadow.enabled = quality === 'low';
-      }
-      this.detail = detail;
+    if (quality !== this.quality) {
+      for (const b of this.buildings) b.shadow.enabled = quality === 'low';
       this.quality = quality;
     }
-    this.closeUp.enabled = cameraDistance < 32;
   }
 
   /** The building under a screen point, nearest first. */

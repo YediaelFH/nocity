@@ -444,6 +444,11 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796102625289
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796102698101
       }
     ],
     "3.1 Implement `src/render/batching.ts`": [
@@ -451,6 +456,16 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796089429369
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796102705287
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796105683699
       }
     ],
     "3.2 Wire batching into the stage, block, and bench page": [
@@ -458,6 +473,16 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796089429479
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796105690796
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796109217497
       }
     ],
     "3.3 Commit task 3": [
@@ -465,6 +490,11 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796089429587
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796109222623
       }
     ],
     "4. Checkpoint: quick benchmark against the baseline": [
@@ -717,6 +747,13 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796099698060
+      }
+    ],
+    "2. Tier settings and the lamp light pool (commit: `render-pipeline: task 2 - tier settings and lamp light pool`)": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796102698157
       }
     ]
   }

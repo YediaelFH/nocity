@@ -15,7 +15,7 @@
  * The stage reads the development-only switches (`off`, `device`, `gpu`).
  * The page has no debug panel.
  */
-import { BoundingBox, Entity, Vec3 } from 'playcanvas';
+import { BoundingBox, Vec3 } from 'playcanvas';
 import { parseEntry, reduceThreads, resolveLots } from '../../core';
 import type { Entry } from '../../core';
 import { SpikeBlock } from '../block';
@@ -52,7 +52,10 @@ const TIER_EVENT_SECONDS = 6;
 export interface BenchStats {
   /** Draw calls of the last rendered frame. */
   drawCalls: number;
-  /** Mesh instances of enabled render components. */
+  /**
+   * Visible mesh instances in the scene's layers (`Stage.meshInstanceCount`):
+   * a batch counts once, the meshes it merged do not.
+   */
   meshInstances: number;
   /** Pooled omni and spot lights (Real_Lights) with intensity above zero, without the sun. */
   realLights: number;
@@ -301,7 +304,7 @@ export async function createBenchPage(canvas: HTMLCanvasElement): Promise<{ devi
     for (let i = tasks.length - 1; i >= 0; i--) if (tasks[i]!(dt)) tasks.splice(i, 1);
     rig.update(dt);
     stage.setFocus(rig.current.target, rig.current.distance);
-    for (const block of blocks) block.update(rig.current.distance);
+    for (const block of blocks) block.update();
     rain.update(dt, rig.current.target.x, rig.current.target.z, rig.current.distance);
   });
 
@@ -391,14 +394,6 @@ export async function createBenchPage(canvas: HTMLCanvasElement): Promise<{ devi
     });
   };
 
-  const countMeshes = () => {
-    let n = 0;
-    stage.app.root.forEach((node) => {
-      if (node instanceof Entity && node.enabled && node.render?.enabled) n += node.render.meshInstances.length;
-    });
-    return n;
-  };
-
   const profiler = (): { enabled: boolean; passTimings: Map<string, number>; renderVersion: number } | undefined =>
     stage.device.gpuProfiler ?? undefined;
 
@@ -421,7 +416,7 @@ export async function createBenchPage(canvas: HTMLCanvasElement): Promise<{ devi
     runEvent,
     stats: () => ({
       drawCalls: stage.app.stats.drawCalls.total,
-      meshInstances: countMeshes(),
+      meshInstances: stage.meshInstanceCount(),
       realLights: stage.lamps.activeRealLights(),
       deviceType: stage.deviceType,
       shaders: stage.device.shaders.length,
