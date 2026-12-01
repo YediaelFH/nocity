@@ -45,12 +45,13 @@ import {
   LIGHT_TYPES,
   LampState,
   STREAK_INTENSITY,
+  decalAnchors,
   glowIntensity,
   lampDecalStrengths,
   rgbToLinear,
   writeDecal,
 } from './lampState';
-import type { LightType } from './lampState';
+import type { DecalAnchors, LightType } from './lampState';
 import { POOL_HIGH } from './lightPool';
 import type { Focus, LampKind } from './lightPool';
 
@@ -83,10 +84,20 @@ export interface LampSpec {
   range: number;
   /** Spot lights (street lamps, beacon beams) scatter in the volumetric fog. */
   spot?: SpotSpec;
-  /** Side length of the ground glow decal in world units; 0 draws no decals for this Lamp. */
+  /** Side length of each ground glow decal in world units; 0 draws no decals for this Lamp. */
   glowSize: number;
   /** World height of the surface under the Lamp that the decals lie on. Default 0. */
   groundY?: number;
+  /**
+   * Ground glow centers in world x and z; default one decal under `position`.
+   * Extra points are decal instances only: they share the Lamp's strength and
+   * weight and never take a Real_Light (a lantern string lists one per lantern).
+   */
+  glowPoints?: readonly { x: number; z: number }[];
+  /** Strength multiplier of each glow decal, for Lamps whose decals overlap. Default 1. */
+  glowScale?: number;
+  /** Side length of the rain streak decal under `position`. Default `glowSize`. */
+  streakSize?: number;
   /** Volumetric fog scattering multiplier of the Real_Light. Default 1. */
   scattering?: number;
 }
@@ -248,6 +259,8 @@ interface Registered {
   spec: LampSpec;
   /** Linear rgb of the decals. */
   linear: [number, number, number];
+  /** Decal positions and sizes, computed once in `add`. */
+  anchors: DecalAnchors;
 }
 
 interface PooledLight {
@@ -461,7 +474,7 @@ export class Lamps {
   add(spec: LampSpec): number {
     const p = spec.position;
     const id = this.state.add({ x: p.x, y: p.y, z: p.z, kind: spec.kind, type: spec.spot ? 'spot' : 'omni' });
-    this.registered.set(id, { spec, linear: rgbToLinear(spec.color) });
+    this.registered.set(id, { spec, linear: rgbToLinear(spec.color), anchors: decalAnchors(spec) });
     return id;
   }
 
@@ -475,6 +488,18 @@ export class Lamps {
     let n = 0;
     for (const type of LIGHT_TYPES) for (const l of this.lights[type]) if (l.intensity > 0) n++;
     return n;
+  }
+
+  /** Lit pooled Real_Lights per Lamp kind this frame (Benchmark_Tool diagnostics). */
+  activeRealLightsByKind(): Partial<Record<LampKind, number>> {
+    const out: Partial<Record<LampKind, number>> = {};
+    for (const type of LIGHT_TYPES) {
+      for (const l of this.lights[type]) {
+        const kind = l.lamp === null ? undefined : this.registered.get(l.lamp)?.spec.kind;
+        if (l.intensity > 0 && kind) out[kind] = (out[kind] ?? 0) + 1;
+      }
+    }
+    return out;
   }
 
   /** Advances the pool by `dt` seconds and applies it to the lights and decals. `focus` is the camera target. */
@@ -531,12 +556,14 @@ export class Lamps {
     if (this.decalsEnabled) {
       for (const entry of this.state.lamps()) {
         const reg = this.registered.get(entry.id);
-        if (!reg || !(reg.spec.glowSize > 0)) continue;
+        const a = reg?.anchors;
+        if (!reg || !a || (a.glow.length === 0 && a.streak === null)) continue;
         const { glow, streak } = lampDecalStrengths(entry, this.state.weight(entry.id), env.wetness);
-        const { position, glowSize } = reg.spec;
-        const groundY = reg.spec.groundY ?? 0;
-        if (glow > 1e-4) this.glow.push(position.x, groundY + GLOW_LIFT, position.z, glowSize, reg.linear, glow);
-        if (streak > 1e-4) this.streak.push(position.x, groundY + STREAK_LIFT, position.z, glowSize, reg.linear, streak);
+        const g = glow * a.glowScale;
+        if (g > 1e-4) for (const p of a.glow) this.glow.push(p[0], p[1] + GLOW_LIFT, p[2], a.glowSize, reg.linear, g);
+        if (a.streak && streak > 1e-4) {
+          this.streak.push(a.streak[0], a.streak[1] + STREAK_LIFT, a.streak[2], a.streakSize, reg.linear, streak);
+        }
       }
     }
     this.glow.end(glowIntensity(env.wetness), env.fogDensity, this.fogFalloff);

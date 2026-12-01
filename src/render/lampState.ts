@@ -254,12 +254,66 @@ export class LampState {
 export const DECAL_FLOATS = 8;
 
 /** Ground glow brightness on dry ground and on fully wet ground. */
-export const GLOW_DRY = 0.35;
+export const GLOW_DRY = 1;
 export const GLOW_WET = 1.25;
 /** Brightness of the rain streak decal at full wetness (scaled per instance by `streakStrength`). */
 export const STREAK_INTENSITY = 1.1;
 /** Height falloff of the volumetric fog (the stage's `fog.heightFalloff`). */
 export const FOG_HEIGHT_FALLOFF = 0.12;
+
+/** A world point as an `[x, y, z]` triple. */
+export type Point3 = readonly [number, number, number];
+
+/** What `decalAnchors` reads from a Lamp's spec. */
+export interface DecalInput {
+  /** World position of the light. */
+  position: { x: number; y: number; z: number };
+  /** Side length of each ground glow decal; 0 or less draws no decals for this Lamp. */
+  glowSize: number;
+  /** World height of the surface the decals lie on. Default 0. */
+  groundY?: number;
+  /**
+   * Ground glow centers in world x and z. Default: one decal under `position`.
+   * A lantern string lists one point per lantern, so its glow follows the string.
+   */
+  glowPoints?: readonly { x: number; z: number }[];
+  /** Multiplier of each glow decal's strength, so overlapping decals do not add up to white. Default 1. */
+  glowScale?: number;
+  /** Side length of the rain streak decal under `position`. Default `glowSize`; 0 draws no streak. */
+  streakSize?: number;
+}
+
+/** Where a Lamp's decals lie, computed once when the Lamp is registered. */
+export interface DecalAnchors {
+  /** Ground glow centers, each `glowSize` wide. Empty when the Lamp draws no glow. */
+  glow: readonly Point3[];
+  glowSize: number;
+  /** Strength multiplier of every glow decal, at least 0. */
+  glowScale: number;
+  /** Rain streak center, or null when the Lamp draws no streak. */
+  streak: Point3 | null;
+  streakSize: number;
+}
+
+/**
+ * The decal anchors of a Lamp. All of a Lamp's decals share its strength and
+ * Real_Light weight, so a hand-over crossfades every decal of the Lamp at once
+ * (Requirement 5.2) and extra glow points never take a Real_Light of their own.
+ */
+export function decalAnchors(spec: DecalInput): DecalAnchors {
+  const size = spec.glowSize > 0 ? spec.glowSize : 0;
+  const y = spec.groundY ?? 0;
+  if (size === 0) return { glow: [], glowSize: 0, glowScale: 0, streak: null, streakSize: 0 };
+  const points = spec.glowPoints ?? [{ x: spec.position.x, z: spec.position.z }];
+  const streakSize = spec.streakSize ?? size;
+  return {
+    glow: points.map((p): Point3 => [p.x, y, p.z]),
+    glowSize: size,
+    glowScale: Math.max(0, spec.glowScale ?? 1),
+    streak: streakSize > 0 ? [spec.position.x, y, spec.position.z] : null,
+    streakSize: streakSize > 0 ? streakSize : 0,
+  };
+}
 
 /** Ground glow brightness for a street wetness in [0, 1]. */
 export function glowIntensity(wetness: number): number {

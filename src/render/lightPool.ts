@@ -21,6 +21,12 @@ export type LampKind = 'street' | 'wall' | 'lantern' | 'string' | 'shop' | 'beac
 /**
  * Score bonus per Lamp kind, in world units. It is subtracted from the
  * distance, so beacons and shop lights near the view rank higher.
+ *
+ * The beacon bonus is small (2, down from 6 after render-pipeline checkpoint
+ * 4): with 6, beacons in the city center held most Real_Lights in the
+ * overview and the lane, away from the lamps near the camera target. A
+ * beacon's beam is kit geometry and its roof has a glow decal, so neither
+ * depends on a Real_Light (Requirement 4.1).
  */
 export const LAMP_BONUS: Readonly<Record<LampKind, number>> = {
   street: 0,
@@ -28,7 +34,7 @@ export const LAMP_BONUS: Readonly<Record<LampKind, number>> = {
   lantern: 0,
   string: 0,
   shop: 1,
-  beacon: 6,
+  beacon: 2,
 };
 
 export function lampBonus(kind: LampKind): number {

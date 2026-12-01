@@ -85,6 +85,8 @@ export interface NocityBench {
   /** Runs one scripted event; resolves when it ends. Rejects while another event runs. */
   runEvent(event: BenchEvent): Promise<void>;
   stats(): BenchStats;
+  /** Lit Real_Lights per Lamp kind this frame; a diagnostic for tuning the light pool. */
+  lightsByKind(): Record<string, number>;
   /** GPU ms per render pass of the latest timed frame, or null without the profiler build and `?gpu`. */
   gpuPasses(): Record<string, number> | null;
   /**
@@ -422,6 +424,7 @@ export async function createBenchPage(canvas: HTMLCanvasElement): Promise<{ devi
       shaders: stage.device.shaders.length,
       fps: stage.fps,
     }),
+    lightsByKind: () => ({ ...stage.lamps.activeRealLightsByKind() }),
     gpuPasses: () => {
       const p = profiler();
       if (!p?.enabled || p.passTimings.size === 0) return null;

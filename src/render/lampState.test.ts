@@ -5,6 +5,7 @@ import {
   GLOW_WET,
   LIGHT_TYPES,
   LampState,
+  decalAnchors,
   fogTransmittance,
   glowIntensity,
   lampDecalStrengths,
@@ -195,6 +196,50 @@ describe('decals', () => {
     expect(glowIntensity(0)).toBe(GLOW_DRY);
     expect(glowIntensity(1)).toBe(GLOW_WET);
     expect(glowIntensity(0.5)).toBeGreaterThan(GLOW_DRY);
+  });
+
+  it('keeps the dry ground glow bright enough to stand in for a Real_Light (checkpoint 4)', () => {
+    // At 0.35 the dry pools were lost; the dry glow stays close to the wet one.
+    expect(GLOW_DRY).toBeGreaterThanOrEqual(0.9);
+    expect(GLOW_DRY).toBeLessThanOrEqual(GLOW_WET);
+  });
+
+  it('puts one glow and one streak under the lamp by default', () => {
+    const a = decalAnchors({ position: { x: 1, y: 3, z: 2 }, glowSize: 4, groundY: 0.12 });
+    expect(a.glow).toEqual([[1, 0.12, 2]]);
+    expect(a.glowSize).toBe(4);
+    expect(a.glowScale).toBe(1);
+    expect(a.streak).toEqual([1, 0.12, 2]);
+    expect(a.streakSize).toBe(4);
+  });
+
+  it('puts a glow under every listed point and keeps the streak under the lamp', () => {
+    const points = [
+      { x: 0, z: 1 },
+      { x: 0, z: 2 },
+      { x: 0, z: 3 },
+    ];
+    const a = decalAnchors({
+      position: { x: 0, y: 3, z: 2 },
+      glowSize: 6,
+      glowPoints: points,
+      glowScale: 0.3,
+      streakSize: 4.5,
+    });
+    expect(a.glow).toEqual(points.map((p) => [p.x, 0, p.z]));
+    expect(a.glowScale).toBe(0.3);
+    expect(a.streak).toEqual([0, 0, 2]);
+    expect(a.streakSize).toBe(4.5);
+  });
+
+  it('draws no decals for a zero glow size, no streak for a zero streak size, and no negative scale', () => {
+    const none = decalAnchors({ position: { x: 0, y: 0, z: 0 }, glowSize: 0, glowPoints: [{ x: 1, z: 1 }] });
+    expect(none.glow).toEqual([]);
+    expect(none.streak).toBeNull();
+    const roof = decalAnchors({ position: { x: 0, y: 9, z: 0 }, glowSize: 3, streakSize: 0, glowScale: -1, groundY: 8.5 });
+    expect(roof.glow).toEqual([[0, 8.5, 0]]);
+    expect(roof.streak).toBeNull();
+    expect(roof.glowScale).toBe(0);
   });
 
   it('converts sRGB to linear', () => {

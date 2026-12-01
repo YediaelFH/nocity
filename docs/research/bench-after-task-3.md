@@ -133,3 +133,84 @@ The arrow shows baseline → after. "Max Hitches/repeat" is the worst repeat, wh
 | 50 | facade-tallest | night-rain | low | webgpu | - | 16.7 → 16.7 | 16.8 → 16.7 | 0 → 0 | 178 → 87 | 1260 → 350 | 8 → 6 | 12.41 → 12.25 | 6.97 → 8.70 | 1584 → 1832 | fail → fail |
 | 50 | facade-beacon | night-rain | low | webgpu | - | 16.7 → 16.7 | 16.8 → 16.8 | 0 → 0 | 187 → 89 | 1260 → 350 | 8 → 6 | 13.11 → 12.48 | 10.20 → 9.79 | 1572 → 1953 | fail → fail |
 | 50 | facade-reopened | night-rain | low | webgpu | - | 16.7 → 16.7 | 16.7 → 16.7 | 0 → 0 | 672 → 237 | 1260 → 350 | 8 → 6 | 13.00 → 11.73 | 9.71 → 8.85 | 1580 → 1869 | fail → fail |
+
+## Fix: restore dry lamp glow
+
+The owner chose to fix the lost ground glow before Task 5 (decision #42). The change touches only decals and the pool's beacon bonus. The Real_Light count, the budgets, and the fade rules are unchanged.
+
+### Values
+
+| Setting | Before | After | Where |
+| --- | --- | --- | --- |
+| `GLOW_DRY` (glow brightness on dry ground) | 0.35 | 1.0 (`GLOW_WET` stays 1.25) | `src/render/lampState.ts` |
+| Lantern string glow | One decal of side 4.5 per string, at its lowest point | One decal of side 6 under each of the string's 8 lanterns, strength × 0.3. Still one Lamp and one Real_Light candidate per string. The rain streak stays a single 4.5 decal under the lowest point | `src/render/block.ts` (`LANTERN_GLOW`, `LANTERN_GLOW_SCALE`, `LANTERN_STREAK`) |
+| Street lamp glow | Side 3.5 under the head (over the road) | Side 7 under the pole (on the sidewalk tiles), strength × 0.5. The rain streak stays 3.5 under the head | `STREET_GLOW`, `STREET_GLOW_SCALE`, `STREET_STREAK` |
+| Shop glow | Side 2.6 | Side 5, strength × 1. The rain streak stays 2.6 | `SHOP_GLOW`, `SHOP_GLOW_SCALE`, `SHOP_STREAK` |
+| Beacon roof glow | None | Side 3.5 on the roof under the lantern, strength × 0.9, no streak. A larger decal reached past small roofs and floated over the street | `BEACON_ROOF_GLOW`, `BEACON_ROOF_GLOW_SCALE` |
+| Beacon pool bonus | +6 | +2 | `LAMP_BONUS.beacon`, `src/render/lightPool.ts` |
+
+New `LampSpec` fields `glowPoints`, `glowScale`, and `streakSize` (`src/render/lamps.ts`) carry the decal layout. The pure `decalAnchors` helper in `lampState.ts` computes it once per Lamp. Every decal of a Lamp shares the Lamp's strength and Real_Light weight, so a hand-over still crossfades all of them, and extra glow points never take a Real_Light. The values were tuned over four shot iterations on the 15-building overview and lane against the Spike_Baseline.
+
+The decal shader dims additive glow with fog transmittance, so the brighter dry glow cannot shine through fog. The decal adds light without reading the ground color. Placing the street glow under the pole matters for that reason: on the dark road, a large decal looked like a hazy blob, while on the light sidewalk tiles it reads as a pool of light, as in the spike.
+
+### Real_Lights per Lamp kind (High, 16 lights)
+
+Read with a temporary probe through the new `nocityBench.lightsByKind()` diagnostic, clear weather. Dusk and night are identical.
+
+| City · view | Beacon +6 | Beacon +2 |
+| --- | --- | --- |
+| 15 · overview | beacon 10, shop 4, lantern 2 | beacon 8, shop 6, lantern 2 |
+| 15 · lane | beacon 10, shop 4, lantern 2 | beacon 8, shop 6, lantern 2 |
+| 15 · street | beacon 8, shop 4, street 4 | beacon 7, shop 5, street 4 |
+| 50 · overview | beacon 10, shop 3, street 3 | street 8, shop 5, beacon 3 |
+| 50 · lane | beacon 10, shop 4, lantern 2 | beacon 9, shop 4, lantern 2, street 1 |
+| 50 · street | beacon 8, shop 5, street 3 | shop 7, street 5, beacon 4 |
+
+Lamps only receive a light of their own type, and the budget is split 8 omni and 8 spot. In the 15-building city, all 8 beacons that keep a light at +2 are upward beam spot lights, which have no nearby street lamp to compete with. The two beacon roof lights that held omni slots at +6 went to shops. In the 50-building overview, the spot slots move from beams to the street lamps around the camera target.
+
+### Shot review after the fix
+
+High Shot_Set (`--env=dusk-clear,night-clear,dusk-rain,night-rain --view=overview,lane,facade-tallest,facade-beacon`, 16 of 16 shots) and Low overview at night clear, against `bench-results/shots/baseline/`. Sheets are in `bench-results/shots/sheets/` (gitignored).
+
+| View | Dusk clear | Night clear | Dusk rain | Night rain |
+| --- | --- | --- | --- | --- |
+| Overview | Comparable | Comparable | Plaza and sidewalks better than before the fix; comparable to the baseline | Same as dusk rain |
+| Lane | Comparable | Comparable | OK | OK |
+| Facade tallest | OK | OK | OK | OK |
+| Facade beacon | OK | OK | OK | OK |
+| Low overview | – | Comparable: pools around the block, plaza warm, beams visible | – | – |
+
+- **Plaza and sidewalks (3.4, 3.1).** The plaza floor shows a warm pool along every lantern string. Each street lamp casts a pool on the sidewalk around its pole, and the shop glows join along the building fronts. The baseline's light is still somewhat more even, because a Real_Light also lights the ground in proportion to its color while a decal only adds light. Evidence: `docs/research/shots/task-4/overview-plaza-night-dusk-clear-fix.jpg` (night clear on top, dusk clear below; columns: baseline, checkpoint candidate, fix).
+- **Nothing is blown out.** The brightest spot is the base of each street lamp pole, which stays below white. Rain streaks are unchanged, and the wet plaza is somewhat brighter than at the checkpoint without washing out.
+- **Beacons (4.1).** Every beacon shows its white-gold beam (kit geometry, independent of the pool) in every reviewed view. The beams also show in the 50-building overview on High at dusk and night and on Low at night, clear weather, captured with a temporary probe because the Shot_Set uses the 15-building city. The new roof decal shows a white-gold glow on the roof at any distance. At midday, the decal adds only a faint brightening on the sunlit roof. Lost: when the camera is away from a beacon, its roof light no longer holds a Real_Light, so the strong white-gold wash on neighboring walls that the checkpoint showed in the lane view (two beacon buildings at dusk in rain) is gone. The spike baseline did not show that wash in the lane view either. Close facade views still have it.
+
+### Benchmark after the fix
+
+Release build, paced (vsync on), WebGPU, 3 repeats, sha `934e000` plus the uncommitted fix. Raw reports (gitignored) are in `bench-results/task-4-fix/`.
+
+Quick matrix, High (checkpoint → fix; max Hitches per repeat):
+
+| Cell | Median ms | p95 ms | Max Hitches | Draw calls | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| 15 overview midday-clear | 16.7 → 16.7 | 33.4 → 33.4 | 3 → 1 | 184 → 185 | fail → fail |
+| 15 overview night-rain | 16.7 → 16.7 | 16.8 → 16.7 | 0 → 0 | 188 → 188 | pass → pass |
+| 15 path midday-clear | 16.7 → 16.7 | 33.4 → 33.4 | 6 → 3 | 255 → 256 | fail → fail |
+| 15 path night-rain | 16.7 → 16.7 | 33.2 → 33.3 | 1 → 1 | 192 → 188 | fail → fail |
+| 15 overview dusk-clear `blend` | 16.7 → 16.7 | 33.4 → 33.4 | 2 → 1 | 259 → 259 | fail → fail |
+| 15 overview dusk-clear `lamps` | 16.7 → 16.7 | 33.3 → 33.4 | 0 → 1 | 185 → 185 | fail → fail |
+| 15 overview night-rain `tier` | 16.7 → 16.7 | 16.8 → 16.8 | 5 → 5 | 252 → 252 | fail → fail |
+
+50-building overview, High: dusk clear 16.7 / 16.8 ms (pass, as at the checkpoint), night rain 16.7 / 16.8 ms (pass, as at the checkpoint), and night clear 16.7 / 33.4 ms with 1 Hitch (fail). The checkpoint did not measure night clear. An A/B run of the checkpoint commit in a temporary worktree also failed that cell (16.7 / 33.3 ms), so the failure predates the fix.
+
+High GPU_Frame_Time (profiler pass, `--profile=all`), 50-building overview at night clear:
+
+| Build | GPU frame ms | Forward ms | Volumetric fog ms |
+| --- | --- | --- | --- |
+| Checkpoint commit | 16.11 | 3.61 | 2.90 |
+| Fix, beacon bonus temporarily +6 (decals only) | 15.85 | 3.65 | 2.61 |
+| Fix, run 1 | 17.49 | 4.13 | 3.20 |
+| Fix, run 2 | 16.22 | 3.74 | 2.85 |
+
+The new decals cost about 0.04 ms of Forward time, well within the 0.4 ms decal budget. The beacon bonus change hands spot lights to street lamps, whose wide cones cover more pixels than the narrow upward beams. Forward rose by 0.1–0.5 ms between the two runs. In run 1, the passes that do not depend on the scene (TAA, Compose) were also about 5 % slower, which points at the GPU clock state. The lane at night clear measured 17.60 → 17.80 ms with equal Forward time. Fog tuning (Task 6) and baked AO (Task 5) are the planned GPU savings.
+
+`npx vitest run`: 24 files, 206 tests, all passed (Properties 1–3 included). `npm run typecheck` and `npm run build`: clean.

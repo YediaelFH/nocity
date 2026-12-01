@@ -240,6 +240,12 @@ export interface LampSpec {
   /** Spot lights (street lamps, beacon beams) scatter in the volumetric fog. */
   spot?: { innerAngle: number; outerAngle: number; pitch: number };
   glowSize: number;
+  /** Extra ground glow centers (decal instances only); default one under `position`. */
+  glowPoints?: readonly { x: number; z: number }[];
+  /** Strength multiplier of each glow decal, for overlapping decals. Default 1. */
+  glowScale?: number;
+  /** Side of the rain streak decal under `position`. Default `glowSize`. */
+  streakSize?: number;
 }
 export class Lamps {
   add(spec: LampSpec): number;   // returns the lamp id
@@ -249,9 +255,10 @@ export class Lamps {
 ```
 
 - **Pool:** `Lamps` owns `budget` Real_Light entities created once at startup (half omni, half spot, matching the kinds that need each), never added or removed afterwards. `LightPool.choose` runs every 0.25 s with the camera target as focus; `LightPool.step` runs every frame. A pooled light is moved to its Lamp, given the Lamp's color and range, and set to `intensity × lampStrength × weight`.
-- **Selection rule:** score = distance to the focus − bonus (beacons +6, shop lights +1); Lamps already wanted get a hold margin of 2 world units; ties break by the smaller id. Only Lamps that are on take part.
+- **Selection rule:** score = distance to the focus − bonus (beacons +2, shop lights +1); Lamps already wanted get a hold margin of 2 world units; ties break by the smaller id. Only Lamps that are on take part. The beacon bonus was +6 until checkpoint 4 (decision #42), when it pulled most Real_Lights to beacons in the city center, away from the lamps near the camera target. A beacon's beam is kit geometry and its roof has a glow decal, so neither depends on a Real_Light (Requirement 4.1).
 - **Fades:** weights move by `dt / 0.35 s`. An outgoing Lamp fades to zero before an incoming one may start, so at most `budget` Lamps hold a Real_Light at any time (Requirement 5.1), and every change takes at least 0.35 s (Requirement 5.3).
 - **Decals:** each Lamp has a ground glow decal (and, in rain, a vertical streak decal) drawn by one instanced mesh per decal type with an additive unlit material and the code-drawn radial glow texture. Per-instance data: position, size, color, and strength. Strength = `lampStrength × (1 − 0.6 × weight)`, so the decal dims while the real light fades in and the hand-over is a crossfade. A Lamp that is on is therefore always lit by its emissive bulb and its decal (Requirement 5.2). Decals fade with distance by the fog density, so additive glow does not shine through fog.
+- **Decal layout (`LampSpec.glowPoints`, `glowScale`, `streakSize`; pure `decalAnchors` in `lampState.ts`):** a Lamp may list several ground glow points. They are decal instances only: they share the Lamp's strength and weight, so they crossfade together and never take a Real_Light. A lantern string is one Lamp (one Real_Light candidate at its lowest point) with a glow decal under each lantern, dimmed by `glowScale` because the decals overlap. A street lamp's glow lies under its pole, on the sidewalk, and its rain streak stays under the head, on the road. A beacon's roof light has a glow decal on its own roof and no streak, so the white-gold glow stays on the beacon. Glow brightness is 1.0 on dry ground and 1.25 on wet ground (`GLOW_DRY`, `GLOW_WET`). Sizes follow the pools of light the spike's Real_Lights cast (decision #42).
 - **Shaders:** clustered lighting evaluates lights from textures, so moving, dimming, or disabling pooled lights compiles nothing; decal meshes exist from startup (Requirement 5.4).
 
 ### Baked ambient occlusion (`bakedAo.ts`, pure; `boxMesh.ts`)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import {
+  LAMP_BONUS,
   LightPool,
   POOL_HIGH,
   POOL_LOW,
@@ -21,7 +22,7 @@ import {
 const coordArb = fc.double({ min: -120, max: 120, noNaN: true, noDefaultInfinity: true });
 
 /** Bonuses that occur in `LAMP_BONUS` plus arbitrary small values. */
-const bonusArb = fc.oneof(fc.constantFrom(0, 1, 6), fc.double({ min: 0, max: 8, noNaN: true }));
+const bonusArb = fc.oneof(fc.constantFrom(...new Set(Object.values(LAMP_BONUS))), fc.double({ min: 0, max: 8, noNaN: true }));
 
 /** One lamp with the given id. */
 function lampArb(id: number): fc.Arbitrary<PoolLamp> {
@@ -206,6 +207,17 @@ describe('LightPool', () => {
       ),
       { numRuns: 200 },
     );
+  });
+
+  it('gives a street lamp near the focus the light before a farther beacon (checkpoint 4)', () => {
+    const focus = { x: 0, y: 1.5, z: 0 };
+    // A street lamp 5.2 units away and a beacon on a roof 8.2 units away; the
+    // former beacon bonus of 6 would have given the light to the beacon.
+    const lamps: PoolLamp[] = [
+      { id: 1, x: 0, y: 8, z: 5, bonus: LAMP_BONUS.beacon, on: true },
+      { id: 2, x: 5, y: 3.4, z: 0, bonus: LAMP_BONUS.street, on: true },
+    ];
+    expect(chooseLamps(lamps, focus, new Set(), { ...POOL_HIGH, budget: 1 })).toEqual(new Set([2]));
   });
 });
 

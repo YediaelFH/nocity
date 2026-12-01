@@ -182,8 +182,29 @@ function addPlanter(p: PropBuilder, m: CityMaterials, x: number, z: number, w: n
   p.add(leaves, box(x, y0 + 0.55, z, w - 0.1, 0.26, d - 0.1, 'stone'), box(x, y0 + 0.75, z, w * 0.5, 0.18, d * 0.6, 'stone'));
 }
 
-/** Side of the ground glow decal in front of a shop, in world units. */
-const SHOP_GLOW = 2.6;
+/**
+ * Ground glow decals, sized to the pool of light the spike's Real_Lights cast
+ * (render-pipeline checkpoint 4 fix). Sides in world units.
+ */
+/** In front of a shop (the spike's shop light: range 2.6 at 0.7 height). */
+const SHOP_GLOW = 5;
+const SHOP_GLOW_SCALE = 1;
+/** Under each lantern of a string; the string's decals overlap, so each is dimmed by the scale. */
+const LANTERN_GLOW = 6;
+const LANTERN_GLOW_SCALE = 0.3;
+/** Under a street lamp (the spike's 60° spot cone from 3.4 high reaches about 5 units out). */
+const STREET_GLOW = 7;
+const STREET_GLOW_SCALE = 0.5;
+/**
+ * On the roof under a beacon lantern. Kept within the smallest roof: a larger
+ * decal reaches past the roof edge and floats over the street below.
+ */
+const BEACON_ROOF_GLOW = 3.5;
+const BEACON_ROOF_GLOW_SCALE = 0.9;
+/** Rain streak sizes stay those of the Task 2 decals, which the checkpoint found equal or better than the spike. */
+const SHOP_STREAK = 2.6;
+const LANTERN_STREAK = 4.5;
+const STREET_STREAK = 3.5;
 
 /** A Lamp the block registered with `stage.lamps`. */
 export interface BlockLamp {
@@ -347,14 +368,19 @@ export class SpikeBlock {
       range: 2.6,
       scattering: 0.6,
       glowSize: SHOP_GLOW,
+      glowScale: SHOP_GLOW_SCALE,
+      streakSize: SHOP_STREAK,
       groundY: PLATE,
     });
 
     if (descriptor.beacon) {
       const lantern = high.overlay.find((b) => b.material === 'beacon');
       if (lantern) {
-        // The beacon's own light on its roof. No ground decal: the white-gold
-        // glow stays on the beacon (Requirement 4.1).
+        // The beacon's own light on its roof. Its glow decal lies on the roof
+        // under the lantern, never on the ground, so the white-gold glow stays
+        // on the beacon (Requirement 4.1) and shows even when the pool gives
+        // the beacon no Real_Light.
+        const roof = world(lantern.x, lantern.y - lantern.h / 2, lantern.z);
         this.addLamp({
           kind: 'beacon',
           position: world(lantern.x, lantern.y, lantern.z),
@@ -362,7 +388,10 @@ export class SpikeBlock {
           intensity: 3,
           range: 5,
           scattering: 1.5,
-          glowSize: 0,
+          glowSize: BEACON_ROOF_GLOW,
+          glowScale: BEACON_ROOF_GLOW_SCALE,
+          streakSize: 0,
+          groundY: roof.y,
         });
         // An upward spot light: in volumetric fog it draws the beam into the air.
         this.addLamp({
@@ -422,6 +451,7 @@ export class SpikeBlock {
       const segments = 9;
       const sag = 0.9;
       const lanternEvery = 1;
+      const glowPoints: { x: number; z: number }[] = [];
       for (let s = 0; s < segments; s++) {
         const t0 = s / segments;
         const t1 = (s + 1) / segments;
@@ -435,9 +465,12 @@ export class SpikeBlock {
           const z = z0;
           p.add(cord, box(x, y - 0.1, z, 0.02, 0.2, 0.02, 'stone'));
           p.add(lantern, box(x, y - 0.38, z, 0.26, 0.34, 0.26, 'stone'), box(x, y - 0.38, z, 0.3, 0.2, 0.3, 'stone'));
+          glowPoints.push({ x: this.offset.x + x, z: this.offset.z + z });
         }
       }
-      // One Lamp per string, at its lowest point.
+      // One Lamp per string, at its lowest point: one Real_Light candidate,
+      // with a ground glow decal under every lantern so the warm pool follows
+      // the whole string even when the pool gives the string no Real_Light.
       this.addLamp({
         kind: 'lantern',
         position: { x: this.offset.x + x, y: topY - sag - 0.4, z: this.offset.z + zMid },
@@ -445,7 +478,10 @@ export class SpikeBlock {
         intensity: 1.6,
         range: 6,
         scattering: 1,
-        glowSize: 4.5,
+        glowSize: LANTERN_GLOW,
+        glowPoints,
+        glowScale: LANTERN_GLOW_SCALE,
+        streakSize: LANTERN_STREAK,
         groundY: PLATE,
       });
     });
@@ -503,7 +539,12 @@ export class SpikeBlock {
         range: 6.5,
         spot: { innerAngle: 20, outerAngle: 60, pitch: 0 },
         scattering: 1,
-        glowSize: 3.5,
+        glowSize: STREET_GLOW,
+        // The glow sits under the pole, on the light sidewalk tiles the spike's
+        // cone lit most; the rain streak stays under the head, on the road.
+        glowPoints: [{ x: this.offset.x + x, z: this.offset.z + z }],
+        glowScale: STREET_GLOW_SCALE,
+        streakSize: STREET_STREAK,
         groundY: PLATE,
       });
     }
