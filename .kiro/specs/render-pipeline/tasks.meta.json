@@ -1,0 +1,604 @@
+{
+  "pbtResults": {
+    "1.7 Write property test for run aggregation in `src/render/bench/report.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796090046586
+    },
+    "1.3 Write property test for development switches in `src/render/devSwitches.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796090087070
+    },
+    "1.8 Write property test and matrix examples for the report row in `src/render/bench/report.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796090849479
+    }
+  },
+  "executionHistory": {
+    "1.1 Set the uncommitted lab prototype aside": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089426924
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089449053
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089664492
+      }
+    ],
+    "1.2 Implement `src/render/devSwitches.ts` (pure) and wire it into the stage": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089427037
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089671379
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089965913
+      }
+    ],
+    "1.3 Write property test for development switches in `src/render/devSwitches.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089427142
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089974241
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796090718217
+      }
+    ],
+    "1.4 Implement `src/render/bench/benchCity.ts` (pure)": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089427270
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089671851
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089965991
+      }
+    ],
+    "1.5 Write unit tests for `benchCity` in `src/render/bench/benchCity.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089427384
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089974493
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796090718846
+      }
+    ],
+    "1.6 Implement `src/render/bench/report.ts` (pure)": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089427504
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089673472
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089967210
+      }
+    ],
+    "1.7 Write property test for run aggregation in `src/render/bench/report.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089427617
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089975532
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796090719842
+      }
+    ],
+    "1.8 Write property test and matrix examples for the report row in `src/render/bench/report.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089427723
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796090729037
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796091745178
+      }
+    ],
+    "1.9 Implement the `?bench` page in `src/render/bench/benchPage.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089427825
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089976629
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796090720879
+      }
+    ],
+    "1.10 Implement `shotList(tier)` in `src/render/bench/shots.ts` (pure)": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428013
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089673855
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089967527
+      }
+    ],
+    "1.11 Write unit test for `shotList` in `src/render/bench/shots.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428249
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089976864
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796090721394
+      }
+    ],
+    "1.12 Implement the runner `scripts/bench/run.mjs`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428375
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796090729202
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796091745370
+      }
+    ],
+    "1.13 Implement Shot_Set capture `scripts/bench/shots.mjs`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428439
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796091757887
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796092133884
+      }
+    ],
+    "1.14 Capture the Spike_Baseline and the before numbers": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428499
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796093562780
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796098809055
+      }
+    ],
+    "1.15 Commit task 1": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428564
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796098815654
+      }
+    ],
+    "2.1 Implement `src/render/tiers.ts` (pure)": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428626
+      }
+    ],
+    "2.2 Write example tests for tier settings in `src/render/tiers.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428695
+      }
+    ],
+    "2.3 Adopt `src/render/lightPool.ts` as the governed module": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428758
+      }
+    ],
+    "2.4 Write property test for the light budget in `src/render/lightPool.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428823
+      }
+    ],
+    "2.5 Write property test for fade time in `src/render/lightPool.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428895
+      }
+    ],
+    "2.6 Write property test for lamp selection in `src/render/lightPool.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089428957
+      }
+    ],
+    "2.7 Write example tests for decal strength in `src/render/lightPool.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089429020
+      }
+    ],
+    "2.8 Implement `src/render/lamps.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089429086
+      }
+    ],
+    "2.9 Wire the pool into the stage, the spike block, and the bench page": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089429149
+      }
+    ],
+    "2.10 Commit task 2": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089429213
+      }
+    ],
+    "3.1 Implement `src/render/batching.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089429369
+      }
+    ],
+    "3.2 Wire batching into the stage, block, and bench page": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089429479
+      }
+    ],
+    "3.3 Commit task 3": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089429587
+      }
+    ],
+    "4. Checkpoint: quick benchmark against the baseline": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089429773
+      }
+    ],
+    "5.1 Adopt `src/render/bakedAo.ts` as the governed module": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089429883
+      }
+    ],
+    "5.2 Write property test for isolated and contact corners in `src/render/bakedAo.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089429999
+      }
+    ],
+    "5.3 Write property test for monotonic occlusion in `src/render/bakedAo.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089430134
+      }
+    ],
+    "5.4 Bake AO in every mesh build and remove SSAO": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089430272
+      }
+    ],
+    "5.5 Commit task 5": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089430434
+      }
+    ],
+    "6.1 Implement `src/render/cameraFrame.ts` and the scene-fog helper": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089430635
+      }
+    ],
+    "6.2 Wire `cameraFrame.ts` into `stage.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089430889
+      }
+    ],
+    "6.3 Write example tests for fog settings in `src/render/tiers.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089431099
+      }
+    ],
+    "6.4 Commit task 6": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089431627
+      }
+    ],
+    "7.1 Implement `src/render/shadowSchedule.ts` (pure)": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089431771
+      }
+    ],
+    "7.2 Write property test for the shadow schedule in `src/render/shadowSchedule.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089431894
+      }
+    ],
+    "7.3 Implement `src/render/sun.ts` and wire it in": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089432015
+      }
+    ],
+    "7.4 Write example tests for the Environment presets in `src/render/environment.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089432122
+      }
+    ],
+    "7.5 Commit task 7": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089432231
+      }
+    ],
+    "8. Checkpoint: frame-rate matrix on WebGPU": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089432348
+      }
+    ],
+    "9.1 Implement `src/render/warmup.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089432536
+      }
+    ],
+    "9.2 Complete the `Stage` API from the design": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089432698
+      }
+    ],
+    "9.3 Commit task 9": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089432818
+      }
+    ],
+    "10.1 Extract pure material helpers into `src/render/materialParams.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089432919
+      }
+    ],
+    "10.2 Write property test for the neon pulse in `src/render/materialParams.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089433123
+      }
+    ],
+    "10.3 Write property test for window groups in `src/render/materialParams.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089433227
+      }
+    ],
+    "10.4 Use the helpers in `cityMaterials.ts`, `pixelTextures.ts`, and `rain.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089433337
+      }
+    ],
+    "10.5 Write example test for texture sampling in `src/render/materialParams.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089433454
+      }
+    ],
+    "10.6 Commit task 10": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089433569
+      }
+    ],
+    "11.1 Implement `src/render/pacing.ts` (pure)": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089433818
+      }
+    ],
+    "11.2 Write tests for `shouldRender` in `src/render/pacing.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089434137
+      }
+    ],
+    "11.3 Wire pacing into the stage as `StageOptions.renderOnDemand`, default `false`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089434239
+      }
+    ],
+    "11.4 Commit task 11": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089434638
+      }
+    ],
+    "12.1 Remove remaining lab references and align the module layout": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089434741
+      }
+    ],
+    "12.2 Write an architecture test in `src/render/architecture.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089434838
+      }
+    ],
+    "12.3 Write a meaning test in `src/render/meaning.test.ts`": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089434952
+      }
+    ],
+    "12.4 Commit task 12": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089435071
+      }
+    ],
+    "13. Final checkpoint: full benchmark and Shot_Set": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089435157
+      }
+    ],
+    "14. Owner review of the High Shot_Set against the Spike_Baseline": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796089435271
+      }
+    ]
+  }
+}

@@ -4,6 +4,8 @@ node_modules/
 # Build output
 dist/
 coverage/
+# Benchmark_Tool reports and shots (selected reports are copied into docs/research/)
+bench-results/
 
 # Environment files
 .env

@@ -32,11 +32,11 @@ const VIEWS: Record<string, CameraState> = {
 
 /** Camera state for a balcony-height view of a building's facade from across the street. */
 export function facadeView(view: BuildingView): CameraState {
-  const { placement, descriptor } = view;
+  const { placement, descriptor, origin } = view;
   const frontOffset = descriptor.footprintDepth * 2;
   const y = PLATE + Math.min(view.height * 0.45, 3.6);
   return {
-    target: new Vec3(placement.x, y, placement.z + placement.front.z * frontOffset),
+    target: new Vec3(origin.x + placement.x, y, origin.z + placement.z + placement.front.z * frontOffset),
     yaw: placement.facing === 'south' ? 0 : 180,
     pitch: 10,
     distance: 8,

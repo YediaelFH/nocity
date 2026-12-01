@@ -31,6 +31,8 @@ import {
 } from 'playcanvas';
 import type { BoundingBox, GraphicsDevice } from 'playcanvas';
 import { CityMaterials } from './cityMaterials';
+import { parseDevSwitches } from './devSwitches';
+import type { DevSwitches } from './devSwitches';
 import { EnvironmentBlender } from './environment';
 import type { EnvParams, Rgb, TimeOfDay, Weather } from './environment';
 
@@ -61,6 +63,11 @@ export interface StageOptions {
   time: TimeOfDay;
   weather: Weather;
   quality: Quality;
+  /**
+   * Development only: profiling switches from `devSwitches.ts`. Defaults to the
+   * current URL in development builds and to the empty set in production.
+   */
+  switches?: DevSwitches;
 }
 
 const color = (c: Rgb) => new Color(c[0], c[1], c[2]);
@@ -74,6 +81,8 @@ export class Stage {
   readonly env: EnvironmentBlender;
   readonly materials: CityMaterials;
   readonly lights: CityLight[] = [];
+  /** Development-only profiling switches; empty in production builds. */
+  readonly switches: DevSwitches;
   quality: Quality;
   /** Frames per second, averaged over half a second. */
   fps = 0;
@@ -93,9 +102,11 @@ export class Stage {
   /** True when the shadow map is fitted to fixed caster bounds (`setShadowCasterBounds`). */
   private shadowsFixed = false;
 
-  private constructor(app: AppBase, options: StageOptions) {
+  private constructor(app: AppBase, options: StageOptions, switches: DevSwitches) {
     this.app = app;
     this.device = app.graphicsDevice;
+    this.switches = switches;
+    this.off = switches.off;
     this.quality = options.quality;
     this.env = new EnvironmentBlender(options.time, options.weather);
     this.materials = new CityMaterials(this.device);
@@ -153,8 +164,16 @@ export class Stage {
   }
 
   static async create(canvas: HTMLCanvasElement, options: StageOptions): Promise<Stage> {
+    const switches = options.switches ?? parseDevSwitches(window.location.search, import.meta.env.DEV);
+    // WebGPU first, WebGL 2 as fallback (Requirement 7.1); `?device=` forces one in development.
+    const deviceTypes =
+      switches.device === 'webgl2'
+        ? [DEVICETYPE_WEBGL2]
+        : switches.device === 'webgpu'
+          ? [DEVICETYPE_WEBGPU]
+          : [DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2];
     const device = await createGraphicsDevice(canvas, {
-      deviceTypes: [DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2],
+      deviceTypes,
       antialias: false,
       alpha: false,
       powerPreference: 'high-performance',
@@ -172,7 +191,12 @@ export class Stage {
     app.scene.lighting.maxLightsPerCell = 16;
     app.scene.lighting.shadowsEnabled = false;
     app.scene.lighting.cookiesEnabled = false;
-    const stage = new Stage(app, options);
+    if (switches.gpuTimings) {
+      // Only the profiler build of PlayCanvas has a GPU profiler; release builds lack it.
+      const profiler: { enabled: boolean } | undefined = device.gpuProfiler;
+      if (profiler) profiler.enabled = true;
+    }
+    const stage = new Stage(app, options, switches);
     app.start();
     return stage;
   }
@@ -205,10 +229,10 @@ export class Stage {
   }
 
   /**
-   * Effects switched off for profiling with `?off=fog,ssao,taa,shadows,bloom,lights`.
-   * Development only; never set by the product UI.
+   * Effects switched off for profiling with `?off=fog,fogLights,ssao,taa,shadows,bloom,lights`
+   * (parsed by `devSwitches.ts`). Development only; never set by the product UI.
    */
-  private readonly off = new Set((new URLSearchParams(window.location.search).get('off') ?? '').split(','));
+  private readonly off: DevSwitches['off'];
 
   private applyQuality(): void {
     const high = this.quality === 'high';
@@ -227,8 +251,8 @@ export class Stage {
     f.ssao.radius = 12;
     f.ssao.scale = 0.5;
     f.volumetricFog.enabled = high && !this.off.has('fog');
-    f.volumetricFog.localOmniLights = high && !this.off.has('foglights');
-    f.volumetricFog.localSpotLights = high && !this.off.has('foglights');
+    f.volumetricFog.localOmniLights = high && !this.off.has('fogLights');
+    f.volumetricFog.localSpotLights = high && !this.off.has('fogLights');
     f.volumetricFog.scale = 0.5;
     f.bloom.highQuality = false;
     if (this.sun.light) this.sun.light.castShadows = high;

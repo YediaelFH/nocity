@@ -1,0 +1,412 @@
+diff --git a/src/render/block.ts b/src/render/block.ts
+index 39898fb..bae813d 100644
+--- a/src/render/block.ts
++++ b/src/render/block.ts
+@@ -12,6 +12,7 @@ import type { Box, DetailLevel } from '../core/kit';
+ import { mulberry32 } from '../core/prng';
+ import { boxesBounds, boxesToEntity } from './boxMesh';
+ import { BUILDING_MESH_OPTIONS } from './cityMaterials';
++import { lab } from './labFlags';
+ import type { CityMaterials, GroundKind } from './cityMaterials';
+ import { BLOCK_X, BLOCK_Z, LANE, PLATE, SIDEWALK, STREET, laneRect, placeLot } from './layout';
+ import type { Placement } from './layout';
+@@ -69,8 +70,11 @@ class PropBuilder {
+   }
+   build(stage: Stage, name: string): Entity {
+     const root = new Entity(name);
++    // Lab: occupancy from every prop of this builder, so props darken each other.
++    const all = lab.ao ? [...this.parts.values()].flat() : [];
+     for (const [material, boxes] of this.parts) {
+-      root.addChild(boxesToEntity(stage.device, boxes, () => material, `${name}:${material.name}`));
++      const options = lab.ao ? { ao: { groundY: PLATE }, aoOccluders: all } : {};
++      root.addChild(boxesToEntity(stage.device, boxes, () => material, `${name}:${material.name}`, options));
+     }
+     return root;
+   }
+@@ -221,7 +225,7 @@ export class SpikeBlock {
+       ? m.signMaterial(thread.title, descriptor.accentIndex, signBox.w, signBox.h, (descriptor.decorSeed % 628) / 100)
+       : undefined;
+     const lookup = m.lookup(descriptor.paletteIndex, descriptor.accentIndex, sign);
+-    const options = { ...BUILDING_MESH_OPTIONS, seed: descriptor.decorSeed };
++    const options = { ...BUILDING_MESH_OPTIONS, seed: descriptor.decorSeed, ...(lab.ao ? { ao: { groundY: 0 } } : {}) };
+     const highBoxes = allBoxes(high);
+     const highEntity = boxesToEntity(stage.device, highBoxes, lookup, `${thread.thread}:high`, options);
+     const lowEntity = boxesToEntity(stage.device, allBoxes(low), lookup, `${thread.thread}:low`, options);
+diff --git a/src/render/boxMesh.ts b/src/render/boxMesh.ts
+index 9e0567d..da9260a 100644
+--- a/src/render/boxMesh.ts
++++ b/src/render/boxMesh.ts
+@@ -2,6 +2,7 @@ import { BoundingBox, Entity, Mesh, MeshInstance, Vec3 } from 'playcanvas';
+ import type { GraphicsDevice, Material } from 'playcanvas';
+ import type { Box, MaterialId } from '../core/kit';
+ import { fnv1a32 } from '../core/hash';
++import { AO_LEVELS, Occupancy, cornerAo, flipQuad } from './bakedAo';
+ 
+ /**
+  * Looks up the material for a Material_Id. `group` is the light group of
+@@ -27,6 +28,14 @@ export interface BoxMeshOptions {
+   groups?: Partial<Record<MaterialId, number>>;
+   /** Per-building seed for picture and group choice. */
+   seed?: number;
++  /**
++   * Lab prototype (`?lab=ao`): bake voxel-style AO into vertex colors, with
++   * occupancy from all boxes of this call. `groundY` counts points below it as
++   * occupied, so walls darken where they meet the ground.
++   */
++  ao?: { groundY?: number };
++  /** Occluders for `ao` when they differ from `boxes` (for example all props of a builder). */
++  aoOccluders?: readonly Box[];
+ }
+ 
+ // Each face: outward normal and the two in-plane axes used for corners and UVs.
+@@ -45,6 +54,7 @@ interface Buffers {
+   normals: number[];
+   uvs: number[];
+   indices: number[];
++  colors: number[];
+ }
+ 
+ /**
+@@ -52,7 +62,7 @@ interface Buffers {
+  * (variant + 1) / count] across and [0, 1] up, so the picture reads upright
+  * and unmirrored from outside on the +x, -x, +z, and -z faces.
+  */
+-function pushBox(buffers: Buffers, b: Box, atlas?: { variant: number; count: number }): void {
++function pushBox(buffers: Buffers, b: Box, atlas?: { variant: number; count: number }, occ?: Occupancy): void {
+   const center = [b.x, b.y, b.z];
+   const half = [b.w / 2, b.h / 2, b.d / 2];
+   for (const face of FACES) {
+@@ -63,12 +73,19 @@ function pushBox(buffers: Buffers, b: Box, atlas?: { variant: number; count: num
+       [1, 1],
+       [-1, 1],
+     ];
++    const ao: number[] = [];
+     for (const [cu, cv] of corners) {
+-      const p = [0, 0, 0];
++      const p: [number, number, number] = [0, 0, 0];
+       p[face.axis] = center[face.axis]! + face.sign * half[face.axis]!;
+       p[face.u] = center[face.u]! + cu * half[face.u]!;
+       p[face.v] = center[face.v]! + cv * half[face.v]!;
+-      buffers.positions.push(p[0]!, p[1]!, p[2]!);
++      buffers.positions.push(p[0], p[1], p[2]);
++      if (occ) {
++        const level = cornerAo(occ, p, face.axis, face.sign, face.u, cu, face.v, cv);
++        ao.push(level);
++        const c = Math.round(AO_LEVELS[level] * 255);
++        buffers.colors.push(c, c, c, 255);
++      }
+       buffers.normals.push(...face.normal);
+       if (atlas) {
+         // Seen from outside, +u runs to the right on +z and -x faces, to the left on -z and +x.
+@@ -83,8 +100,12 @@ function pushBox(buffers: Buffers, b: Box, atlas?: { variant: number; count: num
+     }
+     // Winding depends on whether (u, v, normal) is right-handed for this face.
+     const cross = (face.u + 1) % 3 === face.v ? 1 : -1;
++    const flip = ao.length === 4 && flipQuad(ao[0]!, ao[1]!, ao[2]!, ao[3]!);
+     if (cross * face.sign > 0) {
+-      buffers.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
++      if (flip) buffers.indices.push(base, base + 1, base + 3, base + 1, base + 2, base + 3);
++      else buffers.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
++    } else if (flip) {
++      buffers.indices.push(base, base + 3, base + 1, base + 1, base + 3, base + 2);
+     } else {
+       buffers.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+     }
+@@ -126,6 +147,7 @@ export function boxesToEntity(
+   options: BoxMeshOptions = {},
+ ): Entity {
+   const seed = options.seed ?? 0;
++  const occ = options.ao ? new Occupancy(options.aoOccluders ?? boxes, options.ao.groundY) : undefined;
+   const groups = new Map<string, { id: MaterialId; group: number | undefined; buffers: Buffers }>();
+   for (const b of boxes) {
+     const atlasCount = options.faceAtlas?.[b.material];
+@@ -135,11 +157,11 @@ export function boxesToEntity(
+     const key = group === undefined ? b.material : `${b.material}#${group}`;
+     let entry = groups.get(key);
+     if (entry === undefined) {
+-      entry = { id: b.material, group, buffers: { positions: [], normals: [], uvs: [], indices: [] } };
++      entry = { id: b.material, group, buffers: { positions: [], normals: [], uvs: [], indices: [], colors: [] } };
+       groups.set(key, entry);
+     }
+     const atlas = atlasCount ? { variant: Math.floor(hash / 7) % atlasCount, count: atlasCount } : undefined;
+-    pushBox(entry.buffers, b, atlas);
++    pushBox(entry.buffers, b, atlas, occ);
+   }
+   const meshInstances: MeshInstance[] = [];
+   for (const { id, group, buffers } of groups.values()) {
+@@ -147,6 +169,7 @@ export function boxesToEntity(
+     mesh.setPositions(buffers.positions);
+     mesh.setNormals(buffers.normals);
+     mesh.setUvs(0, buffers.uvs);
++    if (buffers.colors.length > 0) mesh.setColors32(buffers.colors);
+     mesh.setIndices(buffers.indices);
+     mesh.update();
+     meshInstances.push(new MeshInstance(mesh, materials(id, group)));
+diff --git a/src/render/spike.ts b/src/render/spike.ts
+index 6c661df..1d9d061 100644
+--- a/src/render/spike.ts
++++ b/src/render/spike.ts
+@@ -18,6 +18,7 @@ import type { CameraState } from './cameraRig';
+ import { TIMES_OF_DAY, WEATHERS } from './environment';
+ import type { TimeOfDay, Weather } from './environment';
+ import { BLOCK_X, BLOCK_Z, PLATE } from './layout';
++import { lab, setupLab } from './lab';
+ import { Rain } from './rain';
+ import { Stage } from './stage';
+ import type { Quality } from './stage';
+@@ -62,7 +63,6 @@ export async function createSpike(canvas: HTMLCanvasElement): Promise<{ deviceTy
+   block.buildings.forEach((b, i) => (i === 0 ? casters.copy(b.bounds) : casters.add(b.bounds)));
+   casters.halfExtents.x += 2;
+   casters.halfExtents.z += 2;
+-  stage.setShadowCasterBounds(casters);
+   const rain = new Rain(stage, 2200);
+ 
+   const rig = new CameraRig(stage.camera, canvas, {
+@@ -85,9 +85,15 @@ export async function createSpike(canvas: HTMLCanvasElement): Promise<{ deviceTy
+   };
+   stage.viewDistance = rig.current.distance;
+ 
++  // Graphics research lab (`?lab=…`, `?blocks=N`); development only.
++  const labHandle = lab.active ? setupLab(stage, block, rig) : undefined;
++  const blocks = labHandle?.blocks ?? [block];
++  for (const extra of blocks) for (const b of extra.buildings) casters.add(b.bounds);
++  stage.setShadowCasterBounds(casters);
++
+   stage.onUpdate((dt) => {
+     rig.update(dt);
+-    block.update(rig.current.distance);
++    for (const b of blocks) b.update(rig.current.distance);
+     rain.update(dt, rig.current.target.x, rig.current.target.z, rig.current.distance);
+   });
+ 
+@@ -127,6 +133,7 @@ export async function createSpike(canvas: HTMLCanvasElement): Promise<{ deviceTy
+     views: VIEWS,
+     facadeView,
+     meshes: countMeshes,
++    lab: labHandle,
+   };
+   return { deviceType: stage.deviceType };
+ }
+diff --git a/src/render/stage.ts b/src/render/stage.ts
+index 538d8f0..229082a 100644
+--- a/src/render/stage.ts
++++ b/src/render/stage.ts
+@@ -6,6 +6,7 @@
+ import {
+   AppBase,
+   AppOptions,
++  BatchManager,
+   CameraComponentSystem,
+   CameraFrame,
+   Color,
+@@ -32,6 +33,7 @@ import {
+ import type { BoundingBox, GraphicsDevice } from 'playcanvas';
+ import { CityMaterials } from './cityMaterials';
+ import { EnvironmentBlender } from './environment';
++import { lab } from './labFlags';
+ import type { EnvParams, Rgb, TimeOfDay, Weather } from './environment';
+ 
+ export type Quality = 'high' | 'low';
+@@ -154,7 +156,8 @@ export class Stage {
+ 
+   static async create(canvas: HTMLCanvasElement, options: StageOptions): Promise<Stage> {
+     const device = await createGraphicsDevice(canvas, {
+-      deviceTypes: [DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2],
++      // Lab (`?device=webgl2`): force the fallback for benchmarks.
++      deviceTypes: lab.webgl2 ? [DEVICETYPE_WEBGL2] : [DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2],
+       antialias: false,
+       alpha: false,
+       powerPreference: 'high-performance',
+@@ -162,6 +165,8 @@ export class Stage {
+     const appOptions = new AppOptions();
+     appOptions.graphicsDevice = device;
+     appOptions.componentSystems = [RenderComponentSystem, CameraComponentSystem, LightComponentSystem];
++    // Lab (`?lab=batch`): static batching of buildings and props.
++    if (lab.batch) appOptions.batchManager = BatchManager;
+     const app = new AppBase(canvas);
+     app.init(appOptions);
+     app.setCanvasFillMode(FILLMODE_FILL_WINDOW);
+diff --git a/src/render/lab.ts b/src/render/lab.ts
+new file mode 100644
+index 0000000..a70ecf1
+--- /dev/null
++++ b/src/render/lab.ts
+@@ -0,0 +1,154 @@
++/**
++ * Graphics research lab (`render-pipeline` design phase, decisions #35–#37).
++ * Throwaway unless the design adopts a piece. Toggles, combined with commas:
++ *
++ * - `?lab=ao`     bake voxel-style AO into vertex colors (ambient only)
++ * - `?lab=aod`    same, and let the AO darken direct light too
++ * - `?lab=pool`   fixed pool of real lights (`pool=N`, default 12) with fades
++ * - `?lab=spotfog` only spot lights scatter in the volumetric fog
++ * - `?lab=batch`  static batching of buildings and props per material
++ * - `?blocks=N`   repeat the spike block N times (3 ≈ 45, 4 = 60, 10 = 150 buildings)
++ *
++ * Combined with `?off=` (stage.ts) for profiling. Development only.
++ */
++import { Entity, Vec3 } from 'playcanvas';
++import type { BatchManager, StandardMaterial } from 'playcanvas';
++import { SpikeBlock } from './block';
++import type { CameraRig } from './cameraRig';
++import { lab } from './labFlags';
++import { PERIOD_X, PERIOD_Z } from './layout';
++import { DEFAULT_POOL, LightPool } from './lightPool';
++import type { PoolLamp } from './lightPool';
++import type { Stage } from './stage';
++
++export { lab };
++
++/** Extra blocks around the first one, on a grid, without their duplicate street planes. */
++export function addLabBlocks(stage: Stage): SpikeBlock[] {
++  const blocks: SpikeBlock[] = [];
++  const side = Math.ceil(Math.sqrt(lab.blocks));
++  for (let i = 1; i < lab.blocks; i++) {
++    const block = new SpikeBlock(stage);
++    block.root.setPosition((i % side) * PERIOD_X, 0, Math.floor(i / side) * PERIOD_Z);
++    block.root.forEach((node) => {
++      if (node instanceof Entity && node.name === 'ground:street') node.enabled = false;
++    });
++    for (const b of block.buildings) {
++      const offset = new Vec3((i % side) * PERIOD_X, 0, Math.floor(i / side) * PERIOD_Z);
++      b.bounds.center.add(offset);
++    }
++    blocks.push(block);
++  }
++  return blocks;
++}
++
++/** Turns on vertex-color AO for every material drawn by meshes that carry colors. */
++function enableAoMaterials(stage: Stage): void {
++  const done = new Set<StandardMaterial>();
++  stage.app.root.forEach((node) => {
++    if (!(node instanceof Entity) || !node.render) return;
++    for (const mi of node.render.meshInstances) {
++      const hasColors = mi.mesh?.vertexBuffer.format.elements.some((e) => e.name === 'COLOR') ?? false;
++      const m = mi.material as StandardMaterial;
++      if (!hasColors || done.has(m) || !('aoVertexColor' in m)) continue;
++      m.aoVertexColor = true;
++      m.occludeDirect = lab.aoDirect;
++      m.update();
++      done.add(m);
++    }
++  });
++}
++
++function batchStatics(stage: Stage, blocks: SpikeBlock[]): void {
++  const batcher = stage.app.batcher as BatchManager | undefined;
++  if (!batcher) return;
++  const group = batcher.addGroup('statics', false, 32);
++  for (const block of blocks) {
++    // One detail level per tier, pinned: batches do not follow later enable toggles.
++    const low = stage.quality === 'low';
++    for (const b of block.buildings) {
++      b.low.enabled = low;
++      b.high.enabled = !low;
++      b.shadow.enabled = low;
++    }
++    block.update = () => {};
++    const other = low ? ':high' : ':low';
++    block.root.forEach((node) => {
++      if (node instanceof Entity && node.render && node.render.meshInstances.length > 0) {
++        const skip = node.name.startsWith('puddle') || node.name === 'fake-shadow' || node.name.endsWith(other) || node.name.startsWith('ground:street');
++        if (!skip) node.render.batchGroupId = group.id;
++      }
++    });
++  }
++  batcher.generate();
++}
++
++export interface LabHandle {
++  blocks: SpikeBlock[];
++  pool: LightPool | undefined;
++  orbit: (degreesPerSecond: number) => void;
++  gpu: () => Record<string, number> | null;
++  stats: () => unknown;
++}
++
++export function setupLab(stage: Stage, first: SpikeBlock, rig: CameraRig): LabHandle {
++  const blocks = [first, ...addLabBlocks(stage)];
++  if (lab.ao) enableAoMaterials(stage);
++  if (lab.spotFog) {
++    stage.frame.volumetricFog.localOmniLights = false;
++    stage.frame.update();
++  }
++  if (lab.batch) batchStatics(stage, blocks);
++
++  let orbitSpeed = 0;
++  let pool: LightPool | undefined;
++  if (lab.pool) {
++    pool = new LightPool({ ...DEFAULT_POOL, budget: stage.quality === 'high' ? lab.poolSize : Math.min(lab.poolSize, 6) });
++    const lamps: PoolLamp[] = stage.lights.map((l, id) => {
++      const p = l.entity.getPosition();
++      return { id, x: p.x, y: p.y, z: p.z, bonus: l.kind === 'beacon' ? 6 : 0, on: true };
++    });
++    let since = 1;
++    stage.onUpdate((dt) => {
++      const env = stage.env.current;
++      since += dt;
++      if (since >= 0.25) {
++        since = 0;
++        for (const lamp of lamps) lamp.on = stage.lights[lamp.id]!.kind === 'beacon' || env.lamps > 0.02;
++        const t = rig.current.target;
++        pool!.choose(lamps, { x: t.x, y: t.y, z: t.z });
++      }
++      pool!.step(dt);
++      stage.lights.forEach((light, id) => {
++        const w = pool!.weight(id);
++        const component = light.entity.light;
++        light.entity.enabled = w > 0;
++        if (component && w > 0) {
++          const strength = light.kind === 'beacon' ? 1 : env.lamps;
++          component.intensity = light.intensity * strength * w;
++        }
++      });
++    });
++  }
++  stage.onUpdate((dt) => {
++    if (orbitSpeed !== 0) {
++      rig.current.yaw += orbitSpeed * dt;
++      rig.desired.yaw = rig.current.yaw;
++    }
++  });
++
++  const profiler = (stage.device as unknown as { gpuProfiler?: { enabled: boolean; passTimings: Map<string, number> } })
++    .gpuProfiler;
++  if (profiler && lab.gpu) profiler.enabled = true;
++
++  return {
++    blocks,
++    pool,
++    orbit: (s) => (orbitSpeed = s),
++    gpu: () => (profiler?.enabled ? Object.fromEntries(profiler.passTimings) : null),
++    stats: () => {
++      const s = (stage.app as unknown as { stats?: { drawCalls?: unknown; shaders?: unknown; frame?: unknown } }).stats;
++      return { drawCalls: s?.drawCalls, shaders: s?.shaders };
++    },
++  };
++}
+diff --git a/src/render/labFlags.ts b/src/render/labFlags.ts
+new file mode 100644
+index 0000000..97e73ff
+--- /dev/null
++++ b/src/render/labFlags.ts
+@@ -0,0 +1,18 @@
++/** URL toggles of the graphics research lab; see `lab.ts`. Development only. */
++import { DEFAULT_POOL } from './lightPool';
++
++const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
++const flags = new Set((params.get('lab') ?? '').split(',').filter(Boolean));
++
++export const lab = {
++  active: params.has('lab') || params.has('blocks'),
++  ao: flags.has('ao') || flags.has('aod'),
++  aoDirect: flags.has('aod'),
++  pool: flags.has('pool'),
++  poolSize: Number(params.get('pool') ?? DEFAULT_POOL.budget),
++  spotFog: flags.has('spotfog'),
++  batch: flags.has('batch'),
++  blocks: Math.max(1, Math.min(16, Number(params.get('blocks') ?? 1))),
++  gpu: params.has('gpu'),
++  webgl2: params.get('device') === 'webgl2',
++};

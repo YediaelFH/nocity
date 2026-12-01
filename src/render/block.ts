@@ -2,6 +2,9 @@
  * The visual spike's city block: kit buildings placed by `layout.ts`, ground,
  * the central lane with lanterns, trees, and cafe tables, a small park on the
  * empty lot, street lamps, and the local lights that go with them.
+ *
+ * By default it shows the spike's fixed threads at the origin. The `?bench`
+ * page builds one block per district from other threads and a block offset.
  */
 import { BoundingBox, Color, Entity, Ray, Vec3 } from 'playcanvas';
 import type { StandardMaterial } from 'playcanvas';
@@ -20,10 +23,13 @@ import type { Stage } from './stage';
 export interface SpikeThread {
   thread: string;
   title: string;
+  /** Tile inside the block, each coordinate 0..3. */
   lot: [number, number];
   floors: number;
   reopenedFloors?: number[];
   beacon?: boolean;
+  /** District label for the descriptor; the spike uses 'Spike'. */
+  district?: string;
 }
 
 /** Fixed spike content: one full district block, with one empty lot as a park. */
@@ -47,10 +53,28 @@ export const SPIKE_THREADS: readonly SpikeThread[] = [
 ];
 export const PARK_LOTS: readonly [number, number][] = [[1, 2]];
 
+/** What one block shows and where it stands. Every field defaults to the spike's single block. */
+export interface SpikeBlockOptions {
+  /** Buildings on the block's tiles (`lot` inside the block). Default `SPIKE_THREADS`. */
+  threads?: readonly SpikeThread[];
+  /** Empty tiles shown as small parks. Default `PARK_LOTS`. */
+  parkLots?: readonly (readonly [number, number])[];
+  /** World offset of the block origin, a multiple of `PERIOD_X` and `PERIOD_Z`. Default (0, 0). */
+  offset?: { x: number; z: number };
+  /**
+   * Whether the block draws the wide street plane under the whole scene.
+   * Only one block of a multi-block scene needs it. Default true.
+   */
+  streetPlane?: boolean;
+}
+
 export interface BuildingView {
   thread: SpikeThread;
   descriptor: Descriptor;
+  /** Placement inside the block; add `origin` for world space. */
   placement: Placement;
+  /** World offset of the building's block. */
+  origin: { x: number; z: number };
   root: Entity;
   high: Entity;
   low: Entity;
@@ -149,25 +173,32 @@ export class SpikeBlock {
   private readonly closeUp: Entity;
   private detail: DetailLevel | undefined;
   private quality: string | undefined;
+  /** World offset of the block origin. */
+  readonly offset: { x: number; z: number };
 
-  constructor(private readonly stage: Stage) {
+  constructor(
+    private readonly stage: Stage,
+    options: SpikeBlockOptions = {},
+  ) {
+    this.offset = { x: options.offset?.x ?? 0, z: options.offset?.z ?? 0 };
+    this.root.setPosition(this.offset.x, 0, this.offset.z);
     stage.app.root.addChild(this.root);
-    this.addGround();
-    for (const thread of SPIKE_THREADS) this.addBuilding(thread);
+    this.addGround(options.streetPlane ?? true);
+    for (const thread of options.threads ?? SPIKE_THREADS) this.addBuilding(thread);
     this.addLane();
-    for (const lot of PARK_LOTS) this.addPark(lot);
+    for (const lot of options.parkLots ?? PARK_LOTS) this.addPark(lot);
     this.addStreetLamps();
     this.closeUp = this.addCloseUpProps();
     stage.materialsDirty = true;
   }
 
-  private addGround(): void {
+  private addGround(streetPlane: boolean): void {
     const m = this.stage.materials;
     const device = this.stage.device;
     const parts: [GroundKind, Box[]][] = [];
     const ground = (kind: GroundKind, ...boxes: Box[]) => parts.push([kind, boxes]);
     // Streets everywhere, then raised plates for the block and the sidewalks across the streets.
-    ground('street', bmin(-150, -0.2, -150, 316, 0.2, 325));
+    if (streetPlane) ground('street', bmin(-150, -0.2, -150, 316, 0.2, 325));
     ground('sidewalk', bmin(0, 0, 0, BLOCK_X, PLATE, 2 * 4), bmin(0, 0, 2 * 4 + LANE, BLOCK_X, PLATE, 2 * 4));
     ground('lane', bmin(0, 0, 2 * 4, BLOCK_X, PLATE - 0.02, LANE));
     // Sidewalk strips around the block and on the far side of each street.
@@ -211,7 +242,7 @@ export class SpikeBlock {
       reopenedFloors: thread.reopenedFloors ?? [],
       beacon: thread.beacon ?? false,
       title: thread.title,
-      district: 'Spike',
+      district: thread.district ?? 'Spike',
     });
     const placement = placeLot(thread.lot);
     const high = buildBlueprint(descriptor, 'high');
@@ -242,11 +273,11 @@ export class SpikeBlock {
     root.addChild(shadow);
     this.root.addChild(root);
 
-    // World bounds: the kit footprint rotated by 0° or 180° about the tile center.
+    // World bounds: the kit footprint rotated by 0° or 180° about the tile center, plus the block offset.
     const c = kitBounds.center;
     const sign180 = placement.yaw === 180 ? -1 : 1;
     const bounds = new BoundingBox(
-      new Vec3(placement.x + c.x * sign180, PLATE + c.y, placement.z + c.z * sign180),
+      new Vec3(this.offset.x + placement.x + c.x * sign180, PLATE + c.y, this.offset.z + placement.z + c.z * sign180),
       half.clone(),
     );
 
@@ -303,6 +334,7 @@ export class SpikeBlock {
       thread,
       descriptor,
       placement,
+      origin: this.offset,
       root,
       high: highEntity,
       low: lowEntity,
@@ -375,7 +407,7 @@ export class SpikeBlock {
     this.root.addChild(p.build(stage, 'lane'));
   }
 
-  private addPark(lot: [number, number]): void {
+  private addPark(lot: readonly [number, number]): void {
     const m = this.stage.materials;
     const rng = mulberry32(77);
     const place = placeLot(lot);
