@@ -1,12 +1,14 @@
 /**
  * The visual spike's city block: kit buildings placed by `layout.ts`, ground,
  * the central lane with lanterns, trees, and cafe tables, a small park on the
- * empty lot, street lamps, and the local lights that go with them.
+ * empty lot, and street lamps. Every Lamp (shop glow, beacon, lantern string,
+ * street lamp) is registered with `stage.lamps`, which lights the nearest ones
+ * with pooled Real_Lights and draws a ground glow decal for every one.
  *
  * By default it shows the spike's fixed threads at the origin. The `?bench`
  * page builds one block per district from other threads and a block offset.
  */
-import { BoundingBox, Color, Entity, Ray, Vec3 } from 'playcanvas';
+import { BoundingBox, Entity, Ray, Vec3 } from 'playcanvas';
 import type { StandardMaterial } from 'playcanvas';
 import { generateDescriptor } from '../core';
 import type { Descriptor } from '../core';
@@ -16,6 +18,7 @@ import { mulberry32 } from '../core/prng';
 import { boxesBounds, boxesToEntity } from './boxMesh';
 import { BUILDING_MESH_OPTIONS } from './cityMaterials';
 import type { CityMaterials, GroundKind } from './cityMaterials';
+import type { LampSpec, Vec3Like } from './lamps';
 import { BLOCK_X, BLOCK_Z, LANE, PLATE, SIDEWALK, STREET, laneRect, placeLot } from './layout';
 import type { Placement } from './layout';
 import type { Stage } from './stage';
@@ -167,9 +170,20 @@ function addPlanter(p: PropBuilder, m: CityMaterials, x: number, z: number, w: n
   p.add(leaves, box(x, y0 + 0.55, z, w - 0.1, 0.26, d - 0.1, 'stone'), box(x, y0 + 0.75, z, w * 0.5, 0.18, d * 0.6, 'stone'));
 }
 
+/** Side of the ground glow decal in front of a shop, in world units. */
+const SHOP_GLOW = 2.6;
+
+/** A Lamp the block registered with `stage.lamps`. */
+export interface BlockLamp {
+  id: number;
+  spec: LampSpec;
+}
+
 export class SpikeBlock {
   readonly root = new Entity('block');
   readonly buildings: BuildingView[] = [];
+  /** Every Lamp of the block, in registration order. The bench page re-registers them in its `lamps` event. */
+  readonly lamps: BlockLamp[] = [];
   private readonly closeUp: Entity;
   private detail: DetailLevel | undefined;
   private quality: string | undefined;
@@ -281,52 +295,51 @@ export class SpikeBlock {
       half.clone(),
     );
 
+    // Building-local point → world: the kit turns by 0° or 180° about the tile center.
+    const world = (x: number, y: number, z: number): Vec3Like => ({
+      x: this.offset.x + placement.x + x * sign180,
+      y: PLATE + y,
+      z: this.offset.z + placement.z + z * sign180,
+    });
+
     // Shop glow spilling onto the sidewalk in front.
     const front = descriptor.footprintDepth * 2;
-    const shopLight = new Entity('shop-light');
-    shopLight.addComponent('light', {
-      type: 'omni',
-      color: new Color(1, 0.72, 0.45),
-      range: 2.6,
+    this.addLamp({
+      kind: 'shop',
+      position: world(0, 0.7, front + 0.6),
+      color: [1, 0.72, 0.45],
       intensity: 0.6,
-      castShadows: false,
-      volumetricScattering: 0.6,
+      range: 2.6,
+      scattering: 0.6,
+      glowSize: SHOP_GLOW,
+      groundY: PLATE,
     });
-    shopLight.setLocalPosition(0, 0.7, front + 0.6);
-    root.addChild(shopLight);
-    stage.addLight({ entity: shopLight, intensity: 0.6, kind: 'lamp', keepOnLow: false });
 
     if (descriptor.beacon) {
       const lantern = high.overlay.find((b) => b.material === 'beacon');
       if (lantern) {
-        const glow = new Entity('beacon-glow');
-        glow.addComponent('light', {
-          type: 'omni',
-          color: new Color(1, 0.9, 0.62),
-          range: 5,
+        // The beacon's own light on its roof. No ground decal: the white-gold
+        // glow stays on the beacon (Requirement 4.1).
+        this.addLamp({
+          kind: 'beacon',
+          position: world(lantern.x, lantern.y, lantern.z),
+          color: [1, 0.9, 0.62],
           intensity: 3,
-          castShadows: false,
-          volumetricScattering: 1.5,
+          range: 5,
+          scattering: 1.5,
+          glowSize: 0,
         });
-        glow.setLocalPosition(lantern.x, lantern.y, lantern.z);
-        root.addChild(glow);
-        stage.addLight({ entity: glow, intensity: 3, kind: 'beacon', keepOnLow: true });
         // An upward spot light: in volumetric fog it draws the beam into the air.
-        const beam = new Entity('beacon-beam');
-        beam.addComponent('light', {
-          type: 'spot',
-          color: new Color(1, 0.92, 0.7),
-          range: 18,
+        this.addLamp({
+          kind: 'beacon',
+          position: world(lantern.x, lantern.y + lantern.h / 2, lantern.z),
+          color: [1, 0.92, 0.7],
           intensity: 6,
-          innerConeAngle: 2,
-          outerConeAngle: 5,
-          castShadows: false,
-          volumetricScattering: 3,
+          range: 18,
+          spot: { innerAngle: 2, outerAngle: 5, pitch: 180 },
+          scattering: 3,
+          glowSize: 0,
         });
-        beam.setLocalPosition(lantern.x, lantern.y + lantern.h / 2, lantern.z);
-        beam.setLocalEulerAngles(180, 0, 0);
-        root.addChild(beam);
-        stage.addLight({ entity: beam, intensity: 6, kind: 'beacon', keepOnLow: false });
       }
     }
 
@@ -389,20 +402,17 @@ export class SpikeBlock {
           p.add(lantern, box(x, y - 0.38, z, 0.26, 0.34, 0.26, 'stone'), box(x, y - 0.38, z, 0.3, 0.2, 0.3, 'stone'));
         }
       }
-      // One light per string, at its lowest point.
-      const light = new Entity(`lantern-light-${i}`);
-      light.addComponent('light', {
-        type: 'omni',
-        color: new Color(1, 0.62, 0.36),
-        range: 6,
+      // One Lamp per string, at its lowest point.
+      this.addLamp({
+        kind: 'lantern',
+        position: { x: this.offset.x + x, y: topY - sag - 0.4, z: this.offset.z + zMid },
+        color: [1, 0.62, 0.36],
         intensity: 1.6,
-        castShadows: false,
-        volumetricScattering: 1,
+        range: 6,
+        scattering: 1,
+        glowSize: 4.5,
+        groundY: PLATE,
       });
-      light.setPosition(x, topY - sag - 0.4, zMid);
-      this.root.addChild(light);
-      stage.addLight({ entity: light, intensity: 1.6, kind: 'lamp', keepOnLow: i % 2 === 0 });
-      this.addPuddle(x, zMid, 4.5);
     });
     this.root.addChild(p.build(stage, 'lane'));
   }
@@ -442,7 +452,7 @@ export class SpikeBlock {
       spots.push({ x: -0.5, z, dx: -1, dz: 0 });
       spots.push({ x: BLOCK_X + 0.5, z, dx: 1, dz: 0 });
     }
-    spots.forEach(({ x, z, dx, dz }, i) => {
+    for (const { x, z, dx, dz } of spots) {
       const h = 3.6;
       p.add(pole, box(x, PLATE + h / 2, z, 0.12, h, 0.12, 'stone'));
       p.add(pole, box(x + dx * 0.45, PLATE + h, z + dz * 0.45, dx ? 0.9 : 0.08, 0.08, dz ? 0.9 : 0.08, 'stone'));
@@ -450,32 +460,24 @@ export class SpikeBlock {
       const hz = z + dz * 0.85;
       p.add(pole, box(hx, PLATE + h - 0.05, hz, 0.42, 0.12, 0.42, 'stone'));
       p.add(bulb, box(hx, PLATE + h - 0.14, hz, 0.28, 0.06, 0.28, 'stone'));
-      const light = new Entity(`street-lamp-${i}`);
-      light.addComponent('light', {
-        type: 'spot',
-        color: new Color(1, 0.78, 0.52),
-        range: 6.5,
+      this.addLamp({
+        kind: 'street',
+        position: { x: this.offset.x + hx, y: PLATE + h - 0.2, z: this.offset.z + hz },
+        color: [1, 0.78, 0.52],
         intensity: 1.1,
-        innerConeAngle: 20,
-        outerConeAngle: 60,
-        castShadows: false,
-        volumetricScattering: 1,
+        range: 6.5,
+        spot: { innerAngle: 20, outerAngle: 60, pitch: 0 },
+        scattering: 1,
+        glowSize: 3.5,
+        groundY: PLATE,
       });
-      light.setPosition(hx, PLATE + h - 0.2, hz);
-      this.root.addChild(light);
-      stage.addLight({ entity: light, intensity: 1.1, kind: 'lamp', keepOnLow: i % 2 === 0 });
-      this.addPuddle(hx, hz, 3.5);
-    });
+    }
     this.root.addChild(p.build(stage, 'street-lamps'));
   }
 
-  /** A soft glow decal on the ground under a light: a cheap wet reflection. */
-  private addPuddle(x: number, z: number, size: number): void {
-    const puddle = new Entity('puddle');
-    puddle.addComponent('render', { type: 'plane', material: this.stage.materials.puddleGlow(), castShadows: false });
-    puddle.setPosition(x, PLATE + 0.015, z);
-    puddle.setLocalScale(size, 1, size);
-    this.root.addChild(puddle);
+  /** Registers a Lamp with the stage's light pool and decals. */
+  private addLamp(spec: LampSpec): void {
+    this.lamps.push({ id: this.stage.lamps.add(spec), spec });
   }
 
   /** Small things that only appear when the camera is close. */

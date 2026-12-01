@@ -7,7 +7,7 @@
  * `scripts/bench/*.mjs` can import this file directly through type stripping.
  *
  * The string unions below mirror `TimeOfDay` and `Weather` in
- * `src/render/environment.ts` and `Quality` in the stage. They are declared
+ * `src/render/environment.ts` and `Quality` in `src/render/tiers.ts`. They are declared
  * locally to keep this module free of imports.
  */
 

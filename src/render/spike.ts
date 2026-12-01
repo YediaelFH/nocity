@@ -80,13 +80,14 @@ export async function createSpike(canvas: HTMLCanvasElement): Promise<{ deviceTy
     if (view) rig.flyTo(facadeView(view));
   };
   rig.onViewChanged = () => {
-    stage.viewDistance = rig.current.distance;
+    stage.setFocus(rig.current.target, rig.current.distance);
     stage.markViewChanged();
   };
-  stage.viewDistance = rig.current.distance;
+  stage.setFocus(rig.current.target, rig.current.distance);
 
   stage.onUpdate((dt) => {
     rig.update(dt);
+    stage.setFocus(rig.current.target, rig.current.distance);
     block.update(rig.current.distance);
     rain.update(dt, rig.current.target.x, rig.current.target.z, rig.current.distance);
   });
@@ -108,8 +109,8 @@ export async function createSpike(canvas: HTMLCanvasElement): Promise<{ deviceTy
           meshCount = countMeshes();
           meshAge = 0;
         }
-        const lights = stage.lights.filter((l) => l.entity.enabled).length;
-        return `${meshCount} meshes · ${lights} lights`;
+        const lights = stage.lamps.activeRealLights();
+        return `${meshCount} meshes · ${lights}/${stage.lamps.budget} lights · ${stage.lamps.size} lamps`;
       },
       actions: [
         { label: 'Overview', run: () => rig.flyTo(VIEWS.overview!) },

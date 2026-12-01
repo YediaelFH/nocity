@@ -6,7 +6,7 @@
  * Node type stripping.
  */
 import type { TimeOfDay, Weather } from '../environment';
-import type { Quality } from '../stage';
+import type { Quality } from '../tiers';
 
 /** The fixed camera poses of the Benchmark_Tool, in capture order. */
 export const BENCH_VIEWS = [

@@ -122,7 +122,6 @@ export class CityMaterials {
   private shopGlass: StandardMaterial | undefined;
   private reopen: StandardMaterial | undefined;
   private beacon: StandardMaterial | undefined;
-  private puddle: StandardMaterial | undefined;
   private readonly groundCache = new Map<GroundKind, StandardMaterial>();
 
   constructor(private readonly device: GraphicsDevice) {
@@ -356,22 +355,6 @@ export class CityMaterials {
     return m;
   }
 
-  /** Additive soft glow on wet ground under lamps: a cheap fake reflection. */
-  puddleGlow(): StandardMaterial {
-    return (this.puddle ??= (() => {
-      const m = new StandardMaterial();
-      m.useLighting = false;
-      m.diffuse = new Color(0, 0, 0);
-      m.emissive = new Color(1, 0.72, 0.45);
-      m.emissiveMap = this.textures.glow;
-      m.emissiveIntensity = 0;
-      m.blendType = BLEND_ADDITIVE;
-      m.depthWrite = false;
-      m.update();
-      return m;
-    })());
-  }
-
   /** Soft dark blob under a building on the Low tier, in place of sun shadows. */
   fakeShadow(): StandardMaterial {
     return this.cached('fake-shadow', () => {
@@ -429,10 +412,6 @@ export class CityMaterials {
       w.material.diffuse = new Color(w.dry.r * f, w.dry.g * f, w.dry.b * f);
       w.material.gloss = w.dryGloss + (w.wetGloss - w.dryGloss) * env.wetness;
       w.material.update();
-    }
-    if (this.puddle) {
-      this.puddle.emissiveIntensity = env.wetness * env.lamps * 1.4;
-      this.puddle.update();
     }
   }
 }

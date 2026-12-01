@@ -54,7 +54,7 @@ export interface BenchStats {
   drawCalls: number;
   /** Mesh instances of enabled render components. */
   meshInstances: number;
-  /** Enabled omni and spot lights (Real_Lights), without the sun. */
+  /** Pooled omni and spot lights (Real_Lights) with intensity above zero, without the sun. */
   realLights: number;
   deviceType: string;
   /** Shaders the device has created so far. */
@@ -282,7 +282,7 @@ export async function createBenchPage(canvas: HTMLCanvasElement): Promise<{ devi
   });
   rig.jumpTo(views[initialView]);
   rig.onViewChanged = () => {
-    stage.viewDistance = rig.current.distance;
+    stage.setFocus(rig.current.target, rig.current.distance);
     stage.markViewChanged();
   };
   rig.onTap = (x, y) => {
@@ -294,12 +294,13 @@ export async function createBenchPage(canvas: HTMLCanvasElement): Promise<{ devi
       }
     }
   };
-  stage.viewDistance = rig.current.distance;
+  stage.setFocus(rig.current.target, rig.current.distance);
 
   const tasks: FrameTask[] = [];
   stage.onUpdate((dt) => {
     for (let i = tasks.length - 1; i >= 0; i--) if (tasks[i]!(dt)) tasks.splice(i, 1);
     rig.update(dt);
+    stage.setFocus(rig.current.target, rig.current.distance);
     for (const block of blocks) block.update(rig.current.distance);
     rain.update(dt, rig.current.target.x, rig.current.target.z, rig.current.distance);
   });
@@ -340,21 +341,19 @@ export async function createBenchPage(canvas: HTMLCanvasElement): Promise<{ devi
       setEnvironment(next, weather, false);
       return () => !stage.env.blending;
     },
-    // Every non-beacon Lamp loses and regains its Real_Light each second. The
-    // stage applies lamp strengths before update listeners run, so the off state
-    // set here holds for the frame; marking the environment dirty restores it.
+    // Every non-beacon Lamp turns off and on again each second: it is removed
+    // from the pool (its Real_Light and decals fade out) and registered again,
+    // so the pool hands its lights over without adding light entities.
     lamps: () => {
+      const toggled = blocks.flatMap((b) => b.lamps).filter((l) => l.spec.kind !== 'beacon');
       let elapsed = 0;
       let wasOff = false;
       return (dt) => {
         elapsed += dt;
         const done = elapsed >= LAMPS_EVENT_SECONDS;
         const off = !done && Math.floor(elapsed / LAMP_TOGGLE_SECONDS) % 2 === 0;
-        if (off) {
-          for (const light of stage.lights) if (light.kind === 'lamp') light.entity.enabled = false;
-        } else if (wasOff) {
-          stage.markViewChanged();
-        }
+        if (off && !wasOff) for (const lamp of toggled) stage.lamps.remove(lamp.id);
+        if (!off && wasOff) for (const lamp of toggled) lamp.id = stage.lamps.add(lamp.spec);
         wasOff = off;
         return done;
       };
@@ -423,7 +422,7 @@ export async function createBenchPage(canvas: HTMLCanvasElement): Promise<{ devi
     stats: () => ({
       drawCalls: stage.app.stats.drawCalls.total,
       meshInstances: countMeshes(),
-      realLights: stage.lights.filter((l) => l.entity.enabled && l.entity.light?.enabled).length,
+      realLights: stage.lamps.activeRealLights(),
       deviceType: stage.deviceType,
       shaders: stage.device.shaders.length,
       fps: stage.fps,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TIMES_OF_DAY, WEATHERS } from '../environment';
-import type { Quality } from '../stage';
+import type { Quality } from '../tiers';
 import { BENCH_VIEWS, SHOT_TIMES, SHOT_WEATHERS, shotList } from './shots';
 
 const TIERS: readonly Quality[] = ['high', 'low'];

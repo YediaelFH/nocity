@@ -15,7 +15,6 @@ import {
   FILLMODE_FILL_WINDOW,
   FOG_LINEAR,
   FOG_NONE,
-  LIGHTFALLOFF_INVERSESQUARED,
   LightComponentSystem,
   Quat,
   RESOLUTION_AUTO,
@@ -35,8 +34,12 @@ import { parseDevSwitches } from './devSwitches';
 import type { DevSwitches } from './devSwitches';
 import { EnvironmentBlender } from './environment';
 import type { EnvParams, Rgb, TimeOfDay, Weather } from './environment';
+import { Lamps } from './lamps';
+import type { Vec3Like } from './lamps';
+import { TIERS } from './tiers';
+import type { Quality } from './tiers';
 
-export type Quality = 'high' | 'low';
+export type { Quality } from './tiers';
 
 /** Upper bound for the device pixel ratio (`tech.md`). */
 const MAX_PIXEL_RATIO = 2;
@@ -45,19 +48,8 @@ const MAX_PIXEL_RATIO = 2;
  * resolution, so 0.75 looked the same as 1 in the spike at about 10 fps more.
  */
 const HIGH_RENDER_SCALE = 0.75;
-/** Local lights kept on the Low tier. */
-export const LOW_LIGHT_CAP = 8;
-
-/** A local light the environment and quality tier control. */
-export interface CityLight {
-  entity: Entity;
-  /** Intensity at full strength. */
-  intensity: number;
-  /** Lamps follow the time of day; beacons stay on. */
-  kind: 'lamp' | 'beacon';
-  /** Kept on the Low tier. */
-  keepOnLow: boolean;
-}
+/** Pooled light entities: the largest Real_Light_Budget of any tier, created once. */
+const MAX_REAL_LIGHTS = Math.max(...Object.values(TIERS).map((t) => t.realLightBudget));
 
 export interface StageOptions {
   time: TimeOfDay;
@@ -80,7 +72,8 @@ export class Stage {
   readonly sun: Entity;
   readonly env: EnvironmentBlender;
   readonly materials: CityMaterials;
-  readonly lights: CityLight[] = [];
+  /** Every Lamp of the scene and the fixed Real_Light pool that lights the nearest ones. */
+  readonly lamps: Lamps;
   /** Development-only profiling switches; empty in production builds. */
   readonly switches: DevSwitches;
   quality: Quality;
@@ -90,6 +83,8 @@ export class Stage {
   time = 0;
   /** Distance from the camera to what it looks at; set by the camera rig, used for fog and shadows. */
   viewDistance = 80;
+  /** What the camera looks at; the light pool ranks Lamps by their distance to it. */
+  private readonly focus = new Vec3();
   private readonly listeners: ((dt: number) => void)[] = [];
   private envDirty = true;
   /** Set when new materials were created and need the current environment once. */
@@ -110,6 +105,13 @@ export class Stage {
     this.quality = options.quality;
     this.env = new EnvironmentBlender(options.time, options.weather);
     this.materials = new CityMaterials(this.device);
+    this.lamps = new Lamps(app, {
+      glowTexture: this.materials.textures.glow,
+      budget: TIERS[this.quality].realLightBudget,
+      maxBudget: MAX_REAL_LIGHTS,
+    });
+    this.lamps.realLightsEnabled = !switches.off.has('lights');
+    this.lamps.decalsEnabled = !switches.off.has('decals');
 
     this.camera = new Entity('camera');
     this.camera.addComponent('camera', {
@@ -217,19 +219,22 @@ export class Stage {
   setQuality(quality: Quality): void {
     this.quality = quality;
     this.applyQuality();
-    this.envDirty = true;
-  }
-
-  /** Adds an omni or spot light that follows the environment and quality tier. */
-  addLight(light: CityLight): void {
-    const component = light.entity.light;
-    if (component) component.falloffMode = LIGHTFALLOFF_INVERSESQUARED;
-    this.lights.push(light);
+    this.lamps.setBudget(TIERS[quality].realLightBudget);
     this.envDirty = true;
   }
 
   /**
-   * Effects switched off for profiling with `?off=fog,fogLights,ssao,taa,shadows,bloom,lights`
+   * Where the camera looks and how far away it is. The light pool ranks Lamps
+   * by their distance to `target`; fog and shadows follow `distance`. Call it
+   * from the camera rig update, every frame.
+   */
+  setFocus(target: Vec3Like, distance: number): void {
+    this.focus.set(target.x, target.y, target.z);
+    this.viewDistance = distance;
+  }
+
+  /**
+   * Effects switched off for profiling with `?off=fog,fogLights,ssao,taa,shadows,bloom,lights,decals`
    * (parsed by `devSwitches.ts`). Development only; never set by the product UI.
    */
   private readonly off: DevSwitches['off'];
@@ -312,18 +317,6 @@ export class Stage {
     f.grading.tint = color(env.tint);
     f.vignette.intensity = env.vignette;
     f.update();
-
-    let kept = 0;
-    for (const light of this.lights) {
-      const component = light.entity.light;
-      if (!component) continue;
-      const strength = light.kind === 'beacon' ? 1 : env.lamps;
-      const allowed = !this.off.has('lights') && (high || (light.keepOnLow && kept < LOW_LIGHT_CAP));
-      if (!high && allowed) kept++;
-      const on = allowed && strength > 0.02;
-      light.entity.enabled = on;
-      if (on) component.intensity = light.intensity * strength;
-    }
   }
 
   private tick(dt: number): void {
@@ -344,6 +337,8 @@ export class Stage {
     this.materials.apply(this.env.current, this.time, changed);
     this.materialsDirty = false;
     for (const listener of this.listeners) listener(dt);
+    // After the listeners, so the pool ranks Lamps against this frame's focus.
+    this.lamps.update(dt, this.env.current, this.focus);
     this.updateShadows(changed);
   }
 

@@ -15,7 +15,7 @@ Conventions for every task:
 
 ## Tasks
 
-- [ ] 1. Build the Benchmark_Tool and capture the Spike_Baseline (commit: `render-pipeline: task 1 - benchmark tool and spike baseline`)
+- [x] 1. Build the Benchmark_Tool and capture the Spike_Baseline (commit: `render-pipeline: task 1 - benchmark tool and spike baseline`)
   - [x] 1.1 Set the uncommitted lab prototype aside
     - Save the current lab diff (`git diff -- src/render/block.ts src/render/boxMesh.ts src/render/spike.ts src/render/stage.ts`) to `docs/research/lab-prototype.patch` as research evidence before editing those files
     - Remove the `?lab=` and `?blocks=` wiring from `block.ts`, `boxMesh.ts`, `spike.ts`, and `stage.ts` by editing them back to the committed spike behavior (restore `stage.setShadowCasterBounds(casters)` before the update loop in `spike.ts`); do not use `git checkout` or `git reset`
@@ -84,47 +84,47 @@ Conventions for every task:
     - Run `npm run bench -- --quick` and a reduced matrix (overview, lane, night facade; midday clear, dusk clear, night rain; both tiers; cities 15 and 50) on the current pipeline, and save the table to `docs/research/bench-baseline.md`
     - Run `npx vitest run` and `npm run build`
     - _Requirements: 2.1, 2.5, 3.1_
-  - [-] 1.15 Commit task 1
+  - [x] 1.15 Commit task 1
     - Stage the files of this task by name and commit `render-pipeline: task 1 - benchmark tool and spike baseline`
 
 - [ ] 2. Tier settings and the lamp light pool (commit: `render-pipeline: task 2 - tier settings and lamp light pool`)
-  - [~] 2.1 Implement `src/render/tiers.ts` (pure)
+  - [x] 2.1 Implement `src/render/tiers.ts` (pure)
     - Export `TierSettings` and `TIERS` with the High and Low values from the design table (pool 16 and 6, pixel ratio cap 2 and 1, render scale 0.75 and 1, TAA, sharpness, fog settings, sun or blob shadows, low-detail distance, rain streak count); no meaning element is controlled by a tier field
     - Move the `Quality` type here and re-export it from `stage.ts`
     - _Requirements: 4.4, 5.1, 6.5_
-  - [~] 2.2 Write example tests for tier settings in `src/render/tiers.test.ts`
+  - [x] 2.2 Write example tests for tier settings in `src/render/tiers.test.ts`
     - `pixelRatioCap ≤ 2` on both tiers; `TIERS.high.sunShadows` and `TIERS.low.blobShadows` are true; pool sizes are 16 and 6
     - _Requirements: 3.3, 5.1, 6.5_
-  - [~] 2.3 Adopt `src/render/lightPool.ts` as the governed module
+  - [x] 2.3 Adopt `src/render/lightPool.ts` as the governed module
     - Match the design: `PoolLamp`, `PoolOptions`, `POOL_HIGH`, `POOL_LOW` (replace `DEFAULT_POOL`), `chooseLamps` (score = distance − bonus, beacons +6, shop +1, hold margin 2, ties by smaller id, only lamps that are on), and `LightPool.choose`, `step`, `weight`
     - Ensure an outgoing lamp fades to zero before an incoming lamp may start, so at most `budget` weights are above zero
     - Add pure `decalStrength(lampStrength, weight)` = `lampStrength × (1 − 0.6 × weight)` and `streakStrength(lampStrength, weight, wetness)`, which is zero when wetness is zero
     - _Requirements: 5.1, 5.2, 5.3, 3.4, 3.7_
-  - [~] 2.4 Write property test for the light budget in `src/render/lightPool.test.ts`
+  - [x] 2.4 Write property test for the light budget in `src/render/lightPool.test.ts`
     - **Property 1: The Real_Light budget is never exceeded**
     - **Validates: Requirements 5.1**
-  - [~] 2.5 Write property test for fade time in `src/render/lightPool.test.ts`
+  - [x] 2.5 Write property test for fade time in `src/render/lightPool.test.ts`
     - **Property 2: Every light change takes at least the fade time**
     - **Validates: Requirements 5.3**
-  - [~] 2.6 Write property test for lamp selection in `src/render/lightPool.test.ts`
+  - [x] 2.6 Write property test for lamp selection in `src/render/lightPool.test.ts`
     - **Property 3: Lamp selection is deterministic and focus-ranked**
     - **Validates: Requirements 5.1, 3.4**
-  - [~] 2.7 Write example tests for decal strength in `src/render/lightPool.test.ts`
+  - [x] 2.7 Write example tests for decal strength in `src/render/lightPool.test.ts`
     - An on-lamp's decal strength is above zero for every weight in [0, 1]; streak strength is zero at wetness 0
     - _Requirements: 5.2, 3.7_
-  - [~] 2.8 Implement `src/render/lamps.ts`
+  - [x] 2.8 Implement `src/render/lamps.ts`
     - `LampKind`, `LampSpec`, and `Lamps` with `add`, `remove`, and `update(dt, env, focus)` as in the design
     - Create `budget` Real_Light entities once (half omni, half spot); move, color, and dim them by pool weight; never add or destroy light entities after startup; `remove` fades the lamp out and frees its light
     - One instanced ground-glow decal mesh and one instanced rain-streak decal mesh, created at startup, with an additive unlit material and the code-drawn `radialGlow` texture; 8 floats per instance; strengths from `decalStrength` and `streakStrength`; fade by fog density
     - Street lamps and beacon lights use spot specs so they can scatter in the fog (Task 6)
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 3.4, 3.7, 8.1_
-  - [~] 2.9 Wire the pool into the stage, the spike block, and the bench page
+  - [x] 2.9 Wire the pool into the stage, the spike block, and the bench page
     - Replace `stage.lights`, `CityLight`, and `LOW_LIGHT_CAP` with `stage.lamps`; `block.ts` registers a `LampSpec` per Lamp instead of creating light entities
     - Add `Stage.setFocus(target, distance)` and call it from the camera rig update in `spike.ts` and the bench page; pool size from `TIERS[quality].realLightBudget`
     - Honor `?off=lights` and `?off=decals`; `nocityBench.stats()` reports the active Real_Light count from the pool
     - Run `npx vitest run`, `npm run typecheck`, and `npm run bench -- --quick --tier=high`; check that active Real_Lights never exceed 16
     - _Requirements: 1.1, 5.1, 5.2, 5.4_
-  - [~] 2.10 Commit task 2
+  - [-] 2.10 Commit task 2
     - Commit `render-pipeline: task 2 - tier settings and lamp light pool`
 
 - [ ] 3. Static batching per district (commit: `render-pipeline: task 3 - static batching`)
