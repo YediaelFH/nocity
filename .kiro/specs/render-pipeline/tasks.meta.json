@@ -495,6 +495,11 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796109222623
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796109309944
       }
     ],
     "4. Checkpoint: quick benchmark against the baseline": [
@@ -502,6 +507,11 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796089429773
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796109317037
       }
     ],
     "5.1 Adopt `src/render/bakedAo.ts` as the governed module": [
@@ -754,6 +764,13 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796102698157
+      }
+    ],
+    "3. Static batching per district (commit: `render-pipeline: task 3 - static batching`)": [
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796109310015
       }
     ]
   }

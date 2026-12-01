@@ -127,7 +127,7 @@ Conventions for every task:
   - [x] 2.10 Commit task 2
     - Commit `render-pipeline: task 2 - tier settings and lamp light pool`
 
-- [ ] 3. Static batching per district (commit: `render-pipeline: task 3 - static batching`)
+- [x] 3. Static batching per district (commit: `render-pipeline: task 3 - static batching`)
   - [x] 3.1 Implement `src/render/batching.ts`
     - One batch group per district and detail level with `dynamic = false` and `maxAabbSize` equal to the district size plus streets; `markDistrictDirty(district)` calls `app.batcher.markGroupDirty`
     - Title signs, decals, rain, pooled lights, puddles, and blob shadows stay unbatched
@@ -139,10 +139,10 @@ Conventions for every task:
     - Assign batch groups when blocks build; replace the per-building detail toggles in `SpikeBlock.update` with the group switch
     - Honor `?off=batching`; check draw calls and mesh instances with `npm run bench -- --quick`
     - _Requirements: 1.1, 6.3_
-  - [-] 3.3 Commit task 3
+  - [x] 3.3 Commit task 3
     - Commit `render-pipeline: task 3 - static batching`
 
-- [~] 4. Checkpoint: quick benchmark against the baseline
+- [-] 4. Checkpoint: quick benchmark against the baseline
   - Run `npx vitest run`, `npm run bench -- --quick`, and the reduced matrix from 1.14 on cities 15 and 50; compare with `docs/research/bench-baseline.md`
   - Run `npm run shots -- --tier=high` and review the overview, lane, and night facade sheets against the Spike_Baseline for lost lamp glow
   - Ensure all tests pass, ask the user if questions arise.
