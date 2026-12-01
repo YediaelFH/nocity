@@ -142,20 +142,20 @@ Conventions for every task:
   - [x] 3.3 Commit task 3
     - Commit `render-pipeline: task 3 - static batching`
 
-- [-] 4. Checkpoint: quick benchmark against the baseline
+- [x] 4. Checkpoint: quick benchmark against the baseline
   - Run `npx vitest run`, `npm run bench -- --quick`, and the reduced matrix from 1.14 on cities 15 and 50; compare with `docs/research/bench-baseline.md`
   - Run `npm run shots -- --tier=high` and review the overview, lane, and night facade sheets against the Spike_Baseline for lost lamp glow
   - Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 1.1, 1.2, 3.1, 5.2_
 
 - [ ] 5. Baked ambient occlusion replaces SSAO (commit: `render-pipeline: task 5 - baked vertex ao`)
-  - [~] 5.1 Adopt `src/render/bakedAo.ts` as the governed module
+  - [x] 5.1 Adopt `src/render/bakedAo.ts` as the governed module
     - Match the design: `Occupancy` over the boxes of one mesh build with points below the ground counted as occupied, sample offset 0.1, `aoLevel` voxel rule, `AO_LEVELS = [0.5, 0.68, 0.84, 1]`, `cornerAo`, and `flipQuad` along the brighter diagonal
     - _Requirements: 3.6_
-  - [~] 5.2 Write property test for isolated and contact corners in `src/render/bakedAo.test.ts`
+  - [x] 5.2 Write property test for isolated and contact corners in `src/render/bakedAo.test.ts`
     - **Property 4: Isolated geometry is unoccluded, contact darkens**
     - **Validates: Requirements 3.6**
-  - [~] 5.3 Write property test for monotonic occlusion in `src/render/bakedAo.test.ts`
+  - [ ] 5.3 Write property test for monotonic occlusion in `src/render/bakedAo.test.ts`
     - **Property 5: Adding geometry never brightens a corner**
     - **Validates: Requirements 3.6**
   - [~] 5.4 Bake AO in every mesh build and remove SSAO
@@ -164,44 +164,44 @@ Conventions for every task:
     - Set SSAO to `SSAOTYPE_NONE` on both tiers and remove the depth prepass it forced; drop `ssao` from the dev switch names and honor `?off=ao`
     - Check `?gallery` still renders, then `npm run bench -- --quick`
     - _Requirements: 1.1, 3.6_
-  - [~] 5.5 Commit task 5
+  - [ ] 5.5 Commit task 5
     - Commit `render-pipeline: task 5 - baked vertex ao`
 
 - [ ] 6. CameraFrame module and fog tuning (commit: `render-pipeline: task 6 - camera frame and fog`)
-  - [~] 6.1 Implement `src/render/cameraFrame.ts` and the scene-fog helper
+  - [ ] 6.1 Implement `src/render/cameraFrame.ts` and the scene-fog helper
     - Move all `CameraFrame` setup out of `stage.ts`: `applyTier(tier)` sets TAA, upscaling from `renderScale`, sharpness, bloom, and fog quality (scale 0.35, 8 steps, 6 local steps, `localOmniLights = false`, `localSpotLights = true`); `applyEnvironment(env)` sets fog density and colors, bloom intensity, grading, and vignette, and calls `frame.update()` only when a value changed
     - Add pure `sceneFogFor(tier, env, farClip)` to `tiers.ts`: `FOG_LINEAR` on both tiers, with start and end beyond the far clip on High
     - Honor `?off=fog`, `fogLights`, `taa`, and `bloom`
     - _Requirements: 3.5, 8.2, 1.1_
-  - [~] 6.2 Wire `cameraFrame.ts` into `stage.ts`
+  - [ ] 6.2 Wire `cameraFrame.ts` into `stage.ts`
     - The stage applies the tier on create and on `setQuality`, and the Environment each frame from the blender; the gallery keeps working
     - Check `npm run bench -- --quick` and the dusk and night shots for visible lamp cones and beacon beams in the fog
     - _Requirements: 3.5, 8.2_
-  - [~] 6.3 Write example tests for fog settings in `src/render/tiers.test.ts`
+  - [ ] 6.3 Write example tests for fog settings in `src/render/tiers.test.ts`
     - `TIERS.high.volumetricFog` is non-null and spot-only; `TIERS.low.volumetricFog` is null; `sceneFogFor` returns the same fog type for both tiers
     - _Requirements: 3.5, 5.4_
-  - [~] 6.4 Commit task 6
+  - [ ] 6.4 Commit task 6
     - Commit `render-pipeline: task 6 - camera frame and fog`
 
 - [ ] 7. Sun shadows on a schedule, blob shadows on Low (commit: `render-pipeline: task 7 - shadow schedule`)
-  - [~] 7.1 Implement `src/render/shadowSchedule.ts` (pure)
+  - [ ] 7.1 Implement `src/render/shadowSchedule.ts` (pure)
     - `ShadowInput` and `shouldRenderShadows` as in the design: render on a scene change, when the sun moved more than 0.05° and no blend runs, at most once every 6 frames during a blend, and once on the frame the blend ends
     - _Requirements: 1.3, 1.5_
-  - [~] 7.2 Write property test for the shadow schedule in `src/render/shadowSchedule.test.ts`
+  - [ ] 7.2 Write property test for the shadow schedule in `src/render/shadowSchedule.test.ts`
     - **Property 6: Shadows are throttled during a blend**
     - **Validates: Requirements 1.3, 1.5**
-  - [~] 7.3 Implement `src/render/sun.ts` and wire it in
+  - [ ] 7.3 Implement `src/render/sun.ts` and wire it in
     - Directional light with PCF3 and a 2048 shadow map, `shadowUpdateMode` driven by `shouldRenderShadows`, fixed `shadowBounds` around all buildings refit only on `markSceneChanged`
     - Shadows off when the sun intensity is below 0.4 and on Low; Low shows the existing blob shadow under each building
     - Honor `?off=shadows`; run `npm run bench -- --quick --event=blend` and check p95 during the blend
     - _Requirements: 1.2, 1.3, 3.3_
-  - [~] 7.4 Write example tests for the Environment presets in `src/render/environment.test.ts`
+  - [ ] 7.4 Write example tests for the Environment presets in `src/render/environment.test.ts`
     - Morning and midday presets make the sun the key light and dusk and night make Lamps the key light; the rain modifier raises rain and wetness over every time preset; `composeEnv` depends only on time and weather
     - _Requirements: 3.3, 3.4, 3.7, 4.5_
-  - [~] 7.5 Commit task 7
+  - [ ] 7.5 Commit task 7
     - Commit `render-pipeline: task 7 - shadow schedule`
 
-- [~] 8. Checkpoint: frame-rate matrix on WebGPU
+- [ ] 8. Checkpoint: frame-rate matrix on WebGPU
   - Run `npx vitest run`, then `npm run bench -- --city=15,50` (paced, both tiers, every view, the path, and every Environment) and the profiler pass for Low; run the `blend`, `lamps`, and `tier` events
   - Check criteria 1.1–1.5: High median ≤ 16.7 ms and p95 ≤ 20 ms; Low median GPU_Frame_Time ≤ 10 ms; zero Hitches. Fix regressions in the responsible task's module before continuing
   - Capture `npm run shots -- --tier=high` and `--tier=low` and compare the sheets with the Spike_Baseline
@@ -210,69 +210,69 @@ Conventions for every task:
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 3.1_
 
 - [ ] 9. Shader warm-up and the final Stage API (commit: `render-pipeline: task 9 - shader warm-up`)
-  - [~] 9.1 Implement `src/render/warmup.ts`
+  - [ ] 9.1 Implement `src/render/warmup.ts`
     - Behind the loading overlay, render frames that show every variant once: rain and wet ground, both decal types with non-zero strength, the beacon, the reopened band, a sign, both detail groups, the shadow pass, and each Environment; then restore the real Environment and Quality_Tier
     - Record `device.shaders.length` before and after; expose the count for the bench
     - _Requirements: 1.5, 5.4_
-  - [~] 9.2 Complete the `Stage` API from the design
+  - [ ] 9.2 Complete the `Stage` API from the design
     - `Stage.create` resolves `ready` after warm-up; `setEnvironment`, `setQuality` (no shader compile, no mesh creation), `markSceneChanged`, `setFocus`, and `onUpdate` match the design
     - Handle `devicelost` and `devicerestored`: refit shadow bounds, mark every batch group dirty, and re-run the warm-up before rendering again
     - `main.ts`, `spike.ts`, `gallery.ts`, and the bench page show the city only after `ready`; keep the fallback message "Nocity needs a browser with WebGPU or WebGL 2." when device creation fails
     - Run the `tier` and `lamps` events with `npm run bench -- --quick` and check `shadersAfter == shadersBefore` and zero Hitches; check `firstFrameMs` for the 50-building city
     - _Requirements: 1.5, 5.4, 6.1, 7.1, 7.2_
-  - [~] 9.3 Commit task 9
+  - [ ] 9.3 Commit task 9
     - Commit `render-pipeline: task 9 - shader warm-up`
 
 - [ ] 10. Material motion, texture sampling, and rain (commit: `render-pipeline: task 10 - material motion`)
-  - [~] 10.1 Extract pure material helpers into `src/render/materialParams.ts`
+  - [ ] 10.1 Extract pure material helpers into `src/render/materialParams.ts`
     - `neonPulse(time, phase)` with an angular frequency of at most π rad/s and fixed bounds; `windowGroupOn(group, litFraction)` with distinct ramped thresholds for the `WINDOW_GROUPS = 5` groups; `PIXEL_SAMPLING` (nearest magnification, trilinear minification with mipmaps)
     - _Requirements: 3.2, 3.8_
-  - [~] 10.2 Write property test for the neon pulse in `src/render/materialParams.test.ts`
+  - [ ] 10.2 Write property test for the neon pulse in `src/render/materialParams.test.ts`
     - **Property 10: The neon pulse period is at least two seconds**
     - **Validates: Requirements 3.8**
-  - [~] 10.3 Write property test for window groups in `src/render/materialParams.test.ts`
+  - [ ] 10.3 Write property test for window groups in `src/render/materialParams.test.ts`
     - **Property 11: Window groups light up at distinct, ramped thresholds**
     - **Validates: Requirements 3.8**
-  - [~] 10.4 Use the helpers in `cityMaterials.ts`, `pixelTextures.ts`, and `rain.ts`
+  - [ ] 10.4 Use the helpers in `cityMaterials.ts`, `pixelTextures.ts`, and `rain.ts`
     - The neon pulse uses a shared time uniform and a per-mesh-instance phase parameter; no `material.update()` per sign per frame
     - Window groups follow `windowGroupOn`; `canvasTexture` applies `PIXEL_SAMPLING`; textures and materials stay shared by key, with only title signs per building
     - Rain streak count comes from `TIERS[quality].rainStreaks`; wet ground gloss follows `wetness`
     - Check the dusk and night-rain shots and `npm run bench -- --quick --city=50`
     - _Requirements: 3.2, 3.7, 3.8, 6.2_
-  - [~] 10.5 Write example test for texture sampling in `src/render/materialParams.test.ts`
+  - [ ] 10.5 Write example test for texture sampling in `src/render/materialParams.test.ts`
     - `PIXEL_SAMPLING` uses nearest magnification and mipmapped minification
     - _Requirements: 3.2_
-  - [~] 10.6 Commit task 10
+  - [ ] 10.6 Commit task 10
     - Commit `render-pipeline: task 10 - material motion`
 
 - [ ] 11. Render on demand behind an option, off by default (commit: `render-pipeline: task 11 - render on demand`)
-  - [~] 11.1 Implement `src/render/pacing.ts` (pure)
+  - [ ] 11.1 Implement `src/render/pacing.ts` (pure)
     - `PacingInput` and `shouldRender(input, idleInterval)`: render on any change (camera, blend, scene, lamp fade, rain), keep rendering for 8 settle frames, otherwise at an idle interval of 1/30 s
     - _Requirements: 6.4_
-  - [~] 11.2 Write tests for `shouldRender` in `src/render/pacing.test.ts`
+  - [ ] 11.2 Write tests for `shouldRender` in `src/render/pacing.test.ts`
     - For all inputs with any change flag set, `shouldRender` is true (full rate within one frame); with no change and inside the idle interval after settling, it is false
     - _Requirements: 6.4_
-  - [~] 11.3 Wire pacing into the stage as `StageOptions.renderOnDemand`, default `false`
+  - [ ] 11.3 Wire pacing into the stage as `StageOptions.renderOnDemand`, default `false`
     - When enabled, set `app.autoRender = false` and set `app.renderNextFrame = true` on each update where `shouldRender` returns true
     - _Requirements: 6.4_
-  - [~] 11.4 Commit task 11
+  - [ ] 11.4 Commit task 11
     - Commit `render-pipeline: task 11 - render on demand`
 
 - [ ] 12. Remove lab remnants and enforce the project rules (commit: `render-pipeline: task 12 - cleanup and rule checks`)
-  - [~] 12.1 Remove remaining lab references and align the module layout
+  - [ ] 12.1 Remove remaining lab references and align the module layout
     - Search `src/` for `lab`, `?lab=`, `?blocks=`, `DEFAULT_POOL`, and `LOW_LIGHT_CAP` and remove what is left; update the header comments of `spike.ts` and `stage.ts` to list only the URL parameters that remain
     - Confirm every module listed in the design's module layout exists and no other render module duplicates its role
     - _Requirements: 2.6, 8.4_
-  - [~] 12.2 Write an architecture test in `src/render/architecture.test.ts`
+  - [ ] 12.2 Write an architecture test in `src/render/architecture.test.ts`
     - Read source files with `node:fs`: no file in `src/core` imports `playcanvas`, `src/render`, or `src/ui`; no file in `src/render` references `fetch(`, `XMLHttpRequest`, `WebSocket`, `new Image`, or an image file extension; no `postEffects` or legacy post-effect scripts; no reference to `labFlags` or `?lab=`; `devSwitches` is the only reader of `?off=`
     - _Requirements: 2.6, 8.1, 8.2, 8.3, 8.4_
-  - [~] 12.3 Write a meaning test in `src/render/meaning.test.ts`
+  - [ ] 12.3 Write a meaning test in `src/render/meaning.test.ts`
     - For generated descriptors, the high and low detail box lists from the kit contain the same floor, reopened-band, beacon, and sign overlay boxes; `TierSettings` has no field that controls a meaning element
     - _Requirements: 4.1, 4.2, 4.4_
-  - [~] 12.4 Commit task 12
+  - [ ] 12.4 Commit task 12
     - Commit `render-pipeline: task 12 - cleanup and rule checks`
 
-- [~] 13. Final checkpoint: full benchmark and Shot_Set
+- [ ] 13. Final checkpoint: full benchmark and Shot_Set
   - Run `npx vitest run`, `npm run typecheck`, and `npm run build`
   - Run the full `npm run bench` matrix (cities 15 and 50 on both tiers with every event, the 150-building city on both tiers, the 50-building city on WebGL 2) and the profiler pass; check every criterion in the design's Testing Strategy, including `firstFrameMs ≤ 5000` for 50 buildings and unchanged shader counts
   - Capture `npm run shots -- --tier=high` and `--tier=low` with side-by-side sheets against the Spike_Baseline
@@ -280,7 +280,7 @@ Conventions for every task:
   - Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 2.1, 2.5, 6.1, 7.2, 7.3_
 
-- [~] 14. Owner review of the High Shot_Set against the Spike_Baseline
+- [ ] 14. Owner review of the High Shot_Set against the Spike_Baseline
   - Present the side-by-side sheets from Task 13 to the owner, one per Environment and view
   - The owner confirms no view looks worse than the spike (3.1), every beacon shows its white-gold beam and nothing else uses it (4.1), reopened floors show in violet and nothing else uses it (4.2), and title signs are legible in the facade views (4.3), on both tiers (4.4)
   - Record the outcome as an entry in `docs/decisions.md`; for any view judged worse, reopen the responsible task, fix it, and re-run Task 13 for the affected cells

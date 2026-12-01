@@ -23,6 +23,10 @@
     "2.6 Write property test for lamp selection in `src/render/lightPool.test.ts`": {
       "status": "passed",
       "lastRunTimestamp": 1796124623910
+    },
+    "5.2 Write property test for isolated and contact corners in `src/render/bakedAo.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796126618820
     }
   },
   "executionHistory": {
@@ -512,6 +516,11 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796109317037
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796126393902
       }
     ],
     "5.1 Adopt `src/render/bakedAo.ts` as the governed module": [
@@ -519,6 +528,16 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796089429883
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796126399619
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796126521994
       }
     ],
     "5.2 Write property test for isolated and contact corners in `src/render/bakedAo.test.ts`": [
@@ -526,6 +545,16 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796089429999
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796126529373
+      },
+      {
+        "executionId": "60034a9e-0651-47c6-8234-09375e25e919",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796129556779
       }
     ],
     "5.3 Write property test for monotonic occlusion in `src/render/bakedAo.test.ts`": [
@@ -540,6 +569,16 @@
         "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
         "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
         "timestamp": 1796089430272
+      },
+      {
+        "executionId": "b1766695-6dd9-4887-8a18-e3eb6fb6ce70",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796126529914
+      },
+      {
+        "executionId": "60034a9e-0651-47c6-8234-09375e25e919",
+        "chatSessionId": "sess_abe060a1-3a3f-4200-af9b-56f0c559bfc1",
+        "timestamp": 1796129557856
       }
     ],
     "5.5 Commit task 5": [
