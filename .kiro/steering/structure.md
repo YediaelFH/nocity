@@ -29,5 +29,5 @@ samples/           English fixture notes (.md) used by tests and "Load sample ci
 - Data flows one way: Markdown strings → parser → reducer → lot resolver → descriptor generator → building kit → renderer.
 - `src/render` and `src/ui` may import from `src/core`. `src/core` never imports from them.
 - Tests live next to the code as `*.test.ts`.
-- One commit per spec task, with a message that names the spec and task.
+- During implementation, each spec task may be committed locally as a checkpoint. After Kiro CLI verifies a batch, squash the checkpoints into one delivery commit named for the spec and task range, for example `render-pipeline: tasks 5.3-5.8 - <summary>`. The delivery commit includes code, tests, `tasks.md`, and `tasks.meta.json`.
 - When the owner changes their mind, update the spec's `requirements.md` first, then reconcile `design.md` and `tasks.md`, then add an entry to `docs/decisions.md`.

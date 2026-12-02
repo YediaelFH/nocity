@@ -21,15 +21,21 @@ Before design, requirements are checked for logical inconsistencies,
 ambiguities, conflicting constraints, unstated assumptions, and missing edge
 cases. The current specs live under `.kiro/specs/`.
 
-Each top-level task is one commit. The message names the spec and the task, for
-example:
+During implementation, each task may be committed locally as a checkpoint. After
+Kiro CLI verifies a batch, the checkpoints are squashed into one delivery commit
+named for the spec and task range, for example:
 
 ```text
-render-pipeline: task 2 - tier settings and lamp light pool
+render-pipeline: tasks 5.3-5.8 - camera frame and fog
 ```
 
-Files are staged by name, one task at a time. Checkpoints commit only when they
-save a report or a needed fix.
+The delivery commit includes code, tests, `tasks.md`, and `tasks.meta.json`.
+Kiro CLI runs the batch verification in headless spec mode: it reads the existing
+implementation, runs the relevant tests, marks the tasks complete, and records
+the result in the spec metadata. Verifying a batch once amortizes Kiro CLI
+startup and context-loading cost, reducing token use and wall-clock time while
+local checkpoints keep each task recoverable. The final squash keeps delivery
+history focused on the verified increment.
 
 ## Steering
 
