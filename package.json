@@ -12,7 +12,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "bench": "node scripts/bench/run.mjs",
-    "shots": "node scripts/bench/shots.mjs"
+    "shots": "node scripts/bench/shots.mjs",
+    "format": "prettier --write \"src/**/*.ts\" \"scripts/**/*.mjs\" \"*.{ts,json}\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.mjs\" \"*.{ts,json}\""
   },
   "dependencies": {
     "fflate": "^0.8.3",
@@ -23,6 +25,7 @@
   "devDependencies": {
     "fast-check": "^4.11.0",
     "playwright": "^1.65.1",
+    "prettier": "^3.10.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

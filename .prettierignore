@@ -1,0 +1,10 @@
+.agents/
+.playwright/
+.playwright-cli/
+.kiro/
+bench-results/
+dist/
+docs/
+node_modules/
+package-lock.json
+samples/
