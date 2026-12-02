@@ -31,7 +31,17 @@ const stringLights: DecorationModule = {
       );
     }
     for (const joint of [1, 2]) {
-      boxes.push(p.box(left + post + segment * joint - cord / 2, top - sag + cord, z - cord / 2, cord, sag - cord, cord, 'metal'));
+      boxes.push(
+        p.box(
+          left + post + segment * joint - cord / 2,
+          top - sag + cord,
+          z - cord / 2,
+          cord,
+          sag - cord,
+          cord,
+          'metal',
+        ),
+      );
     }
     return boxes;
   },

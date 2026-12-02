@@ -15,14 +15,24 @@ const solarPanel: DecorationModule = {
     const boxes = [];
     // Two stepped banks approximate a tilted rack. The gaps expose its metal dividers.
     for (let row = 0; row < 2; row++) {
-      const z = back + depth * row / 2;
+      const z = back + (depth * row) / 2;
       const support = rise * (0.7 - row * 0.42);
       boxes.push(
         p.box(left + width * 0.14, 0, z + depth * 0.16, width * 0.72, support, depth * 0.14, 'trim'),
         p.box(left, support, z, width, rise * 0.19, depth * 0.5, 'metal'),
       );
       for (const x of [0.04, 0.515]) {
-        boxes.push(p.box(left + width * x, support + rise * 0.19, z + depth * 0.03, width * 0.445, rise * 0.11, depth * 0.44, 'roof'));
+        boxes.push(
+          p.box(
+            left + width * x,
+            support + rise * 0.19,
+            z + depth * 0.03,
+            width * 0.445,
+            rise * 0.11,
+            depth * 0.44,
+            'roof',
+          ),
+        );
       }
     }
     return boxes;

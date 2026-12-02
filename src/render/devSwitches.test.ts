@@ -53,9 +53,7 @@ function toSearch(q: Query): string {
     ...(q.gpu ? [{ key: 'gpu', value: '' }] : []),
     ...q.noise,
   ];
-  const body = params
-    .map((p) => `${encodeURIComponent(p.key)}=${encodeURIComponent(p.value)}`)
-    .join('&');
+  const body = params.map((p) => `${encodeURIComponent(p.key)}=${encodeURIComponent(p.value)}`).join('&');
   return (q.leadingQuestionMark ? '?' : '') + body;
 }
 

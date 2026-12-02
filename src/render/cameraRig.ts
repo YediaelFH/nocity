@@ -173,7 +173,8 @@ export class CameraRig {
       canvas.setPointerCapture(e.pointerId);
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button, type: e.pointerType });
       this.gesture = undefined;
-      this.tapStart = this.pointers.size === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() } : undefined;
+      this.tapStart =
+        this.pointers.size === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() } : undefined;
     });
     canvas.addEventListener('pointermove', (e) => {
       const last = this.pointers.get(e.pointerId);
@@ -227,17 +228,44 @@ export class CameraRig {
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       const step = 40;
       switch (e.key) {
-        case 'ArrowLeft': this.pan(step, 0); break;
-        case 'ArrowRight': this.pan(-step, 0); break;
-        case 'ArrowUp': this.pan(0, step); break;
-        case 'ArrowDown': this.pan(0, -step); break;
-        case 'q': case 'Q': this.rotate(-15, 0); break;
-        case 'e': case 'E': this.rotate(15, 0); break;
-        case 'r': case 'R': this.rotate(0, 5); break;
-        case 'f': case 'F': this.rotate(0, -5); break;
-        case '+': case '=': this.zoom(0.85); break;
-        case '-': case '_': this.zoom(1 / 0.85); break;
-        default: return;
+        case 'ArrowLeft':
+          this.pan(step, 0);
+          break;
+        case 'ArrowRight':
+          this.pan(-step, 0);
+          break;
+        case 'ArrowUp':
+          this.pan(0, step);
+          break;
+        case 'ArrowDown':
+          this.pan(0, -step);
+          break;
+        case 'q':
+        case 'Q':
+          this.rotate(-15, 0);
+          break;
+        case 'e':
+        case 'E':
+          this.rotate(15, 0);
+          break;
+        case 'r':
+        case 'R':
+          this.rotate(0, 5);
+          break;
+        case 'f':
+        case 'F':
+          this.rotate(0, -5);
+          break;
+        case '+':
+        case '=':
+          this.zoom(0.85);
+          break;
+        case '-':
+        case '_':
+          this.zoom(1 / 0.85);
+          break;
+        default:
+          return;
       }
       e.preventDefault();
     });

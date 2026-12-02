@@ -3,11 +3,7 @@ import { normalizeBody } from './entry';
 import type { Entry, EventKind, Kind, Lot } from './entry';
 
 export type ParseErrorCode =
-  | 'missing-front-matter'
-  | 'missing-fields'
-  | 'invalid-event'
-  | 'invalid-created'
-  | 'invalid-lot';
+  'missing-front-matter' | 'missing-fields' | 'invalid-event' | 'invalid-created' | 'invalid-lot';
 
 export interface ParseError {
   code: ParseErrorCode;
@@ -17,9 +13,7 @@ export interface ParseError {
   fields?: string[];
 }
 
-export type ParseResult =
-  | { ok: true; entry: Entry }
-  | { ok: false; error: ParseError };
+export type ParseResult = { ok: true; entry: Entry } | { ok: false; error: ParseError };
 
 const EVENTS: readonly EventKind[] = ['start', 'continue', 'explained', 'reopen'];
 const KINDS: readonly Kind[] = ['question', 'opinion', 'idea'];
@@ -96,7 +90,10 @@ export function parseEntry(text: string): ParseResult {
     return fail('missing-front-matter', `Front matter is missing or not valid YAML: ${reason}`);
   }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
-    return fail('missing-front-matter', 'Front matter is missing: the block between "---" lines is not a set of fields.');
+    return fail(
+      'missing-front-matter',
+      'Front matter is missing: the block between "---" lines is not a set of fields.',
+    );
   }
   const fm = data as Record<string, unknown>;
 
@@ -111,10 +108,7 @@ export function parseEntry(text: string): ParseResult {
 
   const event = fm.event as string;
   if (!(EVENTS as readonly string[]).includes(event)) {
-    return fail(
-      'invalid-event',
-      `Invalid event value ${describe(event)}: expected one of ${EVENTS.join(', ')}.`,
-    );
+    return fail('invalid-event', `Invalid event value ${describe(event)}: expected one of ${EVENTS.join(', ')}.`);
   }
 
   const created = fm.created as string;

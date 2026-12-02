@@ -88,10 +88,14 @@ export function benchUrl(base, { city, time, weather, tier, view, seed }, extra 
 
 /** Waits until the bench page is built and has rendered its first frame. */
 export async function waitForBench(page, timeoutMs) {
-  await page.waitForFunction(() => window.nocityBench?.ready === true && window.nocityBench.firstFrameMs !== null, null, {
-    timeout: timeoutMs,
-    polling: 100,
-  });
+  await page.waitForFunction(
+    () => window.nocityBench?.ready === true && window.nocityBench.firstFrameMs !== null,
+    null,
+    {
+      timeout: timeoutMs,
+      polling: 100,
+    },
+  );
 }
 
 /** Resolves once `url` answers with an HTTP status below 500, or throws after `timeoutMs`. */
@@ -134,7 +138,17 @@ export async function startViteServer(config, timeoutMs = 60_000) {
   const vite = fileURLToPath(new URL('../../node_modules/vite/bin/vite.js', import.meta.url));
   // `--bypass-lock`: Vite refuses a second dev process per project otherwise, and
   // this helper server runs beside the developer's own `npm run dev`.
-  const args = [vite, '--config', config, '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'];
+  const args = [
+    vite,
+    '--config',
+    config,
+    '--host',
+    '127.0.0.1',
+    '--port',
+    String(port),
+    '--strictPort',
+    '--bypass-lock',
+  ];
   const child = spawn(process.execPath, args, {
     cwd: ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],

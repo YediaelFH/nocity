@@ -127,7 +127,8 @@ function parseOptions(argv) {
   const sheetScale = Number(parsed['sheet-scale']);
   if (!(sheetScale > 0 && sheetScale <= 1)) usage('--sheet-scale must be in (0, 1]');
   const sheetQuality = Number(parsed['sheet-quality']);
-  if (!Number.isInteger(sheetQuality) || sheetQuality < 1 || sheetQuality > 100) usage('--sheet-quality must be an integer in 1–100');
+  if (!Number.isInteger(sheetQuality) || sheetQuality < 1 || sheetQuality > 100)
+    usage('--sheet-quality must be an integer in 1–100');
   const envNames = [...SHOT_TIMES, ...SHOT_WEATHERS];
   for (const time of SHOT_TIMES) for (const weather of SHOT_WEATHERS) envNames.push(`${time}-${weather}`);
   const url = parsed.url;
@@ -216,7 +217,9 @@ function spikeShow(view) {
   const at = (x, y, z) => views.overview.target.clone().set(x, y, z);
   const tallest = buildings.reduce((best, b) => (best === null || b.height > best.height ? b : best), null);
   const beacon =
-    buildings.find((b) => b.descriptor.beacon && b !== tallest) ?? buildings.find((b) => b.descriptor.beacon) ?? tallest;
+    buildings.find((b) => b.descriptor.beacon && b !== tallest) ??
+    buildings.find((b) => b.descriptor.beacon) ??
+    tallest;
   const hasReopen = (b) => b.descriptor.reopenedFloors.length > 0;
   const reopened =
     buildings.find((b) => hasReopen(b) && b !== tallest && b !== beacon) ?? buildings.find(hasReopen) ?? tallest;
@@ -262,7 +265,10 @@ const baselineSource = {
     const url = new URL(base);
     url.search = new URLSearchParams({ time, weather, quality: tier, ui: '0' }).toString();
     await page.goto(url.toString(), { waitUntil: 'load', timeout: READY_TIMEOUT_MS });
-    await page.waitForFunction(() => window.nocitySpike !== undefined, null, { timeout: READY_TIMEOUT_MS, polling: 100 });
+    await page.waitForFunction(() => window.nocitySpike !== undefined, null, {
+      timeout: READY_TIMEOUT_MS,
+      polling: 100,
+    });
     return page.evaluate(() => ({
       deviceType: window.nocitySpike.stage?.deviceType ?? 'unknown',
       buildings: window.nocitySpike.block?.buildings?.length ?? 0,
@@ -304,7 +310,8 @@ async function captureTier(context, options, source, tier, dir) {
     tier,
     city: source === candidateSource ? SHOT_CITY : 'spike block',
     url: options.url,
-    gitSha: source === candidateSource ? git(['rev-parse', '--short', 'HEAD']) || 'nogit' : 'see url (2162afe worktree)',
+    gitSha:
+      source === candidateSource ? git(['rev-parse', '--short', 'HEAD']) || 'nogit' : 'see url (2162afe worktree)',
     updatedAt: new Date().toISOString(),
     viewport: { ...VIEWPORT, deviceScaleFactor: 1 },
     settleMs: options.settle,
@@ -334,7 +341,14 @@ async function captureTier(context, options, source, tier, dir) {
         for (const shot of shots) {
           index++;
           failed++;
-          manifest.shots[shot.name] = { view: shot.view, time, weather, status: 'failed', error: error.message, errors };
+          manifest.shots[shot.name] = {
+            view: shot.view,
+            time,
+            weather,
+            status: 'failed',
+            error: error.message,
+            errors,
+          };
           console.error(`[${index}/${total}] ${shot.name}: failed: ${error.message}`);
         }
         save();
@@ -389,7 +403,12 @@ function cell(dir, sheetDir, name, manifest, missingLabel, w, h) {
   if (existsSync(file) && !stale) {
     return `<img src="${escapeHtml(relative(sheetDir, file))}" width="${w}" height="${h}" alt="${escapeHtml(name)}">`;
   }
-  const reason = entry?.status === 'missing' ? entry.reason : entry?.status === 'failed' ? `capture failed: ${entry.error}` : 'not captured';
+  const reason =
+    entry?.status === 'missing'
+      ? entry.reason
+      : entry?.status === 'failed'
+        ? `capture failed: ${entry.error}`
+        : 'not captured';
   return `<div class="missing" style="width:${w}px;height:${h}px"><b>${escapeHtml(missingLabel)}</b><span>${escapeHtml(reason)}</span></div>`;
 }
 

@@ -55,11 +55,7 @@ export function fillSlots(
  * never changes the floors below. Floors and roof never read the title,
  * district, beacon, or reopened floors; only the overlays do.
  */
-export function buildBlueprint(
-  descriptor: Descriptor,
-  detail: DetailLevel,
-  reg: Registry = registry,
-): Blueprint {
+export function buildBlueprint(descriptor: Descriptor, detail: DetailLevel, reg: Registry = registry): Blueprint {
   const frame = frameOf(descriptor);
   const module = archetypeFor(reg, descriptor.archetype);
 

@@ -59,7 +59,7 @@ export class Rain {
     const scale = Math.max(1, viewDistance / 40);
     this.root.setLocalScale(scale, scale, scale);
     this.root.setPosition(centerX, 0, centerZ);
-    this.offset = (this.offset + dt * FALL_SPEED / scale) % HEIGHT;
+    this.offset = (this.offset + (dt * FALL_SPEED) / scale) % HEIGHT;
     this.layers[0]!.setLocalPosition(0, -this.offset, 0);
     this.layers[1]!.setLocalPosition(0, HEIGHT - this.offset, 0);
     this.material.emissiveIntensity = 0.3 * rain;

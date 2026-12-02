@@ -64,9 +64,7 @@ const GLYPHS: Record<string, string> = {
 
 /** Text the sign can show: uppercase, unknown characters replaced. */
 export function normalizeSignText(text: string): string {
-  return [...text.toUpperCase()]
-    .map((ch) => (ch in GLYPHS ? ch : ch.trim() === '' ? ' ' : '?'))
-    .join('');
+  return [...text.toUpperCase()].map((ch) => (ch in GLYPHS ? ch : ch.trim() === '' ? ' ' : '?')).join('');
 }
 
 /** Truncates `text` to at most `maxChars`, ending with an ellipsis when cut. */
@@ -74,7 +72,12 @@ export function truncateSignText(text: string, maxChars: number): string {
   const chars = [...normalizeSignText(text.trim())];
   if (chars.length <= maxChars) return chars.join('');
   if (maxChars <= 1) return chars.slice(0, Math.max(0, maxChars)).join('');
-  return chars.slice(0, maxChars - 1).join('').trimEnd() + '…';
+  return (
+    chars
+      .slice(0, maxChars - 1)
+      .join('')
+      .trimEnd() + '…'
+  );
 }
 
 /** Pixel width of `text` in font pixels (no trailing spacing). */

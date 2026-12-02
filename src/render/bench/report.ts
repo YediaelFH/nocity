@@ -21,14 +21,7 @@ export type BenchCitySize = 15 | 50 | 150;
 
 /** The fixed camera poses of the bench page. */
 export type BenchView =
-  | 'overview'
-  | 'lane'
-  | 'street'
-  | 'facade-tallest'
-  | 'facade-beacon'
-  | 'facade-reopened'
-  | 'low-angle'
-  | 'far-zoom';
+  'overview' | 'lane' | 'street' | 'facade-tallest' | 'facade-beacon' | 'facade-reopened' | 'low-angle' | 'far-zoom';
 
 /** A Benchmark_View or the scripted Benchmark_Path. */
 export type BenchTarget = BenchView | 'path';

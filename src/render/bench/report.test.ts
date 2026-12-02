@@ -82,11 +82,28 @@ const benchRun: fc.Arbitrary<BenchRun> = fc.record(
     shadersAfter: countValue,
     firstFrameMs: msValue,
   },
-  { requiredKeys: [
-    'city', 'view', 'time', 'weather', 'tier', 'device', 'mode', 'medianMs', 'p95Ms', 'hitches',
-    'drawCalls', 'meshInstances', 'realLights', 'gpuPassMs', 'gpuFrameMs', 'shadersBefore',
-    'shadersAfter', 'firstFrameMs',
-  ] },
+  {
+    requiredKeys: [
+      'city',
+      'view',
+      'time',
+      'weather',
+      'tier',
+      'device',
+      'mode',
+      'medianMs',
+      'p95Ms',
+      'hitches',
+      'drawCalls',
+      'meshInstances',
+      'realLights',
+      'gpuPassMs',
+      'gpuFrameMs',
+      'shadersBefore',
+      'shadersAfter',
+      'firstFrameMs',
+    ],
+  },
 );
 
 /** Splits a report row back into its cells by column name, undoing the `\|` escape. */
@@ -94,7 +111,10 @@ function parseRow(row: string): Record<string, string> {
   expect(row.startsWith('| ')).toBe(true);
   expect(row.endsWith(' |')).toBe(true);
   // An escaped pipe is always preceded by a backslash, so ' | ' only occurs between cells.
-  const cells = row.slice(2, -2).split(' | ').map((c) => c.replace(/\\\|/g, '|'));
+  const cells = row
+    .slice(2, -2)
+    .split(' | ')
+    .map((c) => c.replace(/\\\|/g, '|'));
   expect(cells).toHaveLength(REPORT_COLUMNS.length);
   return Object.fromEntries(REPORT_COLUMNS.map((name, i) => [name, cells[i]!]));
 }
@@ -165,10 +185,24 @@ describe('formatRow', () => {
 
   it('formatTable writes the header, a separator, and one row per run', () => {
     const run: BenchRun = {
-      city: 50, view: 'overview', time: 'night', weather: 'rain', tier: 'low', device: 'webgpu',
-      mode: 'paced', medianMs: 16.66, p95Ms: 16.81, hitches: 0, drawCalls: 228, meshInstances: 410,
-      realLights: 6, gpuPassMs: 'unsupported', gpuFrameMs: 'unsupported', shadersBefore: 120,
-      shadersAfter: 120, firstFrameMs: 2900.4,
+      city: 50,
+      view: 'overview',
+      time: 'night',
+      weather: 'rain',
+      tier: 'low',
+      device: 'webgpu',
+      mode: 'paced',
+      medianMs: 16.66,
+      p95Ms: 16.81,
+      hitches: 0,
+      drawCalls: 228,
+      meshInstances: 410,
+      realLights: 6,
+      gpuPassMs: 'unsupported',
+      gpuFrameMs: 'unsupported',
+      shadersBefore: 120,
+      shadersAfter: 120,
+      firstFrameMs: 2900.4,
     };
     const lines = formatTable([run, run]).split('\n');
     expect(lines).toHaveLength(4);

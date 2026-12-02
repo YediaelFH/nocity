@@ -66,10 +66,7 @@ const orderScenarioArb = entrySetArb({
       }),
   )
   .chain((all) =>
-    fc.tuple(
-      fc.constant(all),
-      fc.shuffledSubarray(all, { minLength: all.length, maxLength: all.length }),
-    ),
+    fc.tuple(fc.constant(all), fc.shuffledSubarray(all, { minLength: all.length, maxLength: all.length })),
   );
 
 describe('resolveLots', () => {
@@ -121,19 +118,17 @@ const laterBaseArb = entrySetArb({
   lot: fc.oneof(tightLotArb, smallLotArb),
   district: smallDistrictArb,
 }).chain(({ threadPool, entries }) =>
-  fc
-    .tuple(fc.subarray(threadPool), fc.subarray(threadPool))
-    .map(([orphans, autoPlaced]) =>
-      entries
-        .filter((entry) => !(entry.event === 'start' && orphans.includes(entry.thread)))
-        .map((entry) => {
-          if (entry.lot === undefined || !autoPlaced.includes(entry.thread)) {
-            return entry;
-          }
-          const { lot: _dropped, ...rest } = entry;
-          return rest;
-        }),
-    ),
+  fc.tuple(fc.subarray(threadPool), fc.subarray(threadPool)).map(([orphans, autoPlaced]) =>
+    entries
+      .filter((entry) => !(entry.event === 'start' && orphans.includes(entry.thread)))
+      .map((entry) => {
+        if (entry.lot === undefined || !autoPlaced.includes(entry.thread)) {
+          return entry;
+        }
+        const { lot: _dropped, ...rest } = entry;
+        return rest;
+      }),
+  ),
 );
 
 /**
@@ -219,10 +214,7 @@ const laterScenarioArb: fc.Arbitrary<LaterScenario> = laterBaseArb.chain((base) 
     const waitingLotArb = fc.option(resolvedLotArb ?? tightLotArb, { nil: undefined });
     cases.push({
       weight: 2,
-      arbitrary: startArb(fc.constantFrom(...waitingThreads), waitingLotArb).map((e) => [
-        'start-waiting',
-        e,
-      ]),
+      arbitrary: startArb(fc.constantFrom(...waitingThreads), waitingLotArb).map((e) => ['start-waiting', e]),
     });
   }
   if (resolvedLotArb !== undefined) {
@@ -441,9 +433,7 @@ describe('resolveLots examples', () => {
   });
 
   it('keeps a free explicit lot', () => {
-    const lots = resolveLots(
-      reduceThreads([startEntry('a', 0, 'Work'), startEntry('b', 1, 'Work', [10, -3])]),
-    );
+    const lots = resolveLots(reduceThreads([startEntry('a', 0, 'Work'), startEntry('b', 1, 'Work', [10, -3])]));
     expect(lotOf(lots, 'a')).toEqual([1, 1]);
     expect(lotOf(lots, 'b')).toEqual([10, -3]);
   });

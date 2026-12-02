@@ -19,7 +19,7 @@ const laundryLine: DecorationModule = {
       p.box(left + peg, top, depth - cord, width - peg * 2, cord, cord, 'metal'),
     ];
     const count = width > 0.85 ? 3 : 2;
-    const interval = width * 0.84 / count;
+    const interval = (width * 0.84) / count;
     for (let i = 0; i < count; i++) {
       const x = left + width * 0.08 + interval * i;
       const towelWidth = interval * (0.62 + 0.25 * rng());

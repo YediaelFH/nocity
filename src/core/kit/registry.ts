@@ -53,10 +53,9 @@ const archetypeFiles = import.meta.glob<{ default: ArchetypeModule }>(
   ['./archetypes/*.ts', '!./archetypes/*.test.ts'],
   { eager: true },
 );
-const decorationFiles = import.meta.glob<{ default: DecorationModule }>(
-  ['./decor/*.ts', '!./decor/*.test.ts'],
-  { eager: true },
-);
+const decorationFiles = import.meta.glob<{ default: DecorationModule }>(['./decor/*.ts', '!./decor/*.test.ts'], {
+  eager: true,
+});
 
 /** Every module found in `archetypes/` and `decor/`. */
 export const registry: Registry = buildRegistry(
@@ -76,11 +75,7 @@ export function archetypeFor(reg: Registry, id: Archetype): ArchetypeModule {
 }
 
 /** Decoration modules that fit `kind` on `archetype`, in registry order. */
-export function decorationsFor(
-  reg: Registry,
-  kind: SlotKind,
-  archetype: Archetype,
-): DecorationModule[] {
+export function decorationsFor(reg: Registry, kind: SlotKind, archetype: Archetype): DecorationModule[] {
   return reg.decorations.filter(
     (decoration) =>
       decoration.fits.includes(kind) &&

@@ -19,16 +19,8 @@ import type { Thread } from './reduce';
 
 /** The Descriptor fields seeded only from the thread id hash. */
 function shapeFields(descriptor: Descriptor) {
-  const {
-    footprintWidth,
-    footprintDepth,
-    floorHeight,
-    paletteIndex,
-    accentIndex,
-    roofStyle,
-    archetype,
-    decorSeed,
-  } = descriptor;
+  const { footprintWidth, footprintDepth, floorHeight, paletteIndex, accentIndex, roofStyle, archetype, decorSeed } =
+    descriptor;
   return {
     footprintWidth,
     footprintDepth,
@@ -65,12 +57,10 @@ function shapeInput(thread: Thread): ThreadShapeInput {
  */
 const bodyRewriteArb: fc.Arbitrary<{ original: Entry[]; rewritten: Entry[] }> = entrySetArb().chain(
   ({ entries }: EntrySet) =>
-    fc
-      .array(bodyArb, { minLength: entries.length, maxLength: entries.length })
-      .map((bodies) => ({
-        original: entries,
-        rewritten: entries.map((entry, index) => ({ ...entry, body: bodies[index] ?? '' })),
-      })),
+    fc.array(bodyArb, { minLength: entries.length, maxLength: entries.length }).map((bodies) => ({
+      original: entries,
+      rewritten: entries.map((entry, index) => ({ ...entry, body: bodies[index] ?? '' })),
+    })),
 );
 
 describe('generateDescriptor', () => {
@@ -183,7 +173,18 @@ describe('generateDescriptor', () => {
 
   it('keeps the original six shape draws after adding archetype and decorSeed', () => {
     // Reference: the draw sequence before Requirement 6.10, recomputed here on purpose.
-    const ids = ['work-orders', 'work-standup', 'learn-rust', 'life-moving', 'life-budget', 'mystery-thread', '', 'a', '!tag', '0'];
+    const ids = [
+      'work-orders',
+      'work-standup',
+      'learn-rust',
+      'life-moving',
+      'life-budget',
+      'mystery-thread',
+      '',
+      'a',
+      '!tag',
+      '0',
+    ];
     for (const thread of ids) {
       const rng = mulberry32(fnv1a32(thread));
       const reference = {

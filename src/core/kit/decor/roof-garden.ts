@@ -20,7 +20,9 @@ const roofGarden: DecorationModule = {
     for (const z of [0.13, 0.57]) {
       for (const x of [0.09, 0.39, 0.69]) {
         const foliage = height * (0.24 + 0.41 * rng());
-        boxes.push(p.box(left + width * x, height * 0.35, back + depth * z, width * 0.22, foliage, depth * 0.3, 'plant'));
+        boxes.push(
+          p.box(left + width * x, height * 0.35, back + depth * z, width * 0.22, foliage, depth * 0.3, 'plant'),
+        );
       }
     }
     return boxes;

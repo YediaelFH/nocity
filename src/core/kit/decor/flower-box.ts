@@ -20,7 +20,15 @@ const flowerBox: DecorationModule = {
       const foliage = height * (0.25 + 0.17 * rng());
       boxes.push(
         p.box(left + width * (center - 0.2), height * 0.46, depth * 0.1, width * 0.4, foliage, depth * 0.8, 'plant'),
-        p.box(left + width * (center - 0.08), height * 0.46 + foliage, depth * 0.38, width * 0.16, height * 0.12, depth * 0.42, 'fabric'),
+        p.box(
+          left + width * (center - 0.08),
+          height * 0.46 + foliage,
+          depth * 0.38,
+          width * 0.16,
+          height * 0.12,
+          depth * 0.42,
+          'fabric',
+        ),
       );
     }
     return boxes;

@@ -136,7 +136,8 @@ function parseOptions(argv) {
   if (!['paced', 'uncapped'].includes(parsed.mode)) usage(`--mode must be paced or uncapped`);
   if (!['low', 'all', 'none'].includes(parsed.profile)) usage(`--profile must be low, all, or none`);
   const repeats = Number(parsed.repeats);
-  if (!Number.isInteger(repeats) || repeats < MIN_REPEATS) usage(`--repeats must be an integer of at least ${MIN_REPEATS}`);
+  if (!Number.isInteger(repeats) || repeats < MIN_REPEATS)
+    usage(`--repeats must be an integer of at least ${MIN_REPEATS}`);
   const envNames = [...BENCH_TIMES, ...BENCH_WEATHERS];
   for (const time of BENCH_TIMES) for (const weather of BENCH_WEATHERS) envNames.push(`${time}-${weather}`);
   const cities = list(parsed.city, ['15', '50', '150'], 'city')?.map(Number) ?? null;
@@ -428,13 +429,15 @@ function judge(run, cellRuns) {
   const judgedCity = JUDGED_CITIES.includes(run.city);
   if (run.mode === 'paced' && run.tier === 'high' && run.device === 'webgpu' && judgedCity) {
     judged = true;
-    if (round(run.medianMs) > HIGH_MEDIAN_MS) reasons.push(`median ${run.medianMs.toFixed(2)} ms > ${HIGH_MEDIAN_MS} ms (1.1)`);
+    if (round(run.medianMs) > HIGH_MEDIAN_MS)
+      reasons.push(`median ${run.medianMs.toFixed(2)} ms > ${HIGH_MEDIAN_MS} ms (1.1)`);
     if (round(run.p95Ms) > HIGH_P95_MS) reasons.push(`p95 ${run.p95Ms.toFixed(2)} ms > ${HIGH_P95_MS} ms (1.2)`);
   }
   if (run.tier === 'low' && run.device === 'webgpu' && judgedCity) {
     judged = true;
     if (run.gpuFrameMs === 'unsupported') notVerified = true;
-    else if (round(run.gpuFrameMs) > LOW_GPU_MS) reasons.push(`GPU frame ${run.gpuFrameMs.toFixed(2)} ms > ${LOW_GPU_MS} ms (1.4)`);
+    else if (round(run.gpuFrameMs) > LOW_GPU_MS)
+      reasons.push(`GPU frame ${run.gpuFrameMs.toFixed(2)} ms > ${LOW_GPU_MS} ms (1.4)`);
   }
   if (run.mode === 'paced') {
     // Any Hitch in any repeat counts, not only the median (1.5).
@@ -471,7 +474,10 @@ function git(args) {
 function reportPath(outDir) {
   const sha = git(['rev-parse', '--short', 'HEAD']) || 'nogit';
   const dirty = git(['status', '--porcelain']).length > 0 ? '-dirty' : '';
-  const stamp = new Date().toISOString().replace(/\.\d+Z$/, '').replace(/:/g, '-');
+  const stamp = new Date()
+    .toISOString()
+    .replace(/\.\d+Z$/, '')
+    .replace(/:/g, '-');
   return { file: join(ROOT, outDir, `${stamp}-${sha}${dirty}.json`), sha: `${sha}${dirty}` };
 }
 
@@ -537,7 +543,8 @@ async function main() {
   try {
     report.build = await warmCache(context, options.url);
     console.error(`bench: Frame_Time runs use the PlayCanvas ${report.build} build`);
-    if (report.build !== 'release') console.error('bench: warning: numbers are not comparable with the research (release build)');
+    if (report.build !== 'release')
+      console.error('bench: warning: numbers are not comparable with the research (release build)');
     if (profiled.length > 0) {
       profileServer = await startViteServer(PROFILE_CONFIG);
       report.profileUrl = profileServer.url;
@@ -555,7 +562,16 @@ async function main() {
         if (result.ok) runs.push(result.run);
         else failures.push(...result.failures);
       }
-      const entry = { cell, status: 'failed', verdict: 'failed', reasons: [], run: null, repeats: runs, profileRepeats: [], failures };
+      const entry = {
+        cell,
+        status: 'failed',
+        verdict: 'failed',
+        reasons: [],
+        run: null,
+        repeats: runs,
+        profileRepeats: [],
+        failures,
+      };
       if (failures.length === 0) {
         let profileRuns = null;
         if (wantsProfile(cell, options.profile)) {
@@ -572,7 +588,13 @@ async function main() {
         }
         const run = aggregateCell(cell, options.mode, runs, profileRuns);
         const { verdict, reasons } = judge(run, runs);
-        Object.assign(entry, { status: 'ok', verdict, reasons, run, gpuSource: profileRuns ? 'profiler' : 'not measured' });
+        Object.assign(entry, {
+          status: 'ok',
+          verdict,
+          reasons,
+          run,
+          gpuSource: profileRuns ? 'profiler' : 'not measured',
+        });
         console.error(
           `  median ${run.medianMs.toFixed(2)} ms, p95 ${run.p95Ms.toFixed(2)} ms, GPU ${
             run.gpuFrameMs === 'unsupported' ? 'unsupported' : `${run.gpuFrameMs.toFixed(2)} ms`
@@ -593,11 +615,17 @@ async function main() {
   const done = report.cells.filter((c) => c.status === 'ok');
   console.log(`Build: ${report.build}${report.profileBuild ? `; profiler pass: ${report.profileBuild}` : ''}`);
   console.log(formatTable(done.map((c) => c.run)));
-  const flagged = report.cells.filter((c) => c.verdict !== 'pass' && c.verdict !== 'recorded' && c.verdict !== 'diagnostic');
+  const flagged = report.cells.filter(
+    (c) => c.verdict !== 'pass' && c.verdict !== 'recorded' && c.verdict !== 'diagnostic',
+  );
   console.log('');
   const counts = {};
   for (const c of report.cells) counts[c.verdict] = (counts[c.verdict] ?? 0) + 1;
-  console.log(`Verdicts: ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ')}`);
+  console.log(
+    `Verdicts: ${Object.entries(counts)
+      .map(([k, v]) => `${v} ${k}`)
+      .join(', ')}`,
+  );
   for (const c of flagged) {
     console.log(`- ${c.verdict}: ${cellName(c.cell)}${c.reasons.length ? ` (${c.reasons.join('; ')})` : ''}`);
     for (const f of c.failures ?? []) {

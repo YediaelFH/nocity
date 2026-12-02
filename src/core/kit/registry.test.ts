@@ -63,10 +63,7 @@ describe('decorationsFor', () => {
       ],
     );
     expect(decorationsFor(reg, 'facade', 'cafe').map((m) => m.id)).toEqual(['ac-unit']);
-    expect(decorationsFor(reg, 'facade', 'market-stack').map((m) => m.id)).toEqual([
-      'ac-unit',
-      'stall-lantern',
-    ]);
+    expect(decorationsFor(reg, 'facade', 'market-stack').map((m) => m.id)).toEqual(['ac-unit', 'stall-lantern']);
     expect(decorationsFor(reg, 'ground', 'cafe')).toEqual([]);
   });
 });

@@ -125,8 +125,7 @@ export class LightPool {
    * without a Real_Light starts only while fewer than `budget` Lamps hold one.
    */
   step(dt: number): void {
-    const rate =
-      this.options.fadeSeconds > 0 ? Math.max(0, dt) / this.options.fadeSeconds : Infinity;
+    const rate = this.options.fadeSeconds > 0 ? Math.max(0, dt) / this.options.fadeSeconds : Infinity;
     if (!(rate > 0)) return;
     for (const [id, w] of this.weights) {
       if (this.wanted.has(id)) this.weights.set(id, Math.min(1, w + rate));

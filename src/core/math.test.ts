@@ -14,17 +14,12 @@ describe('clamp', () => {
 
   it('always returns a value within [min, max]', () => {
     fc.assert(
-      fc.property(
-        fc.double({ noNaN: true }),
-        fc.double({ noNaN: true }),
-        fc.double({ noNaN: true }),
-        (value, a, b) => {
-          const min = Math.min(a, b);
-          const max = Math.max(a, b);
-          const result = clamp(value, min, max);
-          return result >= min && result <= max;
-        },
-      ),
+      fc.property(fc.double({ noNaN: true }), fc.double({ noNaN: true }), fc.double({ noNaN: true }), (value, a, b) => {
+        const min = Math.min(a, b);
+        const max = Math.max(a, b);
+        const result = clamp(value, min, max);
+        return result >= min && result <= max;
+      }),
     );
   });
 });

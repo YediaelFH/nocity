@@ -20,7 +20,7 @@ const balconyRail: DecorationModule = {
     ];
     const count = 3 + Math.floor(rng() * 2);
     for (let i = 0; i < count; i++) {
-      const x = left + post + i * (width - 3 * post) / (count - 1);
+      const x = left + post + (i * (width - 3 * post)) / (count - 1);
       boxes.push(p.box(x, deck, depth - post * 1.5, post, height - deck - cap, post, 'metal'));
     }
     return boxes;

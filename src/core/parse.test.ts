@@ -75,9 +75,7 @@ describe('parseEntry: valid notes', () => {
   });
 
   it('reads title and district on a continue note when present', () => {
-    const entry = expectEntry(
-      parseEntry(note([...CONTINUE_LINES, 'title: Orders up', 'district: Work'])),
-    );
+    const entry = expectEntry(parseEntry(note([...CONTINUE_LINES, 'title: Orders up', 'district: Work'])));
     expect(entry.title).toBe('Orders up');
     expect(entry.district).toBe('Work');
   });
@@ -120,9 +118,7 @@ describe('parseEntry: errors', () => {
   });
 
   it('names a created value that has no time-zone offset', () => {
-    const lines = CONTINUE_LINES.map((line) =>
-      line.startsWith('created:') ? 'created: 2026-11-30T12:42:00' : line,
-    );
+    const lines = CONTINUE_LINES.map((line) => (line.startsWith('created:') ? 'created: 2026-11-30T12:42:00' : line));
     const error = expectError(parseEntry(note(lines)));
     expect(error.code).toBe('invalid-created');
     expect(error.message).toContain('2026-11-30T12:42:00');

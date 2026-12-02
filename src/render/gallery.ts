@@ -67,7 +67,11 @@ export async function createGallery(canvas: HTMLCanvasElement): Promise<{ device
   const weatherParam = params.get('weather');
   const time = (TIMES_OF_DAY as readonly string[]).includes(timeParam ?? '') ? (timeParam as TimeOfDay) : 'dusk';
   const weather = (WEATHERS as readonly string[]).includes(weatherParam ?? '') ? (weatherParam as Weather) : 'clear';
-  const stage = await Stage.create(canvas, { time, weather, quality: params.get('quality') === 'low' ? 'low' : 'high' });
+  const stage = await Stage.create(canvas, {
+    time,
+    weather,
+    quality: params.get('quality') === 'low' ? 'low' : 'high',
+  });
   const { device, materials } = stage;
 
   const archetypes = registry.archetypes;
@@ -124,7 +128,13 @@ export async function createGallery(canvas: HTMLCanvasElement): Promise<{ device
       const slot = sampleSlot(kind);
       const boxes: Box[] = [box(0, 0.8, 0, 2.4, 1.6, 2.4, 'wall')];
       boxes.push(...module.place(mulberry32(fnv1a32(`${module.id}:${kind}`)), slot));
-      const entity = boxesToEntity(device, offset(boxes, x, decorRowZ), materials.lookup(0, index % 5), module.id, BUILDING_MESH_OPTIONS);
+      const entity = boxesToEntity(
+        device,
+        offset(boxes, x, decorRowZ),
+        materials.lookup(0, index % 5),
+        module.id,
+        BUILDING_MESH_OPTIONS,
+      );
       content.addChild(entity);
       // Alternate label rows so neighboring labels do not overlap at the default yaw.
       addLabel(`${module.id} / ${kind}`, x, 0, decorRowZ + (index % 2 === 0 ? 2.4 : 5));

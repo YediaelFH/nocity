@@ -209,7 +209,12 @@ export class CityMaterials {
     });
   }
 
-  private material(id: MaterialId, paletteIndex: number, accentIndex: number, group: number | undefined): StandardMaterial {
+  private material(
+    id: MaterialId,
+    paletteIndex: number,
+    accentIndex: number,
+    group: number | undefined,
+  ): StandardMaterial {
     const palette = PALETTE[paletteIndex % PALETTE.length] ?? PALETTE[0]!;
     const accent = ACCENTS[accentIndex % ACCENTS.length] ?? ACCENTS[0]!;
     const tx = this.textures;
@@ -237,13 +242,19 @@ export class CityMaterials {
       case 'door':
         return this.cached('door', () => this.base({ map: tx.darkWood, repeat: 2 }));
       case 'shutter':
-        return this.cached('shutter', () => this.base({ color: [0.72, 0.76, 0.78], map: tx.shutter, repeat: 2, gloss: 0.4 }));
+        return this.cached('shutter', () =>
+          this.base({ color: [0.72, 0.76, 0.78], map: tx.shutter, repeat: 2, gloss: 0.4 }),
+        );
       case 'metal':
-        return this.cached('metal', () => this.base({ color: [0.62, 0.64, 0.68], map: tx.metal, repeat: 2, gloss: 0.5, metalness: 0.3 }));
+        return this.cached('metal', () =>
+          this.base({ color: [0.62, 0.64, 0.68], map: tx.metal, repeat: 2, gloss: 0.5, metalness: 0.3 }),
+        );
       case 'wood':
         return this.cached('wood', () => this.base({ map: tx.wood, repeat: 2 }));
       case 'fabric':
-        return this.cached(`fabric:${accentIndex}`, () => this.base({ map: tx.fabric[accentIndex % tx.fabric.length], repeat: 2 }));
+        return this.cached(`fabric:${accentIndex}`, () =>
+          this.base({ map: tx.fabric[accentIndex % tx.fabric.length], repeat: 2 }),
+        );
       case 'plant':
         return this.cached('plant', () => this.base({ map: tx.leaves, repeat: 1 }));
       case 'soil':
@@ -341,7 +352,10 @@ export class CityMaterials {
     let m = this.groundCache.get(kind);
     if (m) return m;
     const tx = this.textures;
-    const spec: Record<GroundKind, { map: Texture; repeat: number; gloss: number; wetGloss: number; darken: number; color: Rgb }> = {
+    const spec: Record<
+      GroundKind,
+      { map: Texture; repeat: number; gloss: number; wetGloss: number; darken: number; color: Rgb }
+    > = {
       street: { map: tx.asphalt, repeat: 4, gloss: 0.3, wetGloss: 0.9, darken: 0.75, color: [0.9, 0.9, 0.95] },
       sidewalk: { map: tx.paving, repeat: 4, gloss: 0.25, wetGloss: 0.8, darken: 0.8, color: [0.82, 0.8, 0.8] },
       lane: { map: tx.cobbles, repeat: 4, gloss: 0.3, wetGloss: 0.85, darken: 0.8, color: [0.95, 0.92, 0.9] },

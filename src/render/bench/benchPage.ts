@@ -112,7 +112,12 @@ interface BlockPlan {
 /** A task that runs inside the frame loop; returns true when it has finished. */
 type FrameTask = (dt: number) => boolean;
 
-function param<T extends string>(params: URLSearchParams, names: readonly string[], allowed: readonly T[], fallback: T): T {
+function param<T extends string>(
+  params: URLSearchParams,
+  names: readonly string[],
+  allowed: readonly T[],
+  fallback: T,
+): T {
   for (const name of names) {
     const value = params.get(name);
     if (value !== null && (allowed as readonly string[]).includes(value)) return value as T;
@@ -227,7 +232,9 @@ function benchViews(plans: readonly BlockPlan[], buildings: readonly BuildingVie
 
   const tallest = buildings.reduce((best, b) => (b.height > best.height ? b : best));
   const beacon =
-    buildings.find((b) => b.descriptor.beacon && b !== tallest) ?? buildings.find((b) => b.descriptor.beacon) ?? tallest;
+    buildings.find((b) => b.descriptor.beacon && b !== tallest) ??
+    buildings.find((b) => b.descriptor.beacon) ??
+    tallest;
   const hasReopen = (b: BuildingView) => b.descriptor.reopenedFloors.length > 0;
   const reopened =
     buildings.find((b) => hasReopen(b) && b !== tallest && b !== beacon) ?? buildings.find(hasReopen) ?? tallest;

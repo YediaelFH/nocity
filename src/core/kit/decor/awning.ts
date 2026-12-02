@@ -21,7 +21,9 @@ const awning: DecorationModule = {
     // Valance hanging from the outer edge.
     const valanceH = Math.min(0.12, top - (steps - 1) * stepH);
     if (valanceH > 0.01) {
-      boxes.push(p.box(a, top - (steps - 1) * stepH - valanceH, p.out - stepOut * 0.3, w, valanceH, stepOut * 0.3, 'fabric'));
+      boxes.push(
+        p.box(a, top - (steps - 1) * stepH - valanceH, p.out - stepOut * 0.3, w, valanceH, stepOut * 0.3, 'fabric'),
+      );
     }
     return boxes;
   },

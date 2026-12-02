@@ -56,8 +56,18 @@ const shophouse: ArchetypeModule = {
     if (groundRoom >= 0.25) {
       // Pavement spots on both sides of the door.
       slots.push(
-        { kind: 'ground', facing: 'up', min: { x: -w / 2, y: 0, z: front + 0.05 }, max: { x: -w * 0.1, y: h * 0.8, z: front + groundRoom } },
-        { kind: 'ground', facing: 'up', min: { x: w * 0.4, y: 0, z: front + 0.05 }, max: { x: w / 2, y: h * 0.8, z: front + groundRoom } },
+        {
+          kind: 'ground',
+          facing: 'up',
+          min: { x: -w / 2, y: 0, z: front + 0.05 },
+          max: { x: -w * 0.1, y: h * 0.8, z: front + groundRoom },
+        },
+        {
+          kind: 'ground',
+          facing: 'up',
+          min: { x: w * 0.4, y: 0, z: front + 0.05 },
+          max: { x: w / 2, y: h * 0.8, z: front + groundRoom },
+        },
       );
     }
     return {
@@ -103,9 +113,7 @@ const shophouse: ArchetypeModule = {
     }
     // One side window, east or west.
     const east = rng() < 0.5;
-    boxes.push(
-      boxFromMin(east ? w / 2 : -w / 2 - PANE, winY, -d * 0.1, PANE, winH, d * 0.2, 'window'),
-    );
+    boxes.push(boxFromMin(east ? w / 2 : -w / 2 - PANE, winY, -d * 0.1, PANE, winH, d * 0.2, 'window'));
     slots.push(...sideSlots(frame, y0 + h * 0.12, y0 + h * 0.95));
     return { boxes, slots };
   },

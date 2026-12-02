@@ -236,7 +236,13 @@ describe('decals', () => {
     const none = decalAnchors({ position: { x: 0, y: 0, z: 0 }, glowSize: 0, glowPoints: [{ x: 1, z: 1 }] });
     expect(none.glow).toEqual([]);
     expect(none.streak).toBeNull();
-    const roof = decalAnchors({ position: { x: 0, y: 9, z: 0 }, glowSize: 3, streakSize: 0, glowScale: -1, groundY: 8.5 });
+    const roof = decalAnchors({
+      position: { x: 0, y: 9, z: 0 },
+      glowSize: 3,
+      streakSize: 0,
+      glowScale: -1,
+      groundY: 8.5,
+    });
     expect(roof.glow).toEqual([[0, 8.5, 0]]);
     expect(roof.streak).toBeNull();
     expect(roof.glowScale).toBe(0);

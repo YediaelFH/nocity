@@ -2,15 +2,7 @@ import { EPSILON } from './constants';
 import type { Box, Frame, MaterialId, Slot } from './types';
 
 /** A box from its center and full size. */
-export function box(
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  d: number,
-  material: MaterialId,
-): Box {
+export function box(x: number, y: number, z: number, w: number, h: number, d: number, material: MaterialId): Box {
   return { x, y, z, w, h, d, material };
 }
 
@@ -95,24 +87,21 @@ export function slotPlacer(slot: Slot): SlotPlacer {
         across: sizeX,
         height: sizeY,
         out: sizeZ,
-        box: (a, y, o, wa, h, wo, material) =>
-          boxFromMin(max.x - a - wa, y0 + y, max.z - o - wo, wa, h, wo, material),
+        box: (a, y, o, wa, h, wo, material) => boxFromMin(max.x - a - wa, y0 + y, max.z - o - wo, wa, h, wo, material),
       };
     case 'east': // wall at min.x, outward is +x
       return {
         across: sizeZ,
         height: sizeY,
         out: sizeX,
-        box: (a, y, o, wa, h, wo, material) =>
-          boxFromMin(min.x + o, y0 + y, max.z - a - wa, wo, h, wa, material),
+        box: (a, y, o, wa, h, wo, material) => boxFromMin(min.x + o, y0 + y, max.z - a - wa, wo, h, wa, material),
       };
     case 'west': // wall at max.x, outward is -x
       return {
         across: sizeZ,
         height: sizeY,
         out: sizeX,
-        box: (a, y, o, wa, h, wo, material) =>
-          boxFromMin(max.x - o - wo, y0 + y, min.z + a, wo, h, wa, material),
+        box: (a, y, o, wa, h, wo, material) => boxFromMin(max.x - o - wo, y0 + y, min.z + a, wo, h, wa, material),
       };
   }
 }

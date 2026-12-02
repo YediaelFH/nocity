@@ -57,7 +57,8 @@ export function createDebugPanel(stage: Stage, options: DebugPanelOptions = {}):
 
   const buttons: { button: HTMLButtonElement; group: (typeof groups)[number]; value: string }[] = [];
   const sync = () => {
-    for (const { button, group, value } of buttons) button.setAttribute('aria-pressed', String(group.current() === value));
+    for (const { button, group, value } of buttons)
+      button.setAttribute('aria-pressed', String(group.current() === value));
   };
   for (const group of groups) {
     const row = document.createElement('div');

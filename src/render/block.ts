@@ -54,7 +54,14 @@ export const SPIKE_THREADS: readonly SpikeThread[] = [
   { thread: 'q-bus', title: 'Why the bus is late', lot: [3, 1], floors: 2 },
   { thread: 'idea-lunch', title: 'Cheaper lunch idea', lot: [0, 2], floors: 3 },
   // [1, 2] stays empty: the park.
-  { thread: 'op-remote', title: 'Remote work is better', lot: [2, 2], floors: 12, reopenedFloors: [3, 8], beacon: true },
+  {
+    thread: 'op-remote',
+    title: 'Remote work is better',
+    lot: [2, 2],
+    floors: 12,
+    reopenedFloors: [3, 8],
+    beacon: true,
+  },
   { thread: 'q-laptop', title: 'Do I need a new laptop?', lot: [3, 2], floors: 1 },
   { thread: 'q-rain-smell', title: 'Why rain smells', lot: [0, 3], floors: 6 },
   { thread: 'idea-two-min', title: 'Test the 2-minute rule', lot: [1, 3], floors: 2 },
@@ -146,7 +153,11 @@ function addCafeTable(p: PropBuilder, m: CityMaterials, x: number, z: number, ac
   p.add(metal, box(x, y0 + 0.36, z, 0.07, 0.7, 0.07, 'stone'), box(x, y0 + 0.02, z, 0.34, 0.04, 0.34, 'stone'));
   for (const side of [-1, 1]) {
     const cx = x + side * 0.62;
-    p.add(wood, box(cx, y0 + 0.44, z, 0.34, 0.05, 0.34, 'stone'), box(cx + side * 0.15, y0 + 0.68, z, 0.05, 0.46, 0.34, 'stone'));
+    p.add(
+      wood,
+      box(cx, y0 + 0.44, z, 0.34, 0.05, 0.34, 'stone'),
+      box(cx + side * 0.15, y0 + 0.68, z, 0.05, 0.46, 0.34, 'stone'),
+    );
     p.add(metal, box(cx, y0 + 0.21, z, 0.05, 0.42, 0.05, 'stone'));
   }
   if (umbrella) {
@@ -170,7 +181,12 @@ function addBench(p: PropBuilder, m: CityMaterials, x: number, z: number, alongX
   if (alongX) p.add(wood, box(x, y0 + 0.72, z + backSign * 0.19, w, 0.3, 0.05, 'stone'));
   else p.add(wood, box(x + backSign * 0.19, y0 + 0.72, z, 0.05, 0.3, d, 'stone'));
   for (const s of [-0.5, 0.5]) {
-    p.add(metal, alongX ? box(x + s * w * 0.85, y0 + 0.21, z, 0.06, 0.42, d, 'stone') : box(x, y0 + 0.21, z + s * d * 0.85, w, 0.42, 0.06, 'stone'));
+    p.add(
+      metal,
+      alongX
+        ? box(x + s * w * 0.85, y0 + 0.21, z, 0.06, 0.42, d, 'stone')
+        : box(x, y0 + 0.21, z + s * d * 0.85, w, 0.42, 0.06, 'stone'),
+    );
   }
 }
 
@@ -179,7 +195,11 @@ function addPlanter(p: PropBuilder, m: CityMaterials, x: number, z: number, w: n
   p.add(m.prop('planter', [0.7, 0.55, 0.45], 'wood'), box(x, y0 + 0.2, z, w, 0.4, d, 'stone'));
   p.add(m.prop('soil', [1, 1, 1], 'soil'), box(x, y0 + 0.41, z, w - 0.08, 0.02, d - 0.08, 'stone'));
   const leaves = m.prop('leaves', [1, 1, 1], 'leaves', 1);
-  p.add(leaves, box(x, y0 + 0.55, z, w - 0.1, 0.26, d - 0.1, 'stone'), box(x, y0 + 0.75, z, w * 0.5, 0.18, d * 0.6, 'stone'));
+  p.add(
+    leaves,
+    box(x, y0 + 0.55, z, w - 0.1, 0.26, d - 0.1, 'stone'),
+    box(x, y0 + 0.75, z, w * 0.5, 0.18, d * 0.6, 'stone'),
+  );
 }
 
 /**
@@ -288,10 +308,18 @@ export class SpikeBlock {
     groundRoot.addChild(curbs.build(this.stage, 'curbs'));
     const lines = new PropBuilder();
     for (let x = -STREET - 18; x < BLOCK_X + STREET + 18; x += 3) {
-      lines.add(paint, bmin(x, 0, -STREET / 2 - 0.06, 1.4, 0.015, 0.12), bmin(x, 0, BLOCK_Z + STREET / 2 - 0.06, 1.4, 0.015, 0.12));
+      lines.add(
+        paint,
+        bmin(x, 0, -STREET / 2 - 0.06, 1.4, 0.015, 0.12),
+        bmin(x, 0, BLOCK_Z + STREET / 2 - 0.06, 1.4, 0.015, 0.12),
+      );
     }
     for (let z = -STREET - 18; z < BLOCK_Z + STREET + 18; z += 3) {
-      lines.add(paint, bmin(-STREET / 2 - 0.06, 0, z, 0.12, 0.015, 1.4), bmin(BLOCK_X + STREET / 2 - 0.06, 0, z, 0.12, 0.015, 1.4));
+      lines.add(
+        paint,
+        bmin(-STREET / 2 - 0.06, 0, z, 0.12, 0.015, 1.4),
+        bmin(BLOCK_X + STREET / 2 - 0.06, 0, z, 0.12, 0.015, 1.4),
+      );
     }
     streets.addChild(lines.build(this.stage, 'street-lines'));
     this.root.addChild(groundRoot);
@@ -503,7 +531,10 @@ export class SpikeBlock {
     // Path stones.
     const path = m.prop('path', [0.85, 0.82, 0.78], 'stone');
     for (let i = 0; i < 4; i++) {
-      p.add(path, box(place.x + 0.6 - i * 0.05, PLATE + 0.07, place.z + (1.6 - i * 0.7) * place.front.z, 0.6, 0.03, 0.4, 'stone'));
+      p.add(
+        path,
+        box(place.x + 0.6 - i * 0.05, PLATE + 0.07, place.z + (1.6 - i * 0.7) * place.front.z, 0.6, 0.03, 0.4, 'stone'),
+      );
     }
     this.addShared(p.build(this.stage, 'park'));
   }
@@ -584,7 +615,11 @@ export class SpikeBlock {
         if (rng() < 0.5) p.add(crate, box(x + 0.05, PLATE + 0.42, frontZ, 0.26, 0.24, 0.26, 'stone'));
       } else {
         p.add(pot, box(x, PLATE + 0.14, frontZ, 0.26, 0.28, 0.26, 'stone'));
-        p.add(leaves, box(x, PLATE + 0.42, frontZ, 0.34, 0.3, 0.34, 'stone'), box(x, PLATE + 0.62, frontZ, 0.2, 0.14, 0.2, 'stone'));
+        p.add(
+          leaves,
+          box(x, PLATE + 0.42, frontZ, 0.34, 0.3, 0.34, 'stone'),
+          box(x, PLATE + 0.62, frontZ, 0.2, 0.14, 0.2, 'stone'),
+        );
       }
     }
     // Stools and potted plants along the lane.

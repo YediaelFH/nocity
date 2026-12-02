@@ -228,7 +228,15 @@ export function grass(seed = 7): HTMLCanvasElement {
     }
   }
   for (let i = 0; i < 10; i++) {
-    p.set(Math.floor(rng() * 32), Math.floor(rng() * 32), pick(rng, [[240, 220, 120], [240, 170, 190], [250, 250, 240]] as Rgb[]));
+    p.set(
+      Math.floor(rng() * 32),
+      Math.floor(rng() * 32),
+      pick(rng, [
+        [240, 220, 120],
+        [240, 170, 190],
+        [250, 250, 240],
+      ] as Rgb[]),
+    );
   }
   return p.toCanvas();
 }
@@ -279,7 +287,15 @@ export function leaves(seed = 9): HTMLCanvasElement {
     p.set(cx, cy + 1, shade(c, 0.8));
   }
   for (let i = 0; i < 6; i++) {
-    p.set(Math.floor(rng() * 32), Math.floor(rng() * 32), pick(rng, [[244, 170, 196], [250, 226, 120], [250, 250, 240]] as Rgb[]));
+    p.set(
+      Math.floor(rng() * 32),
+      Math.floor(rng() * 32),
+      pick(rng, [
+        [244, 170, 196],
+        [250, 226, 120],
+        [250, 250, 240],
+      ] as Rgb[]),
+    );
   }
   return p.toCanvas();
 }
@@ -377,7 +393,13 @@ function drawRoom(rng: Rng, w: number, h: number): Cell[][] {
     for (let x = sx; x < sx + 6; x++) {
       put(x, 5, [110, 74, 50]);
       if (rng() < 0.85) {
-        const book = pick(rng, [[180, 70, 60], [70, 110, 160], [220, 180, 80], [90, 140, 90], [230, 220, 200]] as Rgb[]);
+        const book = pick(rng, [
+          [180, 70, 60],
+          [70, 110, 160],
+          [220, 180, 80],
+          [90, 140, 90],
+          [230, 220, 200],
+        ] as Rgb[]);
         put(x, 4, book);
         if (rng() < 0.6) put(x, 3, book);
       }
@@ -408,18 +430,32 @@ function drawRoom(rng: Rng, w: number, h: number): Cell[][] {
     const px = 3 + Math.floor(rng() * 2);
     put(px, h - 4, [170, 90, 60]);
     put(px + 1, h - 4, [170, 90, 60]);
-    for (const [dx, dy] of [[0, -1], [1, -1], [-1, -2], [0, -2], [1, -2], [2, -2], [0, -3], [1, -3]] as const) {
+    for (const [dx, dy] of [
+      [0, -1],
+      [1, -1],
+      [-1, -2],
+      [0, -2],
+      [1, -2],
+      [2, -2],
+      [0, -3],
+      [1, -3],
+    ] as const) {
       put(px + dx, h - 4 + dy, rng() < 0.5 ? [70, 130, 70] : [96, 156, 84]);
     }
   }
   if (rng() < 0.4) {
     // Framed picture.
     const fx = 6 + Math.floor(rng() * 3);
-    for (let y = 2; y <= 3; y++) for (let x = fx; x < fx + 3; x++) put(x, y, rng() < 0.5 ? [120, 160, 190] : [230, 200, 120]);
+    for (let y = 2; y <= 3; y++)
+      for (let x = fx; x < fx + 3; x++) put(x, y, rng() < 0.5 ? [120, 160, 190] : [230, 200, 120]);
   }
   if (rng() < 0.5) {
     // Sofa or bed.
-    const color = pick(rng, [[150, 90, 80], [90, 110, 150], [200, 180, 150]] as Rgb[]);
+    const color = pick(rng, [
+      [150, 90, 80],
+      [90, 110, 150],
+      [200, 180, 150],
+    ] as Rgb[]);
     const bx = 5 + Math.floor(rng() * 2);
     for (let x = bx; x < bx + 5; x++) {
       put(x, h - 4, color);
@@ -521,10 +557,27 @@ function drawShop(rng: Rng, kind: number, w: number, h: number): Cell[][] {
     if (x > 0 && y > 0 && x < w - 1 && y < h - 1) cells[y]![x] = { color, light };
   };
   const goods: Rgb[][] = [
-    [[200, 140, 70], [220, 170, 100], [170, 110, 60]], // bakery
-    [[180, 70, 60], [70, 110, 160], [220, 180, 80], [90, 140, 90]], // books
-    [[70, 130, 70], [96, 156, 84], [240, 170, 190]], // plants
-    [[230, 230, 220], [200, 80, 60], [240, 200, 120]], // noodle bar
+    [
+      [200, 140, 70],
+      [220, 170, 100],
+      [170, 110, 60],
+    ], // bakery
+    [
+      [180, 70, 60],
+      [70, 110, 160],
+      [220, 180, 80],
+      [90, 140, 90],
+    ], // books
+    [
+      [70, 130, 70],
+      [96, 156, 84],
+      [240, 170, 190],
+    ], // plants
+    [
+      [230, 230, 220],
+      [200, 80, 60],
+      [240, 200, 120],
+    ], // noodle bar
   ];
   const palette = goods[kind % goods.length]!;
   for (const sy of [3, 6]) {

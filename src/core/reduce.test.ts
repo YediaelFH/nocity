@@ -108,14 +108,12 @@ function keepSmallestPerId(entries: readonly Entry[]): Entry[] {
 
 /** The base set, the extra same-id entries, and two full-length shuffles of their union. */
 const duplicateScenarioArb = entrySetArb({ minEntries: 1, body: normalizedBodyArb }).chain(({ entries }) =>
-  fc
-    .array(fc.tuple(fc.constantFrom(...entries), mutationArb), { minLength: 1, maxLength: 10 })
-    .chain((picks) => {
-      const extras = picks.map(([entry, mutation]) => applyMutation(entry, mutation));
-      const all = [...entries, ...extras];
-      const permutation = fc.shuffledSubarray(all, { minLength: all.length, maxLength: all.length });
-      return fc.tuple(fc.constant(all), permutation, permutation);
-    }),
+  fc.array(fc.tuple(fc.constantFrom(...entries), mutationArb), { minLength: 1, maxLength: 10 }).chain((picks) => {
+    const extras = picks.map(([entry, mutation]) => applyMutation(entry, mutation));
+    const all = [...entries, ...extras];
+    const permutation = fc.shuffledSubarray(all, { minLength: all.length, maxLength: all.length });
+    return fc.tuple(fc.constant(all), permutation, permutation);
+  }),
 );
 
 interface OrphanScenario {
@@ -213,7 +211,6 @@ describe('reduceThreads', () => {
       { numRuns: 200 },
     );
   });
-
 
   // Feature: city-model, Property 3: For any set of entries, injecting additional entries that reuse existing id values (with equal or different content) produces the same reduced threads as the set that keeps only the lexicographically smallest serialized entry per id, regardless of input order.
   it('keeps only the smallest serialized entry per duplicate id, in any input order', () => {

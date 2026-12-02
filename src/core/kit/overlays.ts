@@ -39,12 +39,7 @@ function scaffold(frame: Frame): Box[] {
  * Materials, so a scaffold, a reopen band, the sign, and the beacon look the
  * same on every archetype.
  */
-export function buildOverlays(
-  descriptor: Descriptor,
-  frame: Frame,
-  sign: SignAnchor,
-  beaconAnchor: Vec3,
-): Box[] {
+export function buildOverlays(descriptor: Descriptor, frame: Frame, sign: SignAnchor, beaconAnchor: Vec3): Box[] {
   const boxes: Box[] = [];
   if (descriptor.floors === 1) {
     boxes.push(...scaffold(frame));

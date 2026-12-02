@@ -22,7 +22,10 @@ import {
 const coordArb = fc.double({ min: -120, max: 120, noNaN: true, noDefaultInfinity: true });
 
 /** Bonuses that occur in `LAMP_BONUS` plus arbitrary small values. */
-const bonusArb = fc.oneof(fc.constantFrom(...new Set(Object.values(LAMP_BONUS))), fc.double({ min: 0, max: 8, noNaN: true }));
+const bonusArb = fc.oneof(
+  fc.constantFrom(...new Set(Object.values(LAMP_BONUS))),
+  fc.double({ min: 0, max: 8, noNaN: true }),
+);
 
 /** One lamp with the given id. */
 function lampArb(id: number): fc.Arbitrary<PoolLamp> {
@@ -65,9 +68,7 @@ const optionsArb: fc.Arbitrary<PoolOptions> = fc.oneof(
   }),
 );
 
-type PoolOp =
-  | { kind: 'choose'; lamps: PoolLamp[]; focus: Focus }
-  | { kind: 'step'; dt: number };
+type PoolOp = { kind: 'choose'; lamps: PoolLamp[]; focus: Focus } | { kind: 'step'; dt: number };
 
 /**
  * A sequence of pool operations. Each `choose` gets a fresh lamp set, so lamps
@@ -161,50 +162,39 @@ describe('LightPool', () => {
     /** **Validates: Requirements 5.1, 3.4** */
     // The lamps and a permutation of them, so order independence is checked on the same set.
     const lampsAndShuffledArb = lampSetArb.chain((lamps) =>
-      fc.tuple(
-        fc.constant(lamps),
-        fc.shuffledSubarray(lamps, { minLength: lamps.length, maxLength: lamps.length }),
-      ),
+      fc.tuple(fc.constant(lamps), fc.shuffledSubarray(lamps, { minLength: lamps.length, maxLength: lamps.length })),
     );
     // The previous choice: ids from a wider range than the lamp ids, so it can
     // name lamps that are off, absent from the set, or not chosen any more.
-    const wantedArb = fc
-      .uniqueArray(fc.integer({ min: 0, max: 50 }), { maxLength: 20 })
-      .map((ids) => new Set(ids));
+    const wantedArb = fc.uniqueArray(fc.integer({ min: 0, max: 50 }), { maxLength: 20 }).map((ids) => new Set(ids));
     const EPS = 1e-9;
     const sorted = (s: ReadonlySet<number>) => [...s].sort((a, b) => a - b);
 
     fc.assert(
-      fc.property(
-        optionsArb,
-        lampsAndShuffledArb,
-        focusArb,
-        wantedArb,
-        (options, [lamps, shuffled], focus, wanted) => {
-          const chosen = chooseLamps(lamps, focus, wanted, options);
-          const byId = new Map(lamps.map((l) => [l.id, l]));
-          const onLamps = lamps.filter((l) => l.on);
+      fc.property(optionsArb, lampsAndShuffledArb, focusArb, wantedArb, (options, [lamps, shuffled], focus, wanted) => {
+        const chosen = chooseLamps(lamps, focus, wanted, options);
+        const byId = new Map(lamps.map((l) => [l.id, l]));
+        const onLamps = lamps.filter((l) => l.on);
 
-          // At most budget lamps, and the budget is filled when enough lamps are on.
-          expect(chosen.size).toBeLessThanOrEqual(options.budget);
-          expect(chosen.size).toBe(Math.min(options.budget, onLamps.length));
+        // At most budget lamps, and the budget is filled when enough lamps are on.
+        expect(chosen.size).toBeLessThanOrEqual(options.budget);
+        expect(chosen.size).toBe(Math.min(options.budget, onLamps.length));
 
-          // Every chosen lamp exists in the set and is on.
-          for (const id of chosen) expect(byId.get(id)?.on).toBe(true);
+        // Every chosen lamp exists in the set and is on.
+        for (const id of chosen) expect(byId.get(id)?.on).toBe(true);
 
-          // The input order does not change the result.
-          expect(sorted(chooseLamps(shuffled, focus, wanted, options))).toEqual(sorted(chosen));
+        // The input order does not change the result.
+        expect(sorted(chooseLamps(shuffled, focus, wanted, options))).toEqual(sorted(chosen));
 
-          // No excluded on-lamp beats an included one by more than the hold margin.
-          for (const out of onLamps) {
-            if (chosen.has(out.id)) continue;
-            const outScore = score(out, focus);
-            for (const id of chosen) {
-              expect(outScore).toBeGreaterThanOrEqual(score(byId.get(id)!, focus) - options.hold - EPS);
-            }
+        // No excluded on-lamp beats an included one by more than the hold margin.
+        for (const out of onLamps) {
+          if (chosen.has(out.id)) continue;
+          const outScore = score(out, focus);
+          for (const id of chosen) {
+            expect(outScore).toBeGreaterThanOrEqual(score(byId.get(id)!, focus) - options.hold - EPS);
           }
-        },
-      ),
+        }
+      }),
       { numRuns: 200 },
     );
   });

@@ -18,13 +18,7 @@ export const PALETTE_COUNT = 6;
 /** Number of neon accent colors the renderer provides. */
 export const ACCENT_COUNT = 5;
 
-export type Archetype =
-  | 'shophouse'
-  | 'apartment'
-  | 'cafe'
-  | 'slim-tower'
-  | 'garden-house'
-  | 'market-stack';
+export type Archetype = 'shophouse' | 'apartment' | 'cafe' | 'slim-tower' | 'garden-house' | 'market-stack';
 
 /**
  * Archetypes in draw order. The size and order are locked (decision #27):

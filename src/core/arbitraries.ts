@@ -65,9 +65,7 @@ const plainTextArb = fc.string({ unit: 'grapheme-ascii', minLength: 1, maxLength
 export const textArb: fc.Arbitrary<string> = fc.oneof(
   fc.constantFrom(...TRICKY_TEXT),
   plainTextArb,
-  fc
-    .tuple(fc.constantFrom(...TRICKY_TEXT), plainTextArb)
-    .map(([tricky, plain]) => `${tricky} ${plain}`),
+  fc.tuple(fc.constantFrom(...TRICKY_TEXT), plainTextArb).map(([tricky, plain]) => `${tricky} ${plain}`),
 );
 
 /** A non-empty identifier (`id`, `thread`): slug-like values plus tricky strings. */
@@ -130,12 +128,7 @@ export function formatCreated(
 
 /** A `created` value: random instant, random offset (`Z` or `±HH:MM`), random precision. */
 export const createdArb: fc.Arbitrary<string> = fc
-  .tuple(
-    epochArb,
-    offsetMinutesArb,
-    fc.constantFrom<CreatedPrecision>('minutes', 'seconds', 'millis'),
-    fc.boolean(),
-  )
+  .tuple(epochArb, offsetMinutesArb, fc.constantFrom<CreatedPrecision>('minutes', 'seconds', 'millis'), fc.boolean())
   .map(([epoch, offset, precision, zeroAsZ]) => formatCreated(epoch, offset, precision, zeroAsZ));
 
 const PRECISION_MS: Record<CreatedPrecision, number> = { minutes: 60_000, seconds: 1_000, millis: 1 };
@@ -171,7 +164,7 @@ export const BODY_LINES: readonly string[] = [
   "## What's your best guess right now?",
   'Maybe the discount campaign.',
   '## What would change your mind?',
-  '## What\'s the smallest way to test it?',
+  "## What's the smallest way to test it?",
   '---',
   '--- not a delimiter',
   'id: looks-like-front-matter',
@@ -292,10 +285,7 @@ export const tiedCreatedArb: fc.Arbitrary<string> = fc
  * Lots on the 3×3 block around tile (1, 1), the first tile area (0, 0) fills.
  * Explicit lots drawn here collide often with each other and with auto-placed threads.
  */
-export const tightLotArb: fc.Arbitrary<Lot> = fc.tuple(
-  fc.integer({ min: 0, max: 2 }),
-  fc.integer({ min: 0, max: 2 }),
-);
+export const tightLotArb: fc.Arbitrary<Lot> = fc.tuple(fc.integer({ min: 0, max: 2 }), fc.integer({ min: 0, max: 2 }));
 
 export interface EntrySetOptions {
   /** Smallest thread pool size. Default 1. */
@@ -342,14 +332,13 @@ export function entrySetArb(options: EntrySetOptions = {}): fc.Arbitrary<EntrySe
     body,
     district,
   } = options;
-  return fc
-    .uniqueArray(idArb, { minLength: minThreads, maxLength: maxThreads })
-    .chain((threadPool) =>
-      fc
-        .uniqueArray(
-          entryArb({ thread: fc.constantFrom(...threadPool), event, created, lot, body, district }),
-          { minLength: minEntries, maxLength: maxEntries, selector: (entry) => entry.id },
-        )
-        .map((entries) => ({ threadPool, entries })),
-    );
+  return fc.uniqueArray(idArb, { minLength: minThreads, maxLength: maxThreads }).chain((threadPool) =>
+    fc
+      .uniqueArray(entryArb({ thread: fc.constantFrom(...threadPool), event, created, lot, body, district }), {
+        minLength: minEntries,
+        maxLength: maxEntries,
+        selector: (entry) => entry.id,
+      })
+      .map((entries) => ({ threadPool, entries })),
+  );
 }

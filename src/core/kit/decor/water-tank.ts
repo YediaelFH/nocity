@@ -16,11 +16,23 @@ const waterTank: DecorationModule = {
       boxes.push(p.box(left + x * size, 0, back + size * 0.1, size * 0.15, height * 0.18, size * 0.8, 'stone'));
     }
     // Metal hoops project past the timber staves, below a shallow lid and hatch.
-    boxes.push(p.box(left + size * 0.04, height * 0.18, back + size * 0.04, size * 0.92, height * 0.7, size * 0.92, 'wood'));
+    boxes.push(
+      p.box(left + size * 0.04, height * 0.18, back + size * 0.04, size * 0.92, height * 0.7, size * 0.92, 'wood'),
+    );
     for (const y of [0.28, 0.72, 0.88]) {
       boxes.push(p.box(left, height * y, back, size, height * 0.045, size, 'metal'));
     }
-    boxes.push(p.box(left + size * 0.28, height * 0.925, back + size * 0.28, size * 0.44, height * 0.075, size * 0.44, 'shutter'));
+    boxes.push(
+      p.box(
+        left + size * 0.28,
+        height * 0.925,
+        back + size * 0.28,
+        size * 0.44,
+        height * 0.075,
+        size * 0.44,
+        'shutter',
+      ),
+    );
     return boxes;
   },
 };

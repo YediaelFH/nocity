@@ -25,16 +25,12 @@ const HALF = TILE_SIZE / 2;
 
 function validBox(b: Box): boolean {
   const values = [b.x, b.y, b.z, b.w, b.h, b.d];
-  return (
-    values.every(Number.isFinite) && b.w > 0 && b.h > 0 && b.d > 0 && MATERIAL_IDS.includes(b.material)
-  );
+  return values.every(Number.isFinite) && b.w > 0 && b.h > 0 && b.d > 0 && MATERIAL_IDS.includes(b.material);
 }
 
 function inTile(b: { x: number; z: number; w: number; d: number; y: number; h: number }): boolean {
   return (
-    Math.abs(b.x) + b.w / 2 <= HALF + EPSILON &&
-    Math.abs(b.z) + b.d / 2 <= HALF + EPSILON &&
-    b.y - b.h / 2 >= -EPSILON
+    Math.abs(b.x) + b.w / 2 <= HALF + EPSILON && Math.abs(b.z) + b.d / 2 <= HALF + EPSILON && b.y - b.h / 2 >= -EPSILON
   );
 }
 
@@ -149,7 +145,10 @@ describe.each(registry.archetypes.map((module) => [module.id, module] as const))
           });
           for (const slot of slots.roof) {
             const s = slotBox(slot);
-            expect(inTile(s) && inBand(s, roofBase, roofBase + ROOF_MAX_HEIGHT), `roof slot ${JSON.stringify(slot)}`).toBe(true);
+            expect(
+              inTile(s) && inBand(s, roofBase, roofBase + ROOF_MAX_HEIGHT),
+              `roof slot ${JSON.stringify(slot)}`,
+            ).toBe(true);
           }
         }),
         RUNS,
