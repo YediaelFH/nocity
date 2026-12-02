@@ -23,3 +23,5 @@ Thumbs.db
 !.vscode/extensions.json
 
 # Note: .kiro/ is intentionally tracked. Do not add it here.
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
