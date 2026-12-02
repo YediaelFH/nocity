@@ -28,7 +28,7 @@ Every push to `main` runs the tests, builds the app, and deploys it to GitHub Pa
 
 ## Built with Kiro
 
-This repository keeps its Kiro artifacts in [`.kiro/`](.kiro): steering files, specs, and hooks. The decision log is in [`docs/decisions.md`](docs/decisions.md) and the implementation plan is in [`docs/implementation-plan.md`](docs/implementation-plan.md).
+This repository keeps its Kiro artifacts in [`.kiro/`](.kiro): steering files, specs, and hooks. The decision log is in [`docs/decisions.md`](docs/decisions.md) and the implementation plan is in [`docs/implementation-plan.md`](docs/implementation-plan.md). The development workflow, verification loop, and tooling are documented in [`docs/technical-development.md`](docs/technical-development.md).
 
 ## License
 
