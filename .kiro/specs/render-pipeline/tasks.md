@@ -1,5 +1,7 @@
 # Implementation Plan: Render Pipeline
 
+**Paused:** Do not schedule this batch. Existing task state and evidence remain as recorded; reassess against the new scene before any decision to resume.
+
 ## Overview
 
 This plan replaces the visual spike's `src/render/stage.ts` with the governed pipeline from `design.md`, one measurable change at a time. Task 1 builds the Benchmark_Tool and captures the Spike_Baseline before anything in the pipeline changes. The next tasks land the largest frame-rate wins first, in the order the research measured them (`docs/research/graphics-findings.md`): the Real_Light pool (Forward 11.9 → 4.4 ms at 60 buildings), static batching (CPU 17.6 → 5.75 ms), baked AO replacing SSAO (−2.2 ms), fog tuning (4.1 → 1.9 ms), and the shadow schedule (blend p95 33.3 → 16.8 ms). Warm-up, material motion, render on demand, and cleanup follow. Every task leaves the spike page, `?gallery`, and `?bench` working.

@@ -1,5 +1,7 @@
 # Implementation Plan: City Model
 
+**Delivery:** Keep these task records intact. Future product work is scoped in the [implementation roadmap](../../../docs/implementation-plan.md#hackathon-roadmap), not appended here as cross-feature tasks.
+
 ## Overview
 
 This plan builds the pure `src/core` city model in the one-way data-flow order from the design: entry types, hash and PRNG, spiral, parser and serializer, thread reducer, lot resolver, descriptor generator, then the public surface and sample fixtures. Each step lands with its tests so a regression shows up in the step that caused it.

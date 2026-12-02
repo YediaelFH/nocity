@@ -4,6 +4,13 @@ inclusion: always
 
 # Tech stack and conventions
 
+## Current production scope
+
+Use the PlayCanvas npm engine, not the PlayCanvas Editor. Retain WebGPU with WebGL 2 fallback, pure TypeScript in `src/core`, and local Markdown as the source of truth.
+
+- Start with programmatically authored modular assets. The old browser-generated-only rule describes the spike; it does not forbid offline-authored or licensed assets packed with the app. This does not authorize image generation, remote asset service dependencies, or new runtime dependencies.
+- The exact narrow-FOV spike preset and legacy effect settings are not production constraints. The old `render-pipeline` batch stays paused; measure the new scene before adopting more of its techniques.
+
 ## Stack
 
 - **Build:** Vite, TypeScript in strict mode, vanilla DOM (no UI framework).

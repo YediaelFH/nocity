@@ -5,6 +5,16 @@ fileMatchPattern: 'src/render/**'
 
 # Visual style
 
+## Current art direction
+
+This section takes precedence over the spike-era rules below for geometry, pixel style, palette and sign styling, family count, layout, camera presets, time and weather schedules, and effects. The older sections remain references, not active release requirements where superseded.
+
+- The North Star is a reference for warmth, human scale, depth, materials, and a lived-in place. Do not reduce it to one camera angle or treat its full fidelity as a release gate. Pixel and blocky styles are optional, not required.
+- Compose a whole place even when it has no notes. Keep the overview useful as a map and close views intimate. Front, side, rear, and roof should make architectural sense without all using the same level of decoration.
+- Café and apartment should read as distinct, complete families at the first stage. Show convincing interior depth through prominent openings without requiring walkable interiors. Keep ambient elements distinguishable from note-state markers.
+- Keep time and weather ambient. A readable neutral and warm scene matters before additional presets or automated transitions.
+- Review actual browser motion and views across angles, scales, and lighting with the owner before expanding visual asset production; geometry and build checks do not establish artistic quality.
+
 ## Target
 
 A cozy neon city that feels lived-in and calm. Warm windows, small shops, plants, and lanterns, with neon as an accent rather than the main mood. The city moves through four times of day and changing weather. High fidelity that balances realism and pixel art. Never a flat, lifeless low-poly look, and never a screen-wide "censored" pixelation.

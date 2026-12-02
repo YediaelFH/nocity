@@ -1,5 +1,7 @@
 # Requirements Document
 
+**Paused:** Keep this spec and its benchmark evidence as the original rendering baseline. The [implementation roadmap](../../../docs/implementation-plan.md#hackathon-roadmap) may reuse applicable components but does not schedule the remaining Render Pipeline batch.
+
 ## Introduction
 
 The Render Pipeline is the shared rendering foundation for the city and the `?gallery` page: the graphics device, the camera effects, lighting, shadows, atmosphere, weather effects, quality tiers, and the way textures and meshes are prepared for the GPU. It lives in `src/render/` and replaces the visual spike's `stage.ts` as the governed implementation (decision #36).

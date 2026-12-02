@@ -1,5 +1,7 @@
 # Design Document
 
+**Reassessment:** Keep this design for the box kit and gallery. The alternative production assembly and asset boundaries in the [reassessment record](../../../docs/research/fundamental-reassessment.md) are not yet this kit's replacement contract.
+
 ## Overview
 
 The Building Kit sits between the City Model and the renderer:

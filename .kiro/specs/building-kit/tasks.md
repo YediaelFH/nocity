@@ -1,5 +1,7 @@
 # Implementation Plan: Building Kit
 
+**Delivery:** The unchecked legacy visual tasks are paused, not deleted or marked complete. See the [implementation roadmap](../../../docs/implementation-plan.md#two-architectural-growth-models) before opening replacement work.
+
 ## Overview
 
 This plan builds the kit contract first (types, seeds, registry, overlays, Assembler, contract tests), then the renderer side (box mesher and gallery), then the remaining archetype and decoration modules. After task 12, each module task is independent: it adds one file, or a few, in `src/core/kit/archetypes/` or `src/core/kit/decor/`, and the contract tests check it automatically.

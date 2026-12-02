@@ -4,6 +4,15 @@ inclusion: always
 
 # Product: Nocity
 
+## Current direction
+
+The [reassessment decisions](../../docs/decisions.md#playable-city-reassessment) take precedence over the legacy scaffold, one-entry/one-floor and marked-floor rules below. Those rules describe the spike; they are not active product requirements.
+
+- Nocity is a personal thinking place that feels complete and comfortable at zero notes. Ambient space and note buildings share one world, and comfort never depends on writing.
+- A selectable note building still means one thread. Café and apartment are the initial families. They start as recognizable, complete places and have different ways to grow. Growth can show that a thought has developed; size and decoration do not rank ideas or count entries exactly.
+- History, reopen events, and current understanding remain readable independently of architecture. Any explained marker means only an explicit understanding action; a title sign never exposes the body of a note.
+- Preserve location, facing, identity, and landmarks during ordinary growth. The known conflicting historical import case is a boundary of the legacy implementation, not permission to silently move the user's city.
+
 ## One-liner
 
 **Notes that build a city.** Each thought becomes a building in a cozy neon city that moves through morning, midday, dusk, and night. Returning to it adds floors. Explaining it lights a rooftop beacon. Notes are plain Markdown files, and the game engine rebuilds the city from them.

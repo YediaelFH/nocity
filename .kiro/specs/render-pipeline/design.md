@@ -1,5 +1,7 @@
 # Design Document: Render Pipeline
 
+**Paused:** The measurements, chosen techniques, and target scene below describe the original batch. Re-evaluate applicable techniques against the [release route](../../../docs/implementation-plan.md#release-and-submission) before considering resumption.
+
 ## Overview
 
 The Render Pipeline replaces the visual spike's `src/render/stage.ts` with a governed rendering foundation for the city and the `?gallery` page. It keeps the spike's look (pixel materials and shapes, full-resolution light, decisions #9 and #31) and changes how that look is paid for.

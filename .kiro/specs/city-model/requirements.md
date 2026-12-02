@@ -1,5 +1,7 @@
 # Requirements Document
 
+**Reassessment:** The Markdown schema, thread reduction, and deterministic resolver remain the core baseline. Floor/scaffold visualization below describes the legacy spike, not a requirement for new product features. The [reassessment record](../../../docs/research/fundamental-reassessment.md) records the reopen and import findings; confirm new behavior in its owning spec.
+
 ## Introduction
 
 The City Model is the pure logic core of Nocity. It turns plain Markdown notes into a deterministic description of a city, with no rendering, storage, or UI concerns. It lives in `src/core` and follows the project rule that this layer is pure TypeScript: no DOM, no PlayCanvas, no IndexedDB, no `Date.now()`, and no `Math.random()`. All randomness comes from a seeded pseudo-random number generator fed a hash of a stable identifier.

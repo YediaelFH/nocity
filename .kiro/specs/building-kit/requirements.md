@@ -1,5 +1,7 @@
 # Requirements Document
 
+**Reassessment:** This contract continues to govern the existing box kit and gallery. It is not a gate for new production assets. Keep the kit and completed work as the baseline; confirm the new contract only when the [architectural growth capability](../../../docs/implementation-plan.md#two-architectural-growth-models) enters spec review.
+
 ## Introduction
 
 The Building Kit turns one building Descriptor from the City Model into a list of axis-aligned boxes. The renderer merges those boxes into meshes. The kit lives in `src/core/kit/` and follows the `src/core` rules: pure TypeScript, no DOM, no PlayCanvas, no IndexedDB, no `Date.now()`, and no `Math.random()`.

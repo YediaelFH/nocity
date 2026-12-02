@@ -1,5 +1,7 @@
 # Design Document
 
+**Reassessment:** The original design below documents the current core and its spike outputs. The [reassessment record](../../../docs/research/fundamental-reassessment.md) distinguishes the verified boundaries of that design from proposed product behavior.
+
 ## Overview
 
 The City Model is the pure logic core of Nocity. It transforms plain Markdown notes into a deterministic description of a cozy neon city, with no rendering, storage, or UI concerns. It lives entirely in `src/core` and obeys the project rule that this layer is pure TypeScript: no DOM, no PlayCanvas, no IndexedDB, no `Date.now()`, and no `Math.random()`. All randomness comes from a seeded pseudo-random number generator (mulberry32) fed a 32-bit FNV-1a hash of a stable thread identifier.

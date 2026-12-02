@@ -1,8 +1,43 @@
-# Implementation plan: Nocity (Direction A, "City of open questions")
+# Implementation plan: Nocity
 
 Deadline: Devpost submission before **Saturday, December 5, 2026, 05:00 WIB**. Target: submit on the evening of December 4.
 
 Product context lives in [`.kiro/steering/product.md`](../.kiro/steering/product.md). Decisions and their reasons live in [`decisions.md`](decisions.md).
+
+## Hackathon roadmap
+
+The [approved direction](decisions.md#playable-city-reassessment) and [reassessment evidence](research/fundamental-reassessment.md) replace the old delivery order. This is a release plan, not an executable Kiro spec. Open or revise one spec only when its feature is ready. Review requirements, design, and tasks separately, then implement and verify. The remaining `render-pipeline` batch is paused.
+
+### Functional PKM
+
+1. **First Feature Spec candidate: `thought-capture`.** From the primary app page, capture and save a thought as local Markdown, then find and read it after reload. Prove this from a fresh browser without a completed 3D renderer. Minimal persistence and a way to find the note are part of the capability; import/export, continuation, explanation, reopening, and architectural growth are not.
+2. **Next capabilities:** build on stored Markdown to support returning to and developing a thread, including dated history and independent explain/reopen status. Then prove transfer of Markdown and a non-conflicting round trip. Agree on the handling of unsafe imports before exposing that path; the [historical conflict and reopen findings](research/fundamental-reassessment.md#verified-findings) must not be mistaken for solved legacy issues.
+
+### Cohesive opening place
+
+Build one place that feels inhabited before it contains a note. Give it a recognizable route and landmark, a meaningful side or rear space, and a readable overview. Integrated near views keep those same spatial relationships. **Dependency:** the functional note flow comes first; this work should not wait for the full asset catalog or advanced effects.
+
+### Two architectural growth models
+
+Integrate café and apartment in that same place. Both start as complete, recognizable buildings. Prove one meaningful physical change per family without moving the building's entrance, neighbors, or surrounding landmarks. Knowledge history remains complete independently of physical growth. **Dependency:** the shared scene and thread-action contract; review the [proposed mechanisms](research/fundamental-reassessment.md#proposed-decisions--not-approved) only when their feature is ready.
+
+### Integrated playtest
+
+**Release integration target, not a spec:** a fresh visitor can first enjoy an empty place, capture and return to a thought, develop or reopen it, and restore a non-conflicting Markdown export. An explicit sample route should let a judge experience both growth models without writing many notes. Use one URL, normal controls, and one environment. No developer-only route or narration.
+
+**Minimum shippable quality:** plausible proportions, distinct family silhouettes, coherent sides and roof, an oblique café close-up with visible interior depth, and an orbit that does not pass through neighbors. Use Playwright CLI on the same scene from overview, street, front, side, rear, roof, and near angles, under neutral and warm light. Review empty, initial, and grown states with the owner before expanding asset production. Build success and geometry tests do not approve art.
+
+Keep correctness checks in the owning specs: deterministic history and import outcomes in the note features, and stable anchors and bounded repeatable assembly in architectural growth. The integrated playtest complements those tests; it does not replace them.
+
+### Release and submission
+
+Exercise the public release from a fresh logged-out browser, verify the standalone core flow and WebGL 2 fallback, and measure load time, orbit frame pacing, and growth hitches on the reference laptop. Keep the legacy High target (16.7 ms median / 20 ms p95) as a comparison and report gaps, not as a claim about the new scene. Prepare the playable link, repository/license, disclosures, and public video under three minutes. Target the evening of December 4; the Devpost deadline remains December 5 at 05:00 WIB.
+
+**Cut order:** trim automatic weather, expensive effects, decorative breadth, extra interior detail, and recommendations beyond basic note retrieval before cutting core PKM, Markdown round trip, the two recognizable growth examples, or independent playtest. Add enhancements only after the release path is ready. Long-term North Star fidelity, more families, branching growth, and walkable interiors are not release gates.
+
+## Historical plan before the reassessment
+
+The following architecture sketch, milestones, deadlines, and cut order document the earlier plan. Reuse components and evidence where appropriate; do not treat this section as the active backlog.
 
 ## Architecture
 

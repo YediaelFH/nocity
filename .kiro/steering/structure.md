@@ -4,6 +4,10 @@ inclusion: always
 
 # Repository structure
 
+## Production data flow
+
+Keep dependencies one way. Knowledge history and lot allocation supply data to a deterministic building assembly; the renderer turns assembly output into visuals. The descriptor-to-box path below describes the legacy spike and is not a required production format. Ordinary visual improvements must not require changes to knowledge data, lot allocation, or the growth behavior.
+
 ```
 .kiro/
   steering/        Always-on context for Kiro
