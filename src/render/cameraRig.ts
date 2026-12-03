@@ -6,6 +6,8 @@
  */
 import { Vec3 } from 'playcanvas';
 import type { Entity } from 'playcanvas';
+import { poseIsClear, resolveCameraMotion } from './cameraClearance';
+import type { CameraMotionOptions, CameraMotionResult, CameraStateLike, ProtectedVolume } from './cameraClearance';
 
 export interface CameraState {
   target: Vec3;
@@ -18,6 +20,12 @@ export interface CameraRigOptions {
   minDistance: number;
   maxDistance: number;
   initial: CameraState;
+  /**
+   * Returns the protected building volumes the camera must stay outside of.
+   * Defaults to none, which preserves the unobstructed behaviour of existing
+   * pages and tests.
+   */
+  protectedVolumes?: () => readonly ProtectedVolume[];
 }
 
 /** Narrow FOV far away (`visual-style.md`). */
@@ -61,6 +69,7 @@ export class CameraRig {
   private tapStart: { id: number; x: number; y: number; t: number } | undefined;
   private flying = false;
   private lastReportedDistance = 0;
+  private volumeProvider: () => readonly ProtectedVolume[];
 
   constructor(
     private readonly camera: Entity,
@@ -70,8 +79,27 @@ export class CameraRig {
     const clone = (s: CameraState): CameraState => ({ ...s, target: s.target.clone() });
     this.current = clone(options.initial);
     this.desired = clone(options.initial);
+    this.volumeProvider = options.protectedVolumes ?? (() => []);
     this.bindInput();
     this.place();
+  }
+
+  /**
+   * Replaces the protected volumes, either with a fixed list or a provider
+   * consulted on every motion so scene changes apply immediately. Use before
+   * publishing an occupied site and re-check `isExteriorPoseClear` afterwards.
+   */
+  setProtectedVolumes(volumes: readonly ProtectedVolume[] | (() => readonly ProtectedVolume[])): void {
+    this.volumeProvider = typeof volumes === 'function' ? volumes : () => volumes;
+  }
+
+  /**
+   * True when `state` (default: the current pose) keeps the near-plane envelope
+   * outside every protected volume. Call this before publishing a scene change
+   * that could enclose the camera.
+   */
+  isExteriorPoseClear(state: CameraState = this.current): boolean {
+    return poseIsClear(state, this.volumeProvider(), this.clearanceOptions());
   }
 
   /** Moves smoothly to `state` (slower than direct input). */
@@ -91,10 +119,10 @@ export class CameraRig {
   /** Jumps to `state` without animation. */
   jumpTo(state: Partial<CameraState>): void {
     this.flyTo(state);
-    this.current.target.copy(this.desired.target);
-    this.current.yaw = this.desired.yaw;
-    this.current.pitch = this.desired.pitch;
-    this.current.distance = this.desired.distance;
+    const resolved = this.resolve(this.current, this.desired);
+    this.assignState(this.current, resolved.state);
+    // Leave the wanted pose on the safe side, so further input moves away.
+    if (!resolved.accepted) this.assignState(this.desired, this.current);
     this.flying = false;
     this.place();
   }
@@ -103,15 +131,47 @@ export class CameraRig {
     const k = 1 - Math.exp(-dt * (this.flying ? 2.6 : 12));
     const c = this.current;
     const d = this.desired;
-    c.target.lerp(c.target, d.target, k);
-    c.yaw += (d.yaw - c.yaw) * k;
-    c.pitch += (d.pitch - c.pitch) * k;
-    // Zoom in log space, so it feels even at every distance.
-    c.distance = Math.exp(Math.log(c.distance) + (Math.log(d.distance) - Math.log(c.distance)) * k);
+    const next: CameraState = {
+      target: new Vec3().lerp(c.target, d.target, k),
+      yaw: c.yaw + (d.yaw - c.yaw) * k,
+      pitch: c.pitch + (d.pitch - c.pitch) * k,
+      // Zoom in log space, so it feels even at every distance.
+      distance: Math.exp(Math.log(c.distance) + (Math.log(d.distance) - Math.log(c.distance)) * k),
+    };
+    const resolved = this.resolve(c, next);
+    this.assignState(c, resolved.state);
+    if (!resolved.accepted) {
+      // Keep a usable exterior pose: stop at the last clear segment and park
+      // the wanted pose there, so the next user input is relative to safety.
+      this.assignState(d, c);
+      this.flying = false;
+    }
     if (this.flying && Math.abs(d.distance - c.distance) < 0.05 && c.target.distance(d.target) < 0.02) {
       this.flying = false;
     }
     this.place();
+  }
+
+  /** Runs a state change through the clearance policy. */
+  private resolve(from: CameraStateLike, to: CameraStateLike): CameraMotionResult {
+    const volumes = this.volumeProvider();
+    if (volumes.length === 0) return { accepted: true, fraction: 1, state: to };
+    return resolveCameraMotion(from, to, volumes, this.clearanceOptions());
+  }
+
+  private clearanceOptions(): CameraMotionOptions {
+    return {
+      nearClip: this.camera.camera?.nearClip ?? 0.5,
+      aspect: this.canvas.clientHeight > 0 ? this.canvas.clientWidth / this.canvas.clientHeight : 1,
+      fovAtDistance: fovFor,
+    };
+  }
+
+  private assignState(destination: CameraState, source: CameraStateLike): void {
+    destination.target.set(source.target.x, source.target.y, source.target.z);
+    destination.yaw = source.yaw;
+    destination.pitch = source.pitch;
+    destination.distance = source.distance;
   }
 
   private place(): void {
