@@ -1,0 +1,652 @@
+{
+  "source": "city-blockout",
+  "tier": "high",
+  "city": "Nocity initial forms (review-only caf\u00e9 and apartment through the B boundary)",
+  "url": "http://127.0.0.1:44891/nocity/",
+  "gitSha": "a1b26d80d69463d5e2801f578c36b87046f0238a",
+  "updatedAt": "2026-12-03T22:22:13.162Z",
+  "viewport": {
+    "width": 1366,
+    "height": 768,
+    "deviceScaleFactor": 1
+  },
+  "settleMs": 1500,
+  "scene": "city-assembly-forms",
+  "gate": "03-architecture-material",
+  "run": "forms-authorized-20261204-052208",
+  "noteBinding": "none",
+  "reviewLayer": "review-only initial forms from the B assemblers at the approved caf\u00e9 and apartment sites; intent initial only",
+  "lights": [
+    "midday-clear",
+    "dusk-clear"
+  ],
+  "reviewData": "forms.json",
+  "shots": {
+    "neutral-forms-overview": {
+      "view": "neutral-forms-overview",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "formsOverview",
+      "family": "both",
+      "purpose": "Both initial forms in the approved neighborhood overview",
+      "camera": {
+        "target": {
+          "x": 5.5,
+          "y": 2.8,
+          "z": 2.6
+        },
+        "yaw": 180,
+        "pitch": 52,
+        "distance": 40
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-forms-overview.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-forms-street": {
+      "view": "neutral-forms-street",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "formsStreet",
+      "family": "both",
+      "purpose": "Both initial forms from the north street frontage",
+      "camera": {
+        "target": {
+          "x": 6,
+          "y": 2.2,
+          "z": 3
+        },
+        "yaw": 180,
+        "pitch": 24,
+        "distance": 9.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-forms-street.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-cafe-front": {
+      "view": "neutral-cafe-front",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "family": "cafe",
+      "purpose": "Caf\u00e9 front and sidewalk approach",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-cafe-front.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-cafe-side": {
+      "view": "neutral-cafe-side",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "probeOblique",
+      "family": "cafe",
+      "purpose": "Caf\u00e9 oblique side mass",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-cafe-side.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-cafe-rear": {
+      "view": "neutral-cafe-rear",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "proofRear",
+      "family": "cafe",
+      "purpose": "Caf\u00e9 rear from the lane side",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 2.8
+        },
+        "yaw": 335,
+        "pitch": 32,
+        "distance": 12
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-cafe-rear.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-cafe-roof": {
+      "view": "neutral-cafe-roof",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "probeRoof",
+      "family": "cafe",
+      "purpose": "Caf\u00e9 roof from above",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-cafe-roof.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-cafe-near": {
+      "view": "neutral-cafe-near",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "cafeDepth",
+      "family": "cafe",
+      "purpose": "Caf\u00e9 oblique close-up through the frontage opening into shallow depth",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2
+        },
+        "yaw": 208,
+        "pitch": 12,
+        "distance": 7
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-cafe-near.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-apartment-front": {
+      "view": "neutral-apartment-front",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "apartmentFront",
+      "family": "apartment",
+      "purpose": "Apartment front, entrance and sidewalk approach",
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 3,
+          "z": 2.8
+        },
+        "yaw": 180,
+        "pitch": 20,
+        "distance": 8.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-apartment-front.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-apartment-side": {
+      "view": "neutral-apartment-side",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "apartmentSide",
+      "family": "apartment",
+      "purpose": "Apartment side mass and side windows",
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 3.7,
+          "z": 2.4
+        },
+        "yaw": 245,
+        "pitch": 16,
+        "distance": 15
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-apartment-side.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-apartment-rear": {
+      "view": "neutral-apartment-rear",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "apartmentRear",
+      "family": "apartment",
+      "purpose": "Apartment rear from the lane side",
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 3.4,
+          "z": 2.8
+        },
+        "yaw": 300,
+        "pitch": 28,
+        "distance": 14
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-apartment-rear.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-apartment-roof": {
+      "view": "neutral-apartment-roof",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "apartmentRoof",
+      "family": "apartment",
+      "purpose": "Apartment roof, stair head, tank and vents",
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 7.2,
+          "z": 2.4
+        },
+        "yaw": 180,
+        "pitch": 55,
+        "distance": 9
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-apartment-roof.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-apartment-near": {
+      "view": "neutral-apartment-near",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "apartmentNear",
+      "family": "apartment",
+      "purpose": "Apartment near front and residential entrance",
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 3.2,
+          "z": 2.2
+        },
+        "yaw": 200,
+        "pitch": 14,
+        "distance": 8.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-apartment-near.png",
+      "deviceType": "webgpu"
+    },
+    "warm-forms-overview": {
+      "view": "warm-forms-overview",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "formsOverview",
+      "family": "both",
+      "purpose": "Both initial forms in the approved neighborhood overview",
+      "camera": {
+        "target": {
+          "x": 5.5,
+          "y": 2.8,
+          "z": 2.6
+        },
+        "yaw": 180,
+        "pitch": 52,
+        "distance": 40
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-forms-overview.png",
+      "deviceType": "webgpu"
+    },
+    "warm-forms-street": {
+      "view": "warm-forms-street",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "formsStreet",
+      "family": "both",
+      "purpose": "Both initial forms from the north street frontage",
+      "camera": {
+        "target": {
+          "x": 6,
+          "y": 2.2,
+          "z": 3
+        },
+        "yaw": 180,
+        "pitch": 24,
+        "distance": 9.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-forms-street.png",
+      "deviceType": "webgpu"
+    },
+    "warm-cafe-front": {
+      "view": "warm-cafe-front",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "family": "cafe",
+      "purpose": "Caf\u00e9 front and sidewalk approach",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-cafe-front.png",
+      "deviceType": "webgpu"
+    },
+    "warm-cafe-side": {
+      "view": "warm-cafe-side",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "probeOblique",
+      "family": "cafe",
+      "purpose": "Caf\u00e9 oblique side mass",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-cafe-side.png",
+      "deviceType": "webgpu"
+    },
+    "warm-cafe-rear": {
+      "view": "warm-cafe-rear",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "proofRear",
+      "family": "cafe",
+      "purpose": "Caf\u00e9 rear from the lane side",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 2.8
+        },
+        "yaw": 335,
+        "pitch": 32,
+        "distance": 12
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-cafe-rear.png",
+      "deviceType": "webgpu"
+    },
+    "warm-cafe-roof": {
+      "view": "warm-cafe-roof",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "probeRoof",
+      "family": "cafe",
+      "purpose": "Caf\u00e9 roof from above",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-cafe-roof.png",
+      "deviceType": "webgpu"
+    },
+    "warm-cafe-near": {
+      "view": "warm-cafe-near",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "cafeDepth",
+      "family": "cafe",
+      "purpose": "Caf\u00e9 oblique close-up through the frontage opening into shallow depth",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2
+        },
+        "yaw": 208,
+        "pitch": 12,
+        "distance": 7
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-cafe-near.png",
+      "deviceType": "webgpu"
+    },
+    "warm-apartment-front": {
+      "view": "warm-apartment-front",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "apartmentFront",
+      "family": "apartment",
+      "purpose": "Apartment front, entrance and sidewalk approach",
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 3,
+          "z": 2.8
+        },
+        "yaw": 180,
+        "pitch": 20,
+        "distance": 8.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-apartment-front.png",
+      "deviceType": "webgpu"
+    },
+    "warm-apartment-side": {
+      "view": "warm-apartment-side",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "apartmentSide",
+      "family": "apartment",
+      "purpose": "Apartment side mass and side windows",
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 3.7,
+          "z": 2.4
+        },
+        "yaw": 245,
+        "pitch": 16,
+        "distance": 15
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-apartment-side.png",
+      "deviceType": "webgpu"
+    },
+    "warm-apartment-rear": {
+      "view": "warm-apartment-rear",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "apartmentRear",
+      "family": "apartment",
+      "purpose": "Apartment rear from the lane side",
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 3.4,
+          "z": 2.8
+        },
+        "yaw": 300,
+        "pitch": 28,
+        "distance": 14
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-apartment-rear.png",
+      "deviceType": "webgpu"
+    },
+    "warm-apartment-roof": {
+      "view": "warm-apartment-roof",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "apartmentRoof",
+      "family": "apartment",
+      "purpose": "Apartment roof, stair head, tank and vents",
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 7.2,
+          "z": 2.4
+        },
+        "yaw": 180,
+        "pitch": 55,
+        "distance": 9
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-apartment-roof.png",
+      "deviceType": "webgpu"
+    },
+    "warm-apartment-near": {
+      "view": "warm-apartment-near",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "forms",
+      "overlay": false,
+      "pose": "apartmentNear",
+      "family": "apartment",
+      "purpose": "Apartment near front and residential entrance",
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 3.2,
+          "z": 2.2
+        },
+        "yaw": 200,
+        "pitch": 14,
+        "distance": 8.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-apartment-near.png",
+      "deviceType": "webgpu"
+    }
+  },
+  "deviceType": "webgpu",
+  "build": "release"
+}
