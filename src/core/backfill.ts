@@ -4,6 +4,7 @@ import { resolveLots } from './lots';
 import type { LotAssignment } from './lots';
 import { parseEntry } from './parse';
 import { reduceThreads } from './reduce';
+import { areaCoordSpiral, areaSpiralTiles } from './spiral';
 
 /** One raw storage pair from a store snapshot: `[key, raw value]`. */
 export type StoredPair = readonly [unknown, unknown];
@@ -497,5 +498,182 @@ export function planLotBackfill(records: readonly StoredPair[]): LotBackfillPlan
     entries: [...candidateEntries].sort(entryOrder),
     starts,
     unreadable: snapshot.unreadable,
+  };
+}
+
+/** Why a Save cannot be allocated or verified. */
+export type SavePlacementFailureReason =
+  'backfill-failed' | 'no-free-lot' | 'assignment-changed' | 'new-thread-mismatch';
+
+/** One reason a Save must abort before inserting anything. */
+export interface SavePlacementFailure {
+  reason: SavePlacementFailureReason;
+  message: string;
+  /** Entry or thread IDs relevant to the failure; empty for a plan-wide failure. */
+  entryIds: string[];
+}
+
+/** The pure plan for one Save: prior backfill replacements plus a verified lot for the new start. */
+export interface SavePlacementPlan {
+  /** Byte-preserving replacements for prior starts missing a lot. Never queued when `failures` is nonempty. */
+  patches: BackfillPatch[];
+  /** The chosen tile; absent when the plan failed or could not be verified. */
+  lot?: Lot;
+  /** The new start Entry with `lot` set; absent when the plan failed or could not be verified. */
+  entry?: Entry;
+  /** Resolver-backed assignments of the backfilled snapshot before the new entry. */
+  priorAssignments: LotAssignment[];
+  /** Resolver-backed assignments of the candidate snapshot including the new entry. */
+  assignments: LotAssignment[];
+  /** True only when every prior assignment is unchanged and the new thread holds `lot`. */
+  verified: boolean;
+  /** Explicit claims reported for review; never rewritten. */
+  conflicts: LotConflict[];
+  /** Failures that must abort the Save. A nonempty list blocks every write. */
+  failures: SavePlacementFailure[];
+  /** Valid entries in the candidate snapshot, sorted by Entry ID. */
+  entries: Entry[];
+  /** Valid start entries in the candidate snapshot, sorted by Entry ID. */
+  starts: Entry[];
+  /** Records that could not be read. */
+  unreadable: number;
+}
+
+/**
+ * The first tile absent from `occupied` in Area_Spiral_Order, then
+ * Area_Tile_Spiral_Order. The tile space is infinite, so any finite occupied set
+ * leaves a free tile.
+ */
+function firstFreeLot(occupied: ReadonlySet<string>): Lot | undefined {
+  for (const [a, b] of areaCoordSpiral()) {
+    for (const tile of areaSpiralTiles(a, b)) {
+      if (!occupied.has(lotKey(tile))) {
+        return tile;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** A failed plan with no allocation; no backfill patch can reach the store. */
+function failedPlacementPlan(backfill: LotBackfillPlan, failures: SavePlacementFailure[]): SavePlacementPlan {
+  return {
+    patches: [],
+    priorAssignments: [],
+    assignments: [],
+    verified: false,
+    conflicts: backfill.conflicts,
+    failures,
+    entries: backfill.entries,
+    starts: backfill.starts,
+    unreadable: backfill.unreadable,
+  };
+}
+
+/**
+ * Plans one Save as a single verified insertion.
+ *
+ * The missing-lot backfill runs first on the raw snapshot. The new lot is the
+ * first tile, in Area_Spiral_Order then Area_Tile_Spiral_Order, absent from both
+ * the resolver-backed occupied set and every valid start's explicit lot. The new
+ * start carries that explicit lot, and the candidate snapshot is reduced and
+ * resolved again. The plan verifies only when every prior thread keeps its
+ * assignment and the new thread resolves to the chosen lot; otherwise it reports
+ * a failure and leaves no patch to write. The plan performs no I/O; the store
+ * layer queues the returned replacements and insert inside one transaction and
+ * publishes the result only after it commits.
+ *
+ * Avoiding every explicit claim, not just the resolved occupied set, keeps a
+ * losing claim from winning against a backdated Save: a backdated Save is
+ * processed earlier, so a raw claim the resolver overrode could otherwise become
+ * contested in its favour.
+ */
+export function planSavePlacement(records: readonly StoredPair[], newEntry: Entry): SavePlacementPlan {
+  const backfill = planLotBackfill(records);
+
+  if (backfill.failures.length > 0 || backfill.missingLotEntryIds.length > 0) {
+    const entryIds = [
+      ...backfill.failures.map((failure) => failure.entryId).filter((id) => id !== ''),
+      ...backfill.missingLotEntryIds,
+    ];
+    const detail = [
+      ...backfill.failures.map((failure) => failure.message),
+      ...(backfill.missingLotEntryIds.length > 0
+        ? [`${String(backfill.missingLotEntryIds.length)} start entry or entries still lack a lot.`]
+        : []),
+    ].join(' ');
+    return failedPlacementPlan(backfill, [
+      {
+        reason: 'backfill-failed',
+        message: `Save backfill could not complete: ${detail}`,
+        entryIds,
+      },
+    ]);
+  }
+
+  const priorAssignments = resolveLots(reduceThreads(backfill.entries));
+  const occupied = new Set<string>();
+  for (const assignment of priorAssignments) {
+    occupied.add(lotKey(assignment.lot));
+  }
+  for (const start of backfill.starts) {
+    if (start.lot !== undefined) {
+      occupied.add(lotKey(start.lot));
+    }
+  }
+
+  const lot = firstFreeLot(occupied);
+  if (lot === undefined) {
+    return failedPlacementPlan(backfill, [
+      { reason: 'no-free-lot', message: 'No free lot was found for the new start.', entryIds: [] },
+    ]);
+  }
+
+  const candidate: Entry = { ...newEntry, lot: [lot[0], lot[1]] };
+  const candidateEntries = [...backfill.entries, candidate].sort(entryOrder);
+  const candidateStarts = [...backfill.starts, candidate].sort(entryOrder);
+  const assignments = resolveLots(reduceThreads(candidateEntries));
+
+  const priorByThread = new Map(priorAssignments.map((assignment) => [assignment.thread, assignment.lot] as const));
+  const candidateByThread = new Map(assignments.map((assignment) => [assignment.thread, assignment.lot] as const));
+
+  const moved: string[] = [];
+  for (const [thread, priorLot] of priorByThread) {
+    const nextLot = candidateByThread.get(thread);
+    if (nextLot === undefined || !lotsEqual(priorLot, nextLot)) {
+      moved.push(thread);
+    }
+  }
+  const resolvedNewLot = candidateByThread.get(newEntry.thread);
+  const newResolved = resolvedNewLot !== undefined && lotsEqual(resolvedNewLot, lot);
+
+  const failures: SavePlacementFailure[] = [];
+  if (moved.length > 0) {
+    failures.push({
+      reason: 'assignment-changed',
+      message: `Save would move ${String(moved.length)} prior thread(s): ${moved.join(', ')}.`,
+      entryIds: moved,
+    });
+  }
+  if (!newResolved) {
+    failures.push({
+      reason: 'new-thread-mismatch',
+      message: `The new thread did not resolve to the chosen lot [${String(lot[0])}, ${String(lot[1])}].`,
+      entryIds: [newEntry.id],
+    });
+  }
+
+  return {
+    patches: failures.length === 0 ? backfill.patches : [],
+    lot,
+    entry: candidate,
+    priorAssignments,
+    assignments,
+    verified: moved.length === 0 && newResolved,
+    conflicts: backfill.conflicts,
+    failures,
+    entries: candidateEntries,
+    starts: candidateStarts,
+    unreadable: backfill.unreadable,
   };
 }

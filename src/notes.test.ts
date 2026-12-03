@@ -13,6 +13,7 @@ import {
   tiedCreatedArb,
 } from './core/arbitraries';
 import {
+  DuplicateNoteError,
   InvalidDraftError,
   LOOSE_THOUGHTS_DISTRICT,
   LotBackfillError,
@@ -30,15 +31,20 @@ type RawRecord = readonly [unknown, unknown];
 /** In-memory raw store that records writes, so a missing write is observable. */
 class MemoryStore implements RawMarkdownStore {
   readonly records: RawRecord[];
+  /** Inserts that actually applied (direct `add` or a committed `transact` add). */
   addCalls = 0;
   listCalls = 0;
   transactCalls = 0;
+  /** Inserts queued through `add` or `transact`, whether or not they commit. */
+  insertRequests = 0;
   /** Replacements the transaction actually applied. */
   replaceCalls = 0;
   /** When true, every queued replacement rejects to simulate an adapter failure. */
   rejectReplace = false;
   /** When set, only a replacement for this entry ID rejects. */
   rejectReplaceOn: string | undefined;
+  /** When true, every queued transaction insert rejects, like an occupied key. */
+  rejectInsert = false;
   /** When true, `transact` queues writes but waits for `releaseCommit` to apply them. */
   holdCommit = false;
   private releaseCommitResolve: (() => void) | undefined;
@@ -49,6 +55,7 @@ class MemoryStore implements RawMarkdownStore {
 
   async add(id: string, markdown: string): Promise<void> {
     this.addCalls += 1;
+    this.insertRequests += 1;
     if (this.records.some(([key]) => key === id)) {
       throw new Error(`Occupied key: ${id}`);
     }
@@ -64,15 +71,21 @@ class MemoryStore implements RawMarkdownStore {
     this.transactCalls += 1;
     const before = this.records.map(([key, value]) => [key, value] as RawRecord);
     const replaceCallsBefore = this.replaceCalls;
+    const addCallsBefore = this.addCalls;
     const pending: Array<() => void> = [];
     const transaction: RawMarkdownTransaction = {
       records: before,
       add: (id, markdown) => {
+        this.insertRequests += 1;
         pending.push(() => {
+          if (this.rejectInsert) {
+            throw new Error(`Insert rejected: ${id}`);
+          }
           if (this.records.some(([key]) => key === id)) {
             throw new Error(`Occupied key: ${id}`);
           }
           this.records.push([id, markdown]);
+          this.addCalls += 1;
         });
       },
       replace: (id, expectedRaw, newRaw) => {
@@ -111,6 +124,7 @@ class MemoryStore implements RawMarkdownStore {
       this.records.length = 0;
       this.records.push(...before);
       this.replaceCalls = replaceCallsBefore;
+      this.addCalls = addCallsBefore;
       throw error;
     }
     return result;
@@ -120,26 +134,6 @@ class MemoryStore implements RawMarkdownStore {
   releaseCommit(): void {
     const release = this.releaseCommitResolve;
     this.releaseCommitResolve = undefined;
-    release?.();
-  }
-}
-
-/** A store whose `add` publishes nothing until `commit` is called. */
-class CommitGateStore extends MemoryStore {
-  addStarted = 0;
-  private release: (() => void) | undefined;
-
-  override async add(id: string, markdown: string): Promise<void> {
-    this.addStarted += 1;
-    await new Promise<void>((resolve) => {
-      this.release = resolve;
-    });
-    await super.add(id, markdown);
-  }
-
-  commit(): void {
-    const release = this.release;
-    this.release = undefined;
     release?.();
   }
 }
@@ -300,6 +294,8 @@ describe('saveNote', () => {
           created: identity.created,
           title: expectedTitle(draft),
           district: LOOSE_THOUGHTS_DISTRICT,
+          // An empty store's first Save takes the first area's center tile.
+          lot: [1, 1],
           body: normalizeBody(draft.body),
         };
         expect(parsed.entry).toEqual(expected);
@@ -327,6 +323,7 @@ describe('saveNote', () => {
     )
     .chain((existing) => {
       const existingIds = new Set(existing.map((entry) => entry.id));
+      const existingThreads = new Set(existing.map((entry) => entry.thread));
       return fc
         .record({
           sourceIndex: fc.integer({ min: 0, max: existing.length - 1 }),
@@ -335,7 +332,9 @@ describe('saveNote', () => {
           freshBody: validBodyArb,
           freshTitle: textArb,
           id: idArb.filter((value) => !existingIds.has(value)),
-          thread: idArb,
+          // A new local Save must create a new thread; reusing a thread is a
+          // separate abort case covered by its own focused test.
+          thread: idArb.filter((value) => !existingThreads.has(value)),
           created: createdArb,
         })
         .map(({ sourceIndex, matchTitle, matchBody, freshBody, freshTitle, id, thread, created }) => {
@@ -612,8 +611,6 @@ describe('saveNote', () => {
         }
 
         // A rerun over the backfilled prior snapshot performs zero replacements.
-        // (The newly saved note has no persisted lot until Task 10.1 allocates
-        // one, so the rerun deliberately covers the Property 4 prior records.)
         const priorOnly = new MemoryStore(
           store.records.slice(0, priors.length).map(([key, value]) => [key, value] as const),
         );
@@ -621,20 +618,24 @@ describe('saveNote', () => {
         expect(rerun.replacements).toBe(0);
         expect(priorOnly.records).toEqual(store.records.slice(0, priors.length));
 
-        // A full-store rerun never touches a prior record, and a second one is
-        // fully write-free. Until Task 10.1 persists a lot for a new Save, the
-        // first full rerun may still fill the new note's lot.
+        // The new Save persisted its own lot, so both full-store reruns are
+        // write-free and never touch a prior record.
+        const newRecord = parseEntry(String(store.records[priors.length]?.[1]));
+        expect(newRecord.ok).toBe(true);
+        if (newRecord.ok) {
+          expect(newRecord.entry.lot).toBeDefined();
+        }
         const priorSnapshot = store.records.slice(0, priors.length).map(([key, value]) => [key, value] as const);
         const firstFullRerun = await backfillLots(store);
         expect(store.records.slice(0, priors.length)).toEqual(priorSnapshot);
-        expect(firstFullRerun.replacements).toBeLessThanOrEqual(1);
+        expect(firstFullRerun.replacements).toBe(0);
         const secondFullRerun = await backfillLots(store);
         expect(secondFullRerun.replacements).toBe(0);
         expect(store.records.slice(0, priors.length)).toEqual(priorSnapshot);
       }),
       { numRuns: 150 },
     );
-  });
+  }, 30_000);
 });
 
 describe('listNotes', () => {
@@ -866,8 +867,12 @@ describe('backfillLots', () => {
     expect(store.addCalls).toBe(0);
   });
 
-  it('resolves Save only after the add commits and publishes the new entry', async () => {
-    const store = new CommitGateStore();
+  it('resolves Save only after the transaction commits and returns the committed entry', async () => {
+    // Replaces the old direct-add gate: Save is now one transaction, so both the
+    // prior backfill replacement and the new insert must wait for commit.
+    const store = storeFor([prior]);
+    store.holdCommit = true;
+    const before = store.records.map(([key, value]) => [key, value] as const);
     const identity: NoteIdentity = {
       id: 'note-new',
       thread: 'note-new',
@@ -875,26 +880,32 @@ describe('backfillLots', () => {
     };
 
     let settled = false;
-    const pending = saveNote({ body: 'A new thought.' }, identity, store);
-    pending.then(
-      () => {
-        settled = true;
-      },
-      () => {
-        settled = true;
-      },
-    );
+    const pending = saveNote({ body: 'A new thought.' }, identity, store).then((entry) => {
+      settled = true;
+      return entry;
+    });
 
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    expect(store.addStarted).toBe(1);
+    for (let remaining = 5; remaining > 0; remaining -= 1) {
+      await Promise.resolve();
+    }
     expect(settled).toBe(false);
-    expect(store.records).toHaveLength(0);
+    expect(store.records).toEqual(before);
+    expect(store.replaceCalls).toBe(0);
+    expect(store.addCalls).toBe(0);
 
-    store.commit();
+    store.releaseCommit();
     const saved = await pending;
     expect(settled).toBe(true);
     expect(saved.id).toBe(identity.id);
-    expect(store.records.map(([key]) => key)).toEqual([identity.id]);
+    expect(saved.lot).toBeDefined();
+    expect(store.replaceCalls).toBe(1);
+    expect(store.addCalls).toBe(1);
+    expect(store.records.map(([key]) => key)).toEqual([prior.id, identity.id]);
+    const committed = parseEntry(String(store.records[1]?.[1]));
+    expect(committed.ok).toBe(true);
+    if (committed.ok) {
+      expect(committed.entry).toEqual(saved);
+    }
   });
 
   it('retries an interrupted backfill from a fresh snapshot and then reruns write-free', async () => {
@@ -1107,5 +1118,198 @@ describe('backfillLots', () => {
       ),
     ).rejects.toBeInstanceOf(LotBackfillError);
     expect(store.addCalls).toBe(0);
+  });
+});
+
+describe('saveNote lot allocation', () => {
+  /** The resolved thread-to-lot map for the first `count` stored records. */
+  function storedAssignments(store: MemoryStore, count = store.records.length): Map<string, string> {
+    const entries: Entry[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const parsed = parseEntry(String(store.records[index]?.[1]));
+      if (parsed.ok) {
+        entries.push(parsed.entry);
+      }
+    }
+    return new Map(
+      resolveLots(reduceThreads(entries)).map((assignment) => [assignment.thread, assignment.lot.join(',')] as const),
+    );
+  }
+
+  function storedEntry(store: MemoryStore, index: number): Entry {
+    const parsed = parseEntry(String(store.records[index]?.[1]));
+    if (!parsed.ok) {
+      throw new Error(`Stored record ${String(index)} did not parse.`);
+    }
+    return parsed.entry;
+  }
+
+  it('allocates a free lot, persists it on the new start, and returns the committed entry', async () => {
+    const prior = startNote('note-prior', 'thread-prior', '2026-12-01T09:00:00+07:00', { lot: [1, 1] });
+    const store = storeFor([prior]);
+    const priorRaw = store.records[0]?.[1];
+
+    const saved = await saveNote(
+      { body: 'A new thought.' },
+      { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+      store,
+    );
+
+    expect(saved.lot).toEqual([2, 1]);
+    expect(store.addCalls).toBe(1);
+    expect(store.transactCalls).toBe(1);
+    expect(store.records[0]?.[1]).toBe(priorRaw);
+    expect(storedEntry(store, 1)).toEqual(saved);
+  });
+
+  it('does not move prior buildings for a backdated Save or a timestamp tie', async () => {
+    const priors = [
+      startNote('note-a', 'thread-a', '2026-12-02T09:00:00+07:00', { lot: [1, 1] }),
+      startNote('note-b', 'thread-b', '2026-12-02T09:00:00+07:00', { lot: [2, 2] }),
+    ];
+    const store = storeFor(priors);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+    const expected = storedAssignments(store);
+
+    const backdated = await saveNote(
+      { body: 'Written earlier.' },
+      { id: 'note-back', thread: 'thread-back', created: '2026-12-01T09:00:00+07:00' },
+      store,
+    );
+    expect(backdated.lot).toBeDefined();
+    expect(store.records.slice(0, priors.length)).toEqual(before);
+    // Everything committed by the earlier Save is now prior and must stay put.
+    const afterBackdated = storedAssignments(store);
+    for (const [thread, lot] of expected) {
+      expect(afterBackdated.get(thread)).toBe(lot);
+    }
+    const rawAfterBackdated = store.records.map(([key, value]) => [key, value] as const);
+
+    // A tie with the prior instant whose thread id sorts before both priors.
+    const tied = await saveNote(
+      { body: 'Tied instant.' },
+      { id: 'note-tie', thread: 'thread-0', created: '2026-12-02T09:00:00+07:00' },
+      store,
+    );
+    expect(tied.lot).toBeDefined();
+    expect(store.records.slice(0, rawAfterBackdated.length)).toEqual(rawAfterBackdated);
+    const afterTie = storedAssignments(store);
+    for (const [thread, lot] of afterBackdated) {
+      expect(afterTie.get(thread)).toBe(lot);
+    }
+  });
+
+  it('does not choose a tile claimed by a conflicting prior start', async () => {
+    const first = startNote('note-a', 'thread-a', '2026-12-01T09:00:00+07:00', { lot: [1, 1] });
+    const second = startNote('note-b', 'thread-b', '2026-12-02T09:00:00+07:00', { lot: [1, 1] });
+    const store = storeFor([first, second]);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+    const expected = storedAssignments(store);
+
+    const saved = await saveNote(
+      { body: 'A new thought.' },
+      { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+      store,
+    );
+
+    expect(saved.lot).toBeDefined();
+    // [1, 1] is the contested raw claim; [2, 1] is the loser's resolved tile.
+    expect(saved.lot).not.toEqual([1, 1]);
+    expect(saved.lot).not.toEqual([2, 1]);
+    expect(store.records.slice(0, 2)).toEqual(before);
+    const after = storedAssignments(store, 2);
+    for (const [thread, lot] of expected) {
+      expect(after.get(thread)).toBe(lot);
+    }
+  });
+
+  it('crosses into a new area after 16 notes without moving prior buildings', async () => {
+    const priors = Array.from({ length: 16 }, (_, index) =>
+      startNote(`note-${String(index)}`, `thread-${String(index).padStart(2, '0')}`, '2026-12-01T09:00:00+07:00'),
+    );
+    const store = storeFor(priors);
+    const expected = storedAssignments(store);
+
+    const saved = await saveNote(
+      { body: 'The seventeenth thought.' },
+      { id: 'note-new', thread: 'thread-new', created: '2026-12-03T09:00:00+07:00' },
+      store,
+    );
+
+    expect(saved.lot).toBeDefined();
+    if (saved.lot === undefined) {
+      return;
+    }
+    expect([Math.floor(saved.lot[0] / 4), Math.floor(saved.lot[1] / 4)]).toEqual([1, 0]);
+    expect(store.replaceCalls).toBe(16);
+    const after = storedAssignments(store, 16);
+    for (const [thread, lot] of expected) {
+      expect(after.get(thread)).toBe(lot);
+    }
+  });
+
+  it('aborts when the insert is rejected and rolls back the queued backfill', async () => {
+    const store = storeFor([startNote('note-prior', 'thread-prior', '2026-12-01T09:00:00+07:00')]);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+    store.rejectInsert = true;
+
+    await expect(
+      saveNote(
+        { body: 'A new thought.' },
+        { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+        store,
+      ),
+    ).rejects.toThrow('Insert rejected');
+
+    expect(store.records).toEqual(before);
+    expect(store.addCalls).toBe(0);
+    expect(store.replaceCalls).toBe(0);
+    expect(storedEntry(store, 0).lot).toBeUndefined();
+  });
+
+  it('aborts when the new thread cannot resolve to the chosen lot', async () => {
+    const prior = startNote('note-prior', 'thread-shared', '2026-12-01T09:00:00+07:00', { lot: [1, 1] });
+    const store = storeFor([prior]);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+
+    await expect(
+      saveNote(
+        { body: 'A new thought.' },
+        { id: 'note-new', thread: 'thread-shared', created: '2026-12-03T09:00:00+07:00' },
+        store,
+      ),
+    ).rejects.toThrow('Save aborted');
+
+    expect(store.records).toEqual(before);
+    expect(store.addCalls).toBe(0);
+  });
+
+  it('rejects a repeated Save identity with a typed error and writes nothing', async () => {
+    const duplicate = startNote('note-new', 'note-new', '2026-12-03T09:00:00+07:00', { lot: [1, 1] });
+    const missing = startNote('note-prior', 'thread-prior', '2026-12-01T09:00:00+07:00');
+    const store = storeFor([duplicate, missing]);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+    const resolvedBefore = storedAssignments(store);
+    const replaceBefore = store.replaceCalls;
+    const requestsBefore = store.insertRequests;
+
+    const pending = saveNote(
+      { body: 'A repeated thought.' },
+      { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+      store,
+    );
+
+    await expect(pending).rejects.toBeInstanceOf(DuplicateNoteError);
+    await expect(pending).rejects.toMatchObject({ name: 'DuplicateNoteError', id: 'note-new' });
+
+    expect(store.records).toEqual(before);
+    expect(store.replaceCalls).toBe(replaceBefore);
+    expect(store.addCalls).toBe(0);
+    // The typed rejection happens before planning, so nothing is queued or written.
+    expect(store.insertRequests).toBe(requestsBefore);
+    expect(storedAssignments(store)).toEqual(resolvedBefore);
+    // The unrelated missing-lot prior was not backfilled and the duplicate keeps its lot.
+    expect(storedEntry(store, 1).lot).toBeUndefined();
+    expect(storedEntry(store, 0).lot).toEqual([1, 1]);
   });
 });

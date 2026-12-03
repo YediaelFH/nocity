@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { auditStoredLots, patchLotFrontMatter, planLotBackfill } from './backfill';
+import { auditStoredLots, patchLotFrontMatter, planLotBackfill, planSavePlacement } from './backfill';
 import type { Entry, Lot } from './entry';
 import { parseEntry } from './parse';
 import { serializeEntry } from './serialize';
@@ -317,5 +317,115 @@ describe('auditStoredLots', () => {
     const conflicts = auditStoredLots([first, second], [{ thread: 'thread-a', lot: [2, 3] }]);
 
     expect(conflicts).toEqual([]);
+  });
+});
+
+describe('planSavePlacement', () => {
+  const newEntry = startEntry('note-new', 'thread-new', '2026-12-03T09:00:00+07:00');
+
+  function assignmentsById(plan: ReturnType<typeof planSavePlacement>): Map<string, readonly [number, number]> {
+    return new Map(plan.assignments.map((assignment) => [assignment.thread, assignment.lot] as const));
+  }
+
+  it('chooses the first free tile and verifies the new thread', () => {
+    const prior = startEntry('note-prior', 'thread-prior', '2026-12-01T09:00:00+07:00', { lot: [1, 1] });
+
+    const plan = planSavePlacement([[prior.id, serializeEntry(prior)]], newEntry);
+
+    expect(plan.failures).toEqual([]);
+    expect(plan.verified).toBe(true);
+    expect(plan.lot).toEqual([2, 1]);
+    expect(plan.entry?.lot).toEqual([2, 1]);
+    expect(plan.priorAssignments).toEqual([{ thread: 'thread-prior', lot: [1, 1] }]);
+    const assigned = assignmentsById(plan);
+    expect(assigned.get('thread-prior')).toEqual([1, 1]);
+    expect(assigned.get('thread-new')).toEqual([2, 1]);
+  });
+
+  it('avoids a tile only claimed by a noncanonical prior start', () => {
+    const canonical = startEntry('note-a', 'thread-a', '2026-12-01T09:00:00+07:00', { lot: [2, 2] });
+    const extra = startEntry('note-a-extra', 'thread-a', '2026-12-02T09:00:00+07:00', { lot: [1, 1] });
+
+    const plan = planSavePlacement(
+      [
+        [canonical.id, serializeEntry(canonical)],
+        [extra.id, serializeEntry(extra)],
+      ],
+      newEntry,
+    );
+
+    expect(plan.verified).toBe(true);
+    expect(plan.lot).not.toEqual([1, 1]);
+    expect(plan.lot).toEqual([2, 1]);
+  });
+
+  it('keeps every prior assignment for a backdated Save and for a timestamp tie', () => {
+    const priors = [
+      startEntry('note-a', 'thread-a', '2026-12-02T09:00:00+07:00', { lot: [1, 1] }),
+      startEntry('note-b', 'thread-b', '2026-12-02T09:00:00+07:00', { lot: [2, 2] }),
+    ];
+    const records = priors.map((entry) => [entry.id, serializeEntry(entry)] as const);
+    const expected = new Map(priors.map((entry) => [entry.thread, entry.lot] as const));
+
+    for (const candidate of [
+      startEntry('note-back', 'thread-back', '2026-12-01T09:00:00+07:00'),
+      // Tied with the priors but sorts before both thread ids.
+      startEntry('note-tie', 'thread-0', '2026-12-02T09:00:00+07:00'),
+    ]) {
+      const plan = planSavePlacement(records, candidate);
+
+      expect(plan.verified).toBe(true);
+      expect(plan.failures).toEqual([]);
+      const assigned = assignmentsById(plan);
+      for (const [thread, lot] of expected) {
+        expect(assigned.get(thread)).toEqual(lot);
+      }
+      expect(assigned.get(candidate.thread)).toEqual(plan.lot);
+    }
+  });
+
+  it('crosses into the next area after the first 16 notes without moving prior threads', () => {
+    const priors = Array.from({ length: 16 }, (_, index) =>
+      startEntry(`note-${String(index)}`, `thread-${String(index).padStart(2, '0')}`, '2026-12-01T09:00:00+07:00'),
+    );
+    const records = priors.map((entry) => [entry.id, serializeEntry(entry)] as const);
+
+    const plan = planSavePlacement(records, newEntry);
+
+    expect(plan.verified).toBe(true);
+    expect(plan.patches).toHaveLength(16);
+    const lot = plan.lot;
+    expect(lot).toBeDefined();
+    if (lot === undefined) {
+      return;
+    }
+    // Area (0, 0) is full, so the next Area_Spiral_Order address is (1, 0).
+    expect([Math.floor(lot[0] / 4), Math.floor(lot[1] / 4)]).toEqual([1, 0]);
+    const assigned = assignmentsById(plan);
+    for (const prior of plan.priorAssignments) {
+      expect(assigned.get(prior.thread)).toEqual(prior.lot);
+    }
+  });
+
+  it('reports a new-thread mismatch instead of accepting a lot the thread does not resolve to', () => {
+    const prior = startEntry('note-prior', 'thread-shared', '2026-12-01T09:00:00+07:00', { lot: [1, 1] });
+    const reusedThread = startEntry('note-new', 'thread-shared', '2026-12-03T09:00:00+07:00');
+
+    const plan = planSavePlacement([[prior.id, serializeEntry(prior)]], reusedThread);
+
+    expect(plan.verified).toBe(false);
+    expect(plan.failures.some((failure) => failure.reason === 'new-thread-mismatch')).toBe(true);
+    expect(plan.priorAssignments).toEqual([{ thread: 'thread-shared', lot: [1, 1] }]);
+  });
+
+  it('returns no backfill patches when a prior record cannot be patched', () => {
+    const raw = rawStart('note-anchor', ['lot: &anchor']);
+
+    const plan = planSavePlacement([['note-anchor', raw]], newEntry);
+
+    expect(plan.verified).toBe(false);
+    expect(plan.patches).toEqual([]);
+    expect(plan.failures.some((failure) => failure.reason === 'backfill-failed')).toBe(true);
+    expect(plan.failures[0]?.entryIds).toContain('note-anchor');
   });
 });

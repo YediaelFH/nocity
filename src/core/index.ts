@@ -4,8 +4,9 @@
  * Exports are listed by name on purpose. Internal helpers (`spiral.ts`,
  * `hash.ts`, `prng.ts`, `math.ts`) and the test-only `arbitraries.ts` are not
  * re-exported, so callers in `src/render`, `src/ui`, and `src/storage` depend
- * only on the pipeline functions and their data types. The lot backfill helpers
- * are pure: they plan raw replacements but never read or write a store.
+ * only on the pipeline functions and their data types. The lot backfill and
+ * Save-placement helpers are pure: they plan raw replacements and insertion but
+ * never read or write a store.
  */
 
 export { FLOOR_CAP, createdTime, normalizeBody, entriesEqual } from './entry';
@@ -22,7 +23,13 @@ export type { Thread } from './reduce';
 export { resolveLots } from './lots';
 export type { LotAssignment } from './lots';
 
-export { auditStoredLots, patchLotFrontMatter, planLotBackfill, readStoredSnapshot } from './backfill';
+export {
+  auditStoredLots,
+  patchLotFrontMatter,
+  planLotBackfill,
+  planSavePlacement,
+  readStoredSnapshot,
+} from './backfill';
 export type {
   BackfillPatch,
   LotBackfillPlan,
@@ -32,6 +39,9 @@ export type {
   LotPatchFailure,
   LotPatchFailureReason,
   LotPatchResult,
+  SavePlacementFailure,
+  SavePlacementFailureReason,
+  SavePlacementPlan,
   StoredPair,
   StoredSnapshot,
   StoredStart,

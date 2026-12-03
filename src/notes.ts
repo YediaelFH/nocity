@@ -1,4 +1,4 @@
-import { createdTime, parseEntry, planLotBackfill, serializeEntry } from './core';
+import { createdTime, entriesEqual, parseEntry, planLotBackfill, planSavePlacement, serializeEntry } from './core';
 import type { Entry, LotAssignment, LotConflict } from './core';
 
 /** The district every captured thought starts in. */
@@ -121,6 +121,24 @@ export class LotBackfillError extends Error {
   }
 }
 
+/**
+ * Thrown when a Save reuses an Entry ID that is already stored; nothing is written.
+ *
+ * The duplicate is detected synchronously inside the transaction, whose snapshot
+ * is stable, so there is no success path to return. The store's insert-only
+ * `add` remains a defense against any writer outside this transaction.
+ */
+export class DuplicateNoteError extends Error {
+  /** The Entry ID that is already stored. */
+  readonly id: string;
+
+  constructor(id: string) {
+    super(`A note with id "${id}" already exists.`);
+    this.name = 'DuplicateNoteError';
+    this.id = id;
+  }
+}
+
 /** Code-unit string comparison. Never uses localeCompare, so results do not depend on locale. */
 function compareStrings(a: string, b: string): number {
   if (a < b) {
@@ -212,13 +230,14 @@ export async function backfillLots(store: RawMarkdownStore): Promise<LotBackfill
 
 /**
  * Saves one thought as a single `start` Entry and returns the parsed, committed
- * Entry. Rejects invalid drafts before touching the store. The write resolves
- * only after the store commits; the body is stored as submitted, subject only to
- * the city model's normalization.
+ * Entry. Rejects invalid drafts before touching the store.
  *
- * The first Save is gated on a committed lot backfill, so no note is written
- * when backfill aborts. Explicit placement conflicts are reported by the
- * backfill but do not rewrite the user's claims.
+ * One `store.transact` cycle backfills every prior missing lot, allocates a free
+ * lot for the new start, and verifies that no prior assignment moves and that the
+ * new thread resolves to the chosen lot. Only then does it queue the
+ * replacements and the insert. The returned Entry is the committed one: a
+ * rejected or aborted transaction leaves no note and no partial backfill, and
+ * nothing is published before commit.
  */
 export async function saveNote(draft: NoteDraft, identity: NoteIdentity, store: RawMarkdownStore): Promise<Entry> {
   const reason = invalidReason(draft);
@@ -236,16 +255,40 @@ export async function saveNote(draft: NoteDraft, identity: NoteIdentity, store: 
     body: draft.body,
   };
 
-  const markdown = serializeEntry(entry);
-  const parsed = parseEntry(markdown);
-  if (!parsed.ok || parsed.entry.id !== entry.id || parsed.entry.event !== 'start') {
-    const detail = parsed.ok ? 'it did not round-trip as a start Entry' : parsed.error.message;
-    throw new Error(`Generated note Markdown is invalid: ${detail}`);
-  }
+  return store.transact((transaction) => {
+    // The transaction snapshot is stable, so a repeated identity is known
+    // synchronously. Reject it here instead of pretending the Save succeeded or
+    // returning the existing entry; the insert-only store boundary remains a
+    // second guard against writers outside this transaction.
+    if (transaction.records.some(([key]) => key === entry.id)) {
+      throw new DuplicateNoteError(entry.id);
+    }
 
-  await backfillLots(store);
-  await store.add(entry.id, markdown);
-  return parsed.entry;
+    const placement = planSavePlacement(transaction.records, entry);
+    if (placement.failures.length > 0 || !placement.verified || placement.entry === undefined) {
+      const backfillFailure = placement.failures.find((failure) => failure.reason === 'backfill-failed');
+      if (backfillFailure !== undefined) {
+        throw new LotBackfillError(backfillFailure.message, backfillFailure.entryIds);
+      }
+      const detail =
+        placement.failures.map((failure) => failure.message).join(' ') || 'Save placement could not be verified.';
+      throw new Error(`Save aborted: ${detail}`);
+    }
+
+    const markdown = serializeEntry(placement.entry);
+    const parsed = parseEntry(markdown);
+    if (!parsed.ok || !entriesEqual(parsed.entry, placement.entry)) {
+      const detail = parsed.ok ? 'it did not round-trip the planned entry' : parsed.error.message;
+      throw new Error(`Generated note Markdown is invalid: ${detail}`);
+    }
+
+    for (const patch of placement.patches) {
+      transaction.replace(patch.entryId, patch.expectedRaw, patch.newRaw);
+    }
+    transaction.add(entry.id, markdown);
+
+    return parsed.entry;
+  });
 }
 
 /** Newest first by creation instant, breaking equal instants by ascending Entry ID. */
