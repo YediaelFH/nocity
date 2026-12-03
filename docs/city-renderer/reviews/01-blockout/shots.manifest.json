@@ -1,0 +1,496 @@
+{
+  "source": "city-blockout",
+  "tier": "high",
+  "city": "Nocity blockout (opening + extension)",
+  "url": "http://127.0.0.1:44633/nocity/",
+  "gitSha": "0f98fe0",
+  "updatedAt": "2026-12-03T15:15:43.548Z",
+  "viewport": {
+    "width": 1366,
+    "height": 768,
+    "deviceScaleFactor": 1
+  },
+  "settleMs": 1500,
+  "scene": "city-blockout",
+  "gate": "01-blockout",
+  "run": "2026-12-03-blockout-0f98fe0",
+  "noteBinding": "none",
+  "reviewLayer": "four manual masses on reserved sites",
+  "lights": [
+    "midday-clear",
+    "dusk-clear"
+  ],
+  "comparison": {
+    "schema": "city-renderer/blockout-comparison@1",
+    "scene": "city-blockout",
+    "note": "Manual review-only masks. No note, thread, selection, knowledge state or assembly contract is involved.",
+    "sites": [
+      {
+        "id": "cafe-initial",
+        "family": "cafe",
+        "variant": "initial",
+        "siteKey": "0:0:0:0",
+        "lot": [
+          0,
+          0
+        ],
+        "area": [
+          0,
+          0
+        ],
+        "facing": "north",
+        "yaw": 180,
+        "route": "north-street",
+        "envelope": {
+          "width": 3.3,
+          "depth": 2.7,
+          "footprint": {
+            "x0": 0.35,
+            "z0": 1,
+            "x1": 3.65,
+            "z1": 3.7
+          },
+          "entry": {
+            "x": 2,
+            "z": 1
+          },
+          "sidewalk": {
+            "x": 2,
+            "z": -0.6
+          }
+        },
+        "mass": {
+          "width": 2.45,
+          "depth": 2.04,
+          "height": 3.24,
+          "minY": 0.12,
+          "maxY": 3.36
+        },
+        "clearances": {
+          "west": 0.425,
+          "east": 0.425,
+          "front": 0,
+          "rear": 0.66
+        },
+        "entrance": {
+          "x": 2,
+          "z": 1,
+          "offsetFromEnvelopeCenter": {
+            "x": 0,
+            "z": -1.35
+          }
+        },
+        "coverage": {
+          "width": 0.742,
+          "depth": 0.756,
+          "area": 0.561
+        },
+        "fitsEnvelope": true
+      },
+      {
+        "id": "cafe-grown",
+        "family": "cafe",
+        "variant": "grown",
+        "siteKey": "0:0:1:0",
+        "lot": [
+          1,
+          0
+        ],
+        "area": [
+          0,
+          0
+        ],
+        "facing": "north",
+        "yaw": 180,
+        "route": "north-street",
+        "envelope": {
+          "width": 3.3,
+          "depth": 2.7,
+          "footprint": {
+            "x0": 4.35,
+            "z0": 1,
+            "x1": 7.65,
+            "z1": 3.7
+          },
+          "entry": {
+            "x": 6,
+            "z": 1
+          },
+          "sidewalk": {
+            "x": 6,
+            "z": -0.6
+          }
+        },
+        "mass": {
+          "width": 3.22,
+          "depth": 2.29,
+          "height": 3.56,
+          "minY": 0.12,
+          "maxY": 3.68
+        },
+        "clearances": {
+          "west": 0.04,
+          "east": 0.04,
+          "front": 0,
+          "rear": 0.41
+        },
+        "entrance": {
+          "x": 6,
+          "z": 1,
+          "offsetFromEnvelopeCenter": {
+            "x": 0,
+            "z": -1.35
+          }
+        },
+        "coverage": {
+          "width": 0.976,
+          "depth": 0.848,
+          "area": 0.828
+        },
+        "fitsEnvelope": true
+      },
+      {
+        "id": "apartment-initial",
+        "family": "apartment",
+        "variant": "initial",
+        "siteKey": "0:0:2:0",
+        "lot": [
+          2,
+          0
+        ],
+        "area": [
+          0,
+          0
+        ],
+        "facing": "north",
+        "yaw": 180,
+        "route": "north-street",
+        "envelope": {
+          "width": 3.3,
+          "depth": 2.7,
+          "footprint": {
+            "x0": 8.35,
+            "z0": 1,
+            "x1": 11.65,
+            "z1": 3.7
+          },
+          "entry": {
+            "x": 10,
+            "z": 1
+          },
+          "sidewalk": {
+            "x": 10,
+            "z": -0.6
+          }
+        },
+        "mass": {
+          "width": 2.95,
+          "depth": 2.49,
+          "height": 8.2,
+          "minY": 0.12,
+          "maxY": 8.32
+        },
+        "clearances": {
+          "west": 0.175,
+          "east": 0.175,
+          "front": 0,
+          "rear": 0.21
+        },
+        "entrance": {
+          "x": 10,
+          "z": 1,
+          "offsetFromEnvelopeCenter": {
+            "x": 0,
+            "z": -1.35
+          }
+        },
+        "coverage": {
+          "width": 0.894,
+          "depth": 0.922,
+          "area": 0.824
+        },
+        "fitsEnvelope": true
+      },
+      {
+        "id": "apartment-grown",
+        "family": "apartment",
+        "variant": "grown",
+        "siteKey": "0:0:3:0",
+        "lot": [
+          3,
+          0
+        ],
+        "area": [
+          0,
+          0
+        ],
+        "facing": "north",
+        "yaw": 180,
+        "route": "north-street",
+        "envelope": {
+          "width": 3.3,
+          "depth": 2.7,
+          "footprint": {
+            "x0": 12.35,
+            "z0": 1,
+            "x1": 15.65,
+            "z1": 3.7
+          },
+          "entry": {
+            "x": 14,
+            "z": 1
+          },
+          "sidewalk": {
+            "x": 14,
+            "z": -0.6
+          }
+        },
+        "mass": {
+          "width": 2.95,
+          "depth": 2.49,
+          "height": 12.6,
+          "minY": 0.12,
+          "maxY": 12.72
+        },
+        "clearances": {
+          "west": 0.175,
+          "east": 0.175,
+          "front": 0,
+          "rear": 0.21
+        },
+        "entrance": {
+          "x": 14,
+          "z": 1,
+          "offsetFromEnvelopeCenter": {
+            "x": 0,
+            "z": -1.35
+          }
+        },
+        "coverage": {
+          "width": 0.894,
+          "depth": 0.922,
+          "area": 0.824
+        },
+        "fitsEnvelope": true
+      }
+    ],
+    "pairs": [
+      {
+        "family": "cafe",
+        "initial": "cafe-initial",
+        "grown": "cafe-grown",
+        "sameEnvelope": true,
+        "entranceAligned": true,
+        "bothFitEnvelope": true,
+        "relativeSize": {
+          "width": 1.314,
+          "depth": 1.123,
+          "height": 1.099
+        },
+        "heightDelta": 0.32
+      },
+      {
+        "family": "apartment",
+        "initial": "apartment-initial",
+        "grown": "apartment-grown",
+        "sameEnvelope": true,
+        "entranceAligned": true,
+        "bothFitEnvelope": true,
+        "relativeSize": {
+          "width": 1,
+          "depth": 1,
+          "height": 1.537
+        },
+        "heightDelta": 4.4
+      }
+    ]
+  },
+  "shots": {
+    "neutral-zero-overview": {
+      "view": "neutral-zero-overview",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "zero",
+      "overlay": false,
+      "pose": "overview",
+      "purpose": "Zero-note overview of the composed place",
+      "family": null,
+      "camera": {
+        "target": {
+          "x": 8,
+          "y": 2.5,
+          "z": 10
+        },
+        "yaw": 180,
+        "pitch": 35,
+        "distance": 72
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "shots/neutral-zero-overview.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-zero-reserved": {
+      "view": "neutral-zero-reserved",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "zero",
+      "overlay": false,
+      "pose": "reserved",
+      "purpose": "Empty reserved site with sidewalk and adjacent ambient frontage",
+      "family": null,
+      "camera": {
+        "target": {
+          "x": 10,
+          "y": 1,
+          "z": 2.2
+        },
+        "yaw": 180,
+        "pitch": 24,
+        "distance": 14
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "shots/neutral-zero-reserved.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-zero-seam": {
+      "view": "neutral-zero-seam",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "zero",
+      "overlay": false,
+      "pose": "seam",
+      "purpose": "Opening-to-extension seam with empty sites",
+      "family": null,
+      "camera": {
+        "target": {
+          "x": 19.5,
+          "y": 1,
+          "z": 12.5
+        },
+        "yaw": 70,
+        "pitch": 26,
+        "distance": 36
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "shots/neutral-zero-seam.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-compare-overlay": {
+      "view": "neutral-compare-overlay",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "compare",
+      "overlay": true,
+      "pose": "overlay",
+      "purpose": "Plan-like lot overlay: both variants inside identical site envelopes",
+      "family": null,
+      "camera": {
+        "target": {
+          "x": 8,
+          "y": 0,
+          "z": 3.5
+        },
+        "yaw": 180,
+        "pitch": 58,
+        "distance": 38
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "shots/neutral-compare-overlay.png",
+      "deviceType": "webgpu"
+    },
+    "warm-zero-overview": {
+      "view": "warm-zero-overview",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "zero",
+      "overlay": false,
+      "pose": "overview",
+      "purpose": "Zero-note overview of the composed place",
+      "family": null,
+      "camera": {
+        "target": {
+          "x": 8,
+          "y": 2.5,
+          "z": 10
+        },
+        "yaw": 180,
+        "pitch": 35,
+        "distance": 72
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "shots/warm-zero-overview.png",
+      "deviceType": "webgpu"
+    },
+    "warm-zero-street": {
+      "view": "warm-zero-street",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "zero",
+      "overlay": false,
+      "pose": "street",
+      "purpose": "Zero-note street view on the north frontage",
+      "family": null,
+      "camera": {
+        "target": {
+          "x": 8,
+          "y": 4.2,
+          "z": 3
+        },
+        "yaw": 180,
+        "pitch": 20,
+        "distance": 52
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "shots/warm-zero-street.png",
+      "deviceType": "webgpu"
+    },
+    "warm-compare-street": {
+      "view": "warm-compare-street",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "compare",
+      "overlay": false,
+      "pose": "street",
+      "purpose": "Four manual masses in the same street pose as zero notes",
+      "family": null,
+      "camera": {
+        "target": {
+          "x": 8,
+          "y": 4.2,
+          "z": 3
+        },
+        "yaw": 180,
+        "pitch": 20,
+        "distance": 52
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "shots/warm-compare-street.png",
+      "deviceType": "webgpu"
+    }
+  },
+  "deviceType": "webgpu",
+  "build": "release",
+  "capturedShotCount": 22,
+  "archivedShotCount": 7
+}

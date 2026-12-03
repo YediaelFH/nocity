@@ -1,0 +1,36 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Lay out one neighborhood with empty and occupied site layers": [
+      {
+        "executionId": "83d92c36-d795-4205-8604-fe3d58d039cd",
+        "chatSessionId": "sess_0c88d24c-f4de-428d-b8b6-d4a231dbbe70",
+        "timestamp": 1796317018485
+      },
+      {
+        "executionId": "83d92c36-d795-4205-8604-fe3d58d039cd",
+        "chatSessionId": "sess_0c88d24c-f4de-428d-b8b6-d4a231dbbe70",
+        "timestamp": 1796317021193
+      }
+    ],
+    "1.2 Capture the spatial feasibility comparison": [
+      {
+        "executionId": "83d92c36-d795-4205-8604-fe3d58d039cd",
+        "chatSessionId": "sess_0c88d24c-f4de-428d-b8b6-d4a231dbbe70",
+        "timestamp": 1796317018773
+      },
+      {
+        "executionId": "83d92c36-d795-4205-8604-fe3d58d039cd",
+        "chatSessionId": "sess_0c88d24c-f4de-428d-b8b6-d4a231dbbe70",
+        "timestamp": 1796317021504
+      }
+    ],
+    "1. Build the spatial blockout and review views": [
+      {
+        "executionId": "83d92c36-d795-4205-8604-fe3d58d039cd",
+        "chatSessionId": "sess_0c88d24c-f4de-428d-b8b6-d4a231dbbe70",
+        "timestamp": 1796317021517
+      }
+    ]
+  }
+}
