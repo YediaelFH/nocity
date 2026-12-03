@@ -6,11 +6,14 @@ import { bodyArb, createdArb, entryArb, idArb, textArb, tiedCreatedArb } from '.
 import {
   InvalidDraftError,
   LOOSE_THOUGHTS_DISTRICT,
+  LotBackfillError,
+  backfillLots,
   listNotes,
   saveNote,
   type NoteDraft,
   type NoteIdentity,
   type RawMarkdownStore,
+  type RawMarkdownTransaction,
 } from './notes';
 
 type RawRecord = readonly [unknown, unknown];
@@ -20,6 +23,11 @@ class MemoryStore implements RawMarkdownStore {
   readonly records: RawRecord[];
   addCalls = 0;
   listCalls = 0;
+  transactCalls = 0;
+  /** Replacements the transaction actually applied. */
+  replaceCalls = 0;
+  /** When true, the next queued replacement rejects to simulate an adapter failure. */
+  rejectReplace = false;
 
   constructor(records: readonly RawRecord[] = []) {
     this.records = records.map(([key, value]) => [key, value] as RawRecord);
@@ -36,6 +44,73 @@ class MemoryStore implements RawMarkdownStore {
   async listRaw(): Promise<ReadonlyArray<readonly [unknown, unknown]>> {
     this.listCalls += 1;
     return this.records.map(([key, value]) => [key, value] as RawRecord);
+  }
+
+  async transact<T>(plan: (transaction: RawMarkdownTransaction) => T): Promise<T> {
+    this.transactCalls += 1;
+    const before = this.records.map(([key, value]) => [key, value] as RawRecord);
+    const pending: Array<() => void> = [];
+    const transaction: RawMarkdownTransaction = {
+      records: before,
+      add: (id, markdown) => {
+        pending.push(() => {
+          if (this.records.some(([key]) => key === id)) {
+            throw new Error(`Occupied key: ${id}`);
+          }
+          this.records.push([id, markdown]);
+        });
+      },
+      replace: (id, expectedRaw, newRaw) => {
+        pending.push(() => {
+          if (this.rejectReplace) {
+            throw new Error(`Replacement rejected: ${id}`);
+          }
+          const index = this.records.findIndex(([key]) => key === id);
+          if (index === -1) {
+            throw new Error(`Missing key: ${id}`);
+          }
+          if (this.records[index]?.[1] !== expectedRaw) {
+            throw new Error(`Changed value: ${id}`);
+          }
+          this.records[index] = [id, newRaw];
+          this.replaceCalls += 1;
+        });
+      },
+    };
+
+    let result: T;
+    try {
+      result = plan(transaction);
+      for (const apply of pending) {
+        apply();
+      }
+    } catch (error) {
+      // Simulate an aborted IndexedDB transaction: nothing from the plan survives.
+      this.records.length = 0;
+      this.records.push(...before);
+      throw error;
+    }
+    return result;
+  }
+}
+
+/** A store whose `add` publishes nothing until `commit` is called. */
+class CommitGateStore extends MemoryStore {
+  addStarted = 0;
+  private release: (() => void) | undefined;
+
+  override async add(id: string, markdown: string): Promise<void> {
+    this.addStarted += 1;
+    await new Promise<void>((resolve) => {
+      this.release = resolve;
+    });
+    await super.add(id, markdown);
+  }
+
+  commit(): void {
+    const release = this.release;
+    this.release = undefined;
+    release?.();
   }
 }
 
@@ -203,7 +278,7 @@ describe('saveNote', () => {
         title: nonBlankTextArb,
         body: validBodyArb,
         created: fc.oneof(tiedCreatedArb, createdArb),
-      }),
+      }).map((entry): Entry => (entry.lot === undefined ? { ...entry, lot: [0, 0] } : entry)),
       { minLength: 1, maxLength: 8, selector: (entry) => entry.id },
     )
     .chain((existing) => {
@@ -353,5 +428,173 @@ describe('listNotes', () => {
     expect(store.records).toEqual(snapshot);
     expect(store.addCalls).toBe(0);
     expect(store.listCalls).toBe(1);
+  });
+});
+
+describe('backfillLots', () => {
+  const prior: Entry = {
+    id: 'note-prior',
+    thread: 'thread-prior',
+    event: 'start',
+    created: '2026-12-01T09:00:00+07:00',
+    title: 'A prior thought',
+    district: LOOSE_THOUGHTS_DISTRICT,
+    body: 'Prior body.',
+  };
+
+  function explicitEntry(id: string, thread: string, created: string, lot: readonly [number, number]): Entry {
+    return {
+      id,
+      thread,
+      event: 'start',
+      created,
+      title: id,
+      district: LOOSE_THOUGHTS_DISTRICT,
+      body: `${id} body.`,
+      lot,
+    };
+  }
+
+  it('backfills every missing-lot start before Save and reruns with zero writes', async () => {
+    const store = storeFor([prior]);
+    expect(String(store.records[0]?.[1])).not.toContain('lot:');
+
+    const first = await backfillLots(store);
+    expect(first.status).toBe('clean');
+    expect(first.replacements).toBe(1);
+    expect(store.replaceCalls).toBe(1);
+    expect(first.assignments).toHaveLength(1);
+    const [key, raw] = store.records[0] ?? [];
+    expect(key).toBe(prior.id);
+    const parsed = parseEntry(String(raw));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.entry.lot).toEqual(first.assignments[0]?.lot);
+    }
+
+    const afterFirst = store.records.map(([k, value]) => [k, value] as const);
+    const second = await backfillLots(store);
+    expect(second.replacements).toBe(0);
+    expect(store.replaceCalls).toBe(1);
+    expect(store.records).toEqual(afterFirst);
+  });
+
+  it('runs a committed backfill before adding a saved note', async () => {
+    const store = storeFor([prior]);
+
+    const saved = await saveNote(
+      { body: 'A new thought.' },
+      { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+      store,
+    );
+
+    expect(store.replaceCalls).toBe(1);
+    expect(store.addCalls).toBe(1);
+    const priorRaw = String(store.records[0]?.[1]);
+    const parsedPrior = parseEntry(priorRaw);
+    expect(parsedPrior.ok).toBe(true);
+    if (parsedPrior.ok) {
+      expect(parsedPrior.entry.lot).toBeDefined();
+    }
+    expect(store.records[1]?.[0]).toBe(saved.id);
+  });
+
+  it('reports explicit conflicts without rewriting records and keeps the resolver map', async () => {
+    const store = storeFor([
+      explicitEntry('note-a', 'thread-a', '2026-12-01T09:00:00+07:00', [1, 1]),
+      explicitEntry('note-b', 'thread-b', '2026-12-02T09:00:00+07:00', [1, 1]),
+    ]);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+
+    const result = await backfillLots(store);
+
+    expect(result.status).toBe('completed-with-conflicts');
+    expect(result.replacements).toBe(0);
+    expect(result.conflicts.some((conflict) => conflict.reason === 'cross-thread')).toBe(true);
+    expect(store.records).toEqual(before);
+    expect(store.replaceCalls).toBe(0);
+    expect(result.assignments).toHaveLength(2);
+    const resolvedLots = new Set(result.assignments.map((assignment) => assignment.lot.join(',')));
+    expect(resolvedLots.size).toBe(2);
+  });
+
+  it('aborts when a replacement is rejected and leaves Save gated', async () => {
+    const store = storeFor([prior]);
+    store.rejectReplace = true;
+    const before = store.records.map(([key, value]) => [key, value] as const);
+
+    await expect(
+      saveNote(
+        { body: 'A new thought.' },
+        { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+        store,
+      ),
+    ).rejects.toThrow('Replacement rejected');
+
+    expect(store.records).toEqual(before);
+    expect(store.addCalls).toBe(0);
+  });
+
+  it('aborts when a missing-lot record cannot be patched unambiguously', async () => {
+    const raw = [
+      '---',
+      'id: note-anchor',
+      'thread: note-anchor',
+      'event: start',
+      'title: An anchored thought',
+      'district: Loose thoughts',
+      'lot: &anchor',
+      'created: 2026-12-01T09:00:00+07:00',
+      '---',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+    const store = new MemoryStore([['note-anchor', raw]]);
+
+    const pending = backfillLots(store);
+    await expect(pending).rejects.toBeInstanceOf(LotBackfillError);
+    await expect(pending).rejects.toMatchObject({ entryIds: ['note-anchor'] });
+    expect(store.records).toEqual([['note-anchor', raw] as const]);
+
+    await expect(
+      saveNote(
+        { body: 'A new thought.' },
+        { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+        store,
+      ),
+    ).rejects.toBeInstanceOf(LotBackfillError);
+    expect(store.addCalls).toBe(0);
+  });
+
+  it('resolves Save only after the add commits and publishes the new entry', async () => {
+    const store = new CommitGateStore();
+    const identity: NoteIdentity = {
+      id: 'note-new',
+      thread: 'note-new',
+      created: '2026-12-03T09:00:00+07:00',
+    };
+
+    let settled = false;
+    const pending = saveNote({ body: 'A new thought.' }, identity, store);
+    pending.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(store.addStarted).toBe(1);
+    expect(settled).toBe(false);
+    expect(store.records).toHaveLength(0);
+
+    store.commit();
+    const saved = await pending;
+    expect(settled).toBe(true);
+    expect(saved.id).toBe(identity.id);
+    expect(store.records.map(([key]) => key)).toEqual([identity.id]);
   });
 });

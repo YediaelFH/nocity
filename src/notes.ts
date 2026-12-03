@@ -1,22 +1,49 @@
-import { createdTime, parseEntry, serializeEntry } from './core';
-import type { Entry } from './core';
+import { createdTime, parseEntry, planLotBackfill, serializeEntry } from './core';
+import type { Entry, LotAssignment, LotConflict } from './core';
 
 /** The district every captured thought starts in. */
 export const LOOSE_THOUGHTS_DISTRICT = 'Loose thoughts';
 
 /**
+ * Plan-scoped view of one store transaction.
+ *
+ * `records` is the snapshot read when the transaction opened. `add` and
+ * `replace` queue requests on that same transaction; a plan must stay
+ * synchronous so read, plan, and write remain atomic.
+ */
+export interface RawMarkdownTransaction {
+  /** Every stored pair as read in this transaction, without validation. */
+  readonly records: ReadonlyArray<readonly [unknown, unknown]>;
+  /** Queues an insert; an occupied key rejects the transaction instead of overwriting. */
+  add(id: string, markdown: string): void;
+  /**
+   * Queues a compare-and-set replacement. A missing key or a current raw value
+   * different from `expectedRaw` rejects the transaction; a missing key is never
+   * created.
+   */
+  replace(id: string, expectedRaw: string, newRaw: string): void;
+}
+
+/**
  * Raw storage boundary used by note operations.
  *
  * Implementations return stored key/value pairs without assuming that a record
- * is valid; note operations narrow and interpret them. `add` resolves only after
- * the write commits. The contract is structural, so tests can use an in-memory
- * store and the IndexedDB adapter conforms without importing this module.
+ * is valid; note operations narrow and interpret them. `add` and `transact`
+ * resolve only after the write commits. The contract is structural, so tests can
+ * use an in-memory store and the IndexedDB adapter conforms without importing
+ * this module.
  */
 export interface RawMarkdownStore {
   /** Adds one Markdown string under `id`. Rejects instead of overwriting an occupied key. */
   add(id: string, markdown: string): Promise<void>;
   /** Returns every stored pair as `[key, raw value]`, without validating either. */
   listRaw(): Promise<ReadonlyArray<readonly [unknown, unknown]>>;
+  /**
+   * Runs one read-plan-write cycle inside a single transaction and resolves
+   * with the plan's return value only after it commits. If the plan throws or a
+   * queued request fails, nothing it queued becomes visible.
+   */
+  transact<T>(plan: (transaction: RawMarkdownTransaction) => T): Promise<T>;
 }
 
 /** What the user wrote in the capture form. */
@@ -58,6 +85,39 @@ export class InvalidDraftError extends Error {
     super(reason === 'empty-body' ? 'Add a thought before saving.' : 'Replace or extend the starter before saving.');
     this.name = 'InvalidDraftError';
     this.reason = reason;
+  }
+}
+
+/** Outcome of one backfill attempt. */
+export type LotBackfillStatus = 'clean' | 'completed-with-conflicts';
+
+/** A committed lot backfill, with the resolver-backed snapshot it produced. */
+export interface LotBackfillResult {
+  /** `clean` only when no explicit claim conflicts; never hides a conflict. */
+  status: LotBackfillStatus;
+  /** Raw records replaced in this run; zero on a write-free rerun. */
+  replacements: number;
+  /** Resolver-backed assignments from the committed snapshot, in Placement_Order. */
+  assignments: LotAssignment[];
+  /** Valid entries from the committed snapshot, with backfilled lots applied. */
+  entries: Entry[];
+  /** Valid start entries from the committed snapshot, with backfilled lots applied. */
+  starts: Entry[];
+  /** Explicit claims reported for review; never rewritten. */
+  conflicts: LotConflict[];
+  /** Records that could not be read and were left untouched. */
+  unreadable: number;
+}
+
+/** Thrown when a backfill cannot be completed safely; the transaction aborts. */
+export class LotBackfillError extends Error {
+  /** Start entry IDs that could not be patched or still lack a lot. */
+  readonly entryIds: string[];
+
+  constructor(message: string, entryIds: string[] = []) {
+    super(message);
+    this.name = 'LotBackfillError';
+    this.entryIds = entryIds;
   }
 }
 
@@ -105,10 +165,60 @@ function resolveTitle(draft: NoteDraft): string {
 }
 
 /**
+ * Backfills every valid start entry that lacks a lot, using one committed
+ * snapshot and the unchanged resolver.
+ *
+ * The plan is synchronous inside `store.transact`, so the read, plan, and
+ * replacements share one transaction. Only missing-lot starts are patched, and
+ * only their raw `lot` line or empty value span changes. The plan re-resolves
+ * the patched snapshot and aborts when an assignment would move or a start would
+ * still lack a lot. A rerun with no missing lots queues zero replacements and
+ * still reports any explicit-claim conflicts.
+ *
+ * Explicit claims are never rewritten, and the returned entries and assignments
+ * come from the resolver-backed snapshot rather than the raw conflicting claims.
+ */
+export async function backfillLots(store: RawMarkdownStore): Promise<LotBackfillResult> {
+  return store.transact((transaction) => {
+    const plan = planLotBackfill(transaction.records);
+
+    if (plan.failures.length > 0) {
+      const entryIds = plan.failures.map((failure) => failure.entryId).filter((id) => id !== '');
+      const detail = plan.failures.map((failure) => failure.message).join(' ');
+      throw new LotBackfillError(`Lot backfill could not complete: ${detail}`, entryIds);
+    }
+    if (plan.missingLotEntryIds.length > 0) {
+      throw new LotBackfillError(
+        `Lot backfill left ${plan.missingLotEntryIds.length} start entry or entries without a lot.`,
+        plan.missingLotEntryIds,
+      );
+    }
+
+    for (const patch of plan.patches) {
+      transaction.replace(patch.entryId, patch.expectedRaw, patch.newRaw);
+    }
+
+    return {
+      status: plan.conflicts.length === 0 ? 'clean' : 'completed-with-conflicts',
+      replacements: plan.patches.length,
+      assignments: plan.assignments,
+      entries: plan.entries,
+      starts: plan.starts,
+      conflicts: plan.conflicts,
+      unreadable: plan.unreadable,
+    } satisfies LotBackfillResult;
+  });
+}
+
+/**
  * Saves one thought as a single `start` Entry and returns the parsed, committed
  * Entry. Rejects invalid drafts before touching the store. The write resolves
  * only after the store commits; the body is stored as submitted, subject only to
  * the city model's normalization.
+ *
+ * The first Save is gated on a committed lot backfill, so no note is written
+ * when backfill aborts. Explicit placement conflicts are reported by the
+ * backfill but do not rewrite the user's claims.
  */
 export async function saveNote(draft: NoteDraft, identity: NoteIdentity, store: RawMarkdownStore): Promise<Entry> {
   const reason = invalidReason(draft);
@@ -133,6 +243,7 @@ export async function saveNote(draft: NoteDraft, identity: NoteIdentity, store: 
     throw new Error(`Generated note Markdown is invalid: ${detail}`);
   }
 
+  await backfillLots(store);
   await store.add(entry.id, markdown);
   return parsed.entry;
 }
