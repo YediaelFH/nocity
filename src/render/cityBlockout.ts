@@ -54,6 +54,8 @@ import type {
 } from './reservedSites';
 import { Stage } from './stage';
 import type { Quality } from './stage';
+import { buildContractProbe } from './contractProbe';
+import type { ContractProbeFixture, ProbeVariant } from './contractProbe';
 import { createDebugPanel } from '../ui/debugPanel';
 
 const LANE_CENTER_Z = 2 * 4 + LANE / 2;
@@ -185,6 +187,32 @@ const VIEWS: Record<string, CameraState> = {
     yaw: 180,
     pitch: 24,
     distance: 66,
+  },
+  // Task 3.1: matched poses for the review-only contract probe on site [0, 0].
+  probeStreet: {
+    target: new Vec3(2, 1.2, 2.4),
+    // Offset from the viaduct pier line (piers every 8 units at x = 3, 11, …).
+    yaw: 190,
+    pitch: 15,
+    distance: 9.5,
+  },
+  probeOblique: {
+    target: new Vec3(2, 1.2, 2.4),
+    yaw: 215,
+    pitch: 28,
+    distance: 10,
+  },
+  probeEntrance: {
+    target: new Vec3(2, 0.9, 1.7),
+    yaw: 180,
+    pitch: 12,
+    distance: 6.5,
+  },
+  probeRoof: {
+    target: new Vec3(2, 2, 2.4),
+    yaw: 205,
+    pitch: 46,
+    distance: 11,
   },
 };
 
@@ -1147,6 +1175,41 @@ function createComparison(stage: Stage, opening: AreaView): ComparisonView {
   };
 }
 
+interface ProbeView {
+  fixture: ContractProbeFixture;
+  root: Entity;
+  /** Keyed by `${variant}:${decorated}`. */
+  entities: Map<string, Entity>;
+  emptyEntity: Entity | undefined;
+}
+
+/** Renders the four probe states through the same material lookup as ambient masses. */
+function createProbeView(stage: Stage, opening: AreaView, fixture: ContractProbeFixture): ProbeView {
+  const root = new Entity('contract-probe');
+  opening.root.addChild(root);
+  const sign = stage.materials.signMaterial(
+    fixture.sign.title,
+    fixture.palette.accentIndex,
+    fixture.sign.width,
+    fixture.sign.height,
+    0,
+  );
+  const lookup = stage.materials.lookup(fixture.palette.paletteIndex, fixture.palette.accentIndex, sign);
+  const entities = new Map<string, Entity>();
+  for (const variant of ['initial', 'changed'] as const) {
+    for (const decoration of ['decorated', 'bare'] as const) {
+      const name = `probe:${variant}:${decoration}`;
+      const entity = addBoxes(stage, root, fixture.render[variant][decoration], lookup, name, {
+        ...BUILDING_MESH_OPTIONS,
+        seed: fnv1a32(name),
+      });
+      entity.enabled = false;
+      entities.set(`${variant}:${decoration === 'decorated'}`, entity);
+    }
+  }
+  return { fixture, root, entities, emptyEntity: opening.emptyEntities.get(fixture.site.key) };
+}
+
 function buildArea(stage: Stage, composition: AreaComposition): AreaView {
   const [a, b] = composition.area;
   const offset = areaOffset(composition.area);
@@ -1719,8 +1782,167 @@ function buildShotMatrix(): ReviewShot[] {
 const SHOT_MATRIX = buildShotMatrix();
 const SHOT_BY_NAME = new Map(SHOT_MATRIX.map((shot) => [shot.name, shot]));
 
+interface ProbeShotDef {
+  pose: keyof typeof VIEWS;
+  variant: ProbeVariant;
+  decorated: boolean;
+  purpose: string;
+}
+
+/**
+ * Matched contract-probe captures: the same four camera poses for the initial
+ * and changed café, with decoration on and off. The scene state is a probe
+ * toggle, not a note state.
+ */
+const PROBE_SHOT_DEFS: readonly ProbeShotDef[] = [
+  {
+    pose: 'probeStreet',
+    variant: 'initial',
+    decorated: true,
+    purpose: 'Initial café from its north-street approach, decoration on',
+  },
+  {
+    pose: 'probeStreet',
+    variant: 'initial',
+    decorated: false,
+    purpose: 'Initial café from its approach, decoration off',
+  },
+  {
+    pose: 'probeStreet',
+    variant: 'changed',
+    decorated: true,
+    purpose: 'Changed café from the same approach, decoration on',
+  },
+  {
+    pose: 'probeStreet',
+    variant: 'changed',
+    decorated: false,
+    purpose: 'Changed café from the same approach, decoration off',
+  },
+  {
+    pose: 'probeOblique',
+    variant: 'initial',
+    decorated: true,
+    purpose: 'Initial café oblique: ground-frontage opening and roof',
+  },
+  {
+    pose: 'probeOblique',
+    variant: 'initial',
+    decorated: false,
+    purpose: 'Initial café oblique, decoration off: structural form only',
+  },
+  {
+    pose: 'probeOblique',
+    variant: 'changed',
+    decorated: true,
+    purpose: 'Changed café oblique: added storey and displaced upper mass',
+  },
+  {
+    pose: 'probeOblique',
+    variant: 'changed',
+    decorated: false,
+    purpose: 'Changed café oblique, decoration off: structural form only',
+  },
+  {
+    pose: 'probeEntrance',
+    variant: 'initial',
+    decorated: true,
+    purpose: 'Initial café main entrance on the approach line',
+  },
+  {
+    pose: 'probeEntrance',
+    variant: 'initial',
+    decorated: false,
+    purpose: 'Initial café main entrance without decoration',
+  },
+  {
+    pose: 'probeEntrance',
+    variant: 'changed',
+    decorated: true,
+    purpose: 'Changed café main entrance: same door and approach',
+  },
+  {
+    pose: 'probeEntrance',
+    variant: 'changed',
+    decorated: false,
+    purpose: 'Changed café main entrance without decoration',
+  },
+  {
+    pose: 'probeRoof',
+    variant: 'initial',
+    decorated: true,
+    purpose: 'Initial café roof and parapet from above, decoration on',
+  },
+  {
+    pose: 'probeRoof',
+    variant: 'initial',
+    decorated: false,
+    purpose: 'Initial café roof without decoration',
+  },
+  {
+    pose: 'probeRoof',
+    variant: 'changed',
+    decorated: true,
+    purpose: 'Changed café roof moved up by the floor loop, decoration on',
+  },
+  {
+    pose: 'probeRoof',
+    variant: 'changed',
+    decorated: false,
+    purpose: 'Changed café roof without decoration',
+  },
+];
+
+interface ProbeShot {
+  name: string;
+  id: string;
+  pose: keyof typeof VIEWS;
+  variant: ProbeVariant;
+  decorated: boolean;
+  time: TimeOfDay;
+  weather: Weather;
+  meta: Record<string, unknown>;
+  probe: true;
+}
+
+function buildProbeShotMatrix(): ProbeShot[] {
+  return REVIEW_LIGHTS.flatMap((light) =>
+    PROBE_SHOT_DEFS.map((def) => {
+      const decoration = def.decorated ? 'decorated' : 'bare';
+      const id = `probe-${def.variant}-${decoration}-${def.pose}`;
+      return {
+        name: `${light.key}-${id}`,
+        id,
+        pose: def.pose,
+        variant: def.variant,
+        decorated: def.decorated,
+        time: light.time,
+        weather: light.weather,
+        probe: true as const,
+        meta: {
+          light: light.key,
+          lighting: light.label,
+          time: light.time,
+          weather: light.weather,
+          state: 'probe',
+          overlay: false,
+          pose: def.pose,
+          variant: def.variant,
+          decorated: def.decorated,
+          purpose: def.purpose,
+          family: 'cafe',
+        },
+      };
+    }),
+  );
+}
+
+const PROBE_SHOT_MATRIX = buildProbeShotMatrix();
+const PROBE_SHOT_BY_NAME = new Map(PROBE_SHOT_MATRIX.map((shot) => [shot.name, shot]));
+
 export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ deviceType: string }> {
   const params = new URLSearchParams(window.location.search);
+  const probeMode = params.has('probe');
   const time = param<TimeOfDay>(params, 'time', TIMES_OF_DAY, 'dusk');
   const weather = param<Weather>(params, 'weather', WEATHERS, 'clear');
   const quality: Quality = params.get('quality') === 'low' ? 'low' : 'high';
@@ -1754,14 +1976,16 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
   const openingView = areaViews.find((view) => view.composition.area[0] === 0 && view.composition.area[1] === 0);
   if (!openingView) throw new Error('opening block is missing from the blockout');
   const comparison = createComparison(stage, openingView);
+  const probeView = probeMode ? createProbeView(stage, openingView, buildContractProbe()) : null;
   const comparisonKeys = new Set(COMPARISON_SPECS.map((spec) => siteKeyForLot(spec.lot)));
   let comparisonOn = false;
   let overlayOn = false;
+  let probeState: { variant: ProbeVariant; decorated: boolean } = { variant: 'initial', decorated: true };
 
   const rig = new CameraRig(stage.camera, canvas, {
     minDistance: 6,
     maxDistance: 220,
-    initial: VIEWS.overview!,
+    initial: probeMode ? VIEWS.probeStreet! : VIEWS.overview!,
   });
   rig.onViewChanged = () => {
     stage.setFocus(rig.current.target, rig.current.distance);
@@ -1790,47 +2014,82 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     stage.markSceneChanged('blockout');
   };
 
+  /** Shows exactly one probe state and keeps site [0, 0] free of its empty treatment. */
+  const setProbe = (variant: ProbeVariant, decorated: boolean): boolean => {
+    if (!probeView) return false;
+    probeState = { variant, decorated };
+    for (const [key, entity] of probeView.entities) {
+      entity.enabled = key === `${variant}:${decorated}`;
+    }
+    if (probeView.emptyEntity) probeView.emptyEntity.enabled = false;
+    stage.markSceneChanged('blockout');
+    return true;
+  };
+
   /** Deterministic review move: sets the state layer, overlay and named camera pose. */
   const setShot = (name: string): boolean => {
-    const shot = SHOT_BY_NAME.get(name);
+    const shot = probeMode ? PROBE_SHOT_BY_NAME.get(name) : SHOT_BY_NAME.get(name);
     if (!shot) return false;
     const pose = VIEWS[shot.pose];
     if (!pose) return false;
-    setComparison(shot.state === 'compare');
-    setOverlay(shot.overlay);
+    if ('probe' in shot) {
+      setProbe(shot.variant, shot.decorated);
+    } else {
+      setComparison(shot.state === 'compare');
+      setOverlay(shot.overlay);
+    }
     rig.jumpTo(pose);
     stage.setFocus(rig.current.target, rig.current.distance);
     stage.markViewChanged();
     return true;
   };
 
-  setComparison(params.has('occupied') || params.get('comparison') === '1');
-  setOverlay(params.has('overlay'));
+  if (probeMode) {
+    setComparison(false);
+    setOverlay(false);
+    setProbe('initial', true);
+  } else {
+    setComparison(params.has('occupied') || params.get('comparison') === '1');
+    setOverlay(params.has('overlay'));
+  }
   const named = VIEWS[params.get('view') ?? ''];
   if (named) rig.jumpTo(named);
   stage.setFocus(rig.current.target, rig.current.distance);
 
   if (params.get('ui') !== '0') {
+    const probeActions = [
+      { label: 'Initial', run: () => setProbe('initial', probeState.decorated) },
+      { label: 'Changed', run: () => setProbe('changed', probeState.decorated) },
+      { label: 'Decorated', run: () => setProbe(probeState.variant, true) },
+      { label: 'Undecorated', run: () => setProbe(probeState.variant, false) },
+      { label: 'Street', run: () => rig.flyTo(VIEWS.probeStreet!) },
+      { label: 'Oblique', run: () => rig.flyTo(VIEWS.probeOblique!) },
+      { label: 'Entrance', run: () => rig.flyTo(VIEWS.probeEntrance!) },
+      { label: 'Roof', run: () => rig.flyTo(VIEWS.probeRoof!) },
+    ];
+    const blockoutActions = [
+      { label: 'Overview', run: () => rig.flyTo(VIEWS.overview!) },
+      { label: 'Street', run: () => rig.flyTo(VIEWS.street!) },
+      { label: 'Lane', run: () => rig.flyTo(VIEWS.lane!) },
+      { label: 'Canal', run: () => rig.flyTo(VIEWS.canalOverview!) },
+      { label: 'Railway', run: () => rig.flyTo(VIEWS.railwayOverview!) },
+      { label: 'West edge', run: () => rig.flyTo(VIEWS.perimeterWest!) },
+      { label: 'North edge', run: () => rig.flyTo(VIEWS.perimeterNorth!) },
+      { label: 'South edge', run: () => rig.flyTo(VIEWS.perimeterSouth!) },
+      { label: 'Oblique', run: () => rig.flyTo(VIEWS.oblique!) },
+      { label: 'Reserved site', run: () => setShot('zero-reserved') },
+      { label: 'Lot overlay', run: () => setShot('compare-overlay') },
+      { label: 'Entrance fit', run: () => setShot('compare-entrance') },
+      { label: 'Seam', run: () => rig.flyTo(VIEWS.seam!) },
+      { label: 'Manual masses', run: () => setComparison(!comparisonOn) },
+      { label: 'Lot overlay layer', run: () => setOverlay(!overlayOn) },
+    ];
     createDebugPanel(stage, {
       info: () =>
-        `opening + extension · ${comparisonOn ? 'four manual masses' : 'zero notes'}${overlayOn ? ' · lot overlay' : ''}`,
-      actions: [
-        { label: 'Overview', run: () => rig.flyTo(VIEWS.overview!) },
-        { label: 'Street', run: () => rig.flyTo(VIEWS.street!) },
-        { label: 'Lane', run: () => rig.flyTo(VIEWS.lane!) },
-        { label: 'Canal', run: () => rig.flyTo(VIEWS.canalOverview!) },
-        { label: 'Railway', run: () => rig.flyTo(VIEWS.railwayOverview!) },
-        { label: 'West edge', run: () => rig.flyTo(VIEWS.perimeterWest!) },
-        { label: 'North edge', run: () => rig.flyTo(VIEWS.perimeterNorth!) },
-        { label: 'South edge', run: () => rig.flyTo(VIEWS.perimeterSouth!) },
-        { label: 'Oblique', run: () => rig.flyTo(VIEWS.oblique!) },
-        { label: 'Reserved site', run: () => setShot('zero-reserved') },
-        { label: 'Lot overlay', run: () => setShot('compare-overlay') },
-        { label: 'Entrance fit', run: () => setShot('compare-entrance') },
-        { label: 'Seam', run: () => rig.flyTo(VIEWS.seam!) },
-        { label: 'Manual masses', run: () => setComparison(!comparisonOn) },
-        { label: 'Lot overlay layer', run: () => setOverlay(!overlayOn) },
-      ],
+        probeMode
+          ? `contract probe · ${probeState.variant} · ${probeState.decorated ? 'decorated' : 'undecorated'}`
+          : `opening + extension · ${comparisonOn ? 'four manual masses' : 'zero notes'}${overlayOn ? ' · lot overlay' : ''}`,
+      actions: probeMode ? probeActions : blockoutActions,
     });
   }
 
@@ -1850,8 +2109,11 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     compositions,
     sites: allSites,
     views: VIEWS,
-    shotMatrix: () => SHOT_MATRIX.map((shot) => ({ ...shot, meta: { ...shot.meta } })),
+    shotMatrix: () =>
+      (probeMode ? PROBE_SHOT_MATRIX : SHOT_MATRIX).map((shot) => ({ ...shot, meta: { ...shot.meta } })),
     comparison: () => comparison.data,
+    probe: () => probeView?.fixture.data ?? null,
+    probeState: () => ({ ...probeState }),
     cameraState,
     cameraPose: () => {
       const pos = stage.camera.getPosition();
@@ -1868,6 +2130,7 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     setView: setShot,
     setComparison,
     setOverlay,
+    setProbe,
     occupiedSites: () => (comparisonOn ? [...comparisonKeys] : []),
   };
 

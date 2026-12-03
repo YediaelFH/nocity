@@ -31,6 +31,9 @@
  *   --settle=<ms>       Rendered time before each screenshot, default 1500
  *   --view=<id,...>     Only these shot ids or full names
  *   --light=neutral,warm Only these review lights
+ *   --probe             Capture the Task 3.1 contract probe on `?blockout&probe=1`
+ *                       into `bench-results/city-renderer/<run>/02-contract-feasibility/`
+ *                       and write `probe.json` instead of `comparison.json`
  *   --smoke             Short filter: neutral zero-overview, compare-overview, compare-overlay
  *
  * The output directory must be absent or empty. This runner never deletes a
@@ -45,9 +48,16 @@ import { RELEASE_CONFIG, ROOT, launchBrowser, pageBuild, startViteServer, waitFo
 import { captureTier } from './shots.mjs';
 
 const GATE = '01-blockout';
+const PROBE_GATE = '02-contract-feasibility';
 const READY_TIMEOUT_MS = 90_000;
 const TIER = 'high';
 const SMOKE_IDS = new Set(['zero-overview', 'compare-overview', 'compare-overlay']);
+const PROBE_SMOKE_IDS = new Set([
+  'probe-initial-decorated-probeStreet',
+  'probe-changed-decorated-probeStreet',
+  'probe-initial-bare-probeStreet',
+  'probe-changed-bare-probeStreet',
+]);
 const LIGHTS = ['neutral', 'warm'];
 
 function usage(message) {
@@ -69,6 +79,7 @@ function parseOptions(argv) {
         view: { type: 'string' },
         light: { type: 'string' },
         smoke: { type: 'boolean', default: false },
+        probe: { type: 'boolean', default: false },
       },
     }).values;
   } catch (error) {
@@ -78,11 +89,12 @@ function parseOptions(argv) {
   const settle = Number(parsed.settle);
   if (!Number.isFinite(settle) || settle < 0) usage('--settle must be a number of milliseconds');
   const run = parsed.run ?? new Date().toISOString().replace(/[:.]/g, '-');
+  const gate = parsed.probe ? PROBE_GATE : GATE;
   const out = parsed.out
     ? isAbsolute(parsed.out)
       ? parsed.out
       : join(ROOT, parsed.out)
-    : join(ROOT, 'bench-results', 'city-renderer', run, GATE, 'shots');
+    : join(ROOT, 'bench-results', 'city-renderer', run, gate, 'shots');
   const views =
     parsed.view === undefined
       ? null
@@ -102,7 +114,7 @@ function parseOptions(argv) {
     if (!LIGHTS.includes(light)) usage(`unknown light "${light}"; expected ${LIGHTS.join(', ')}`);
   }
 
-  return { run, out, url: parsed.url ?? null, settle, views, lights, smoke: parsed.smoke };
+  return { run, out, url: parsed.url ?? null, settle, views, lights, smoke: parsed.smoke, probe: parsed.probe };
 }
 
 /** Refuses any existing non-empty output path; never deletes a caller path. */
@@ -122,24 +134,31 @@ function git(args) {
   }
 }
 
-function blockoutUrl(base, { time, weather }) {
+function blockoutUrl(base, { time, weather, probe }) {
   const url = new URL(base);
   const params = new URLSearchParams();
   params.set('blockout', '');
+  if (probe) params.set('probe', '1');
   params.set('time', time);
   params.set('weather', weather);
   params.set('quality', TIER);
   params.set('ui', '0');
-  url.search = params.toString().replace(/(^|&)(blockout)=(?=&|$)/g, '$1$2');
+  url.search = params.toString().replace(/(^|&)(blockout|probe)=(?=&|$)/g, '$1$2');
   return url.toString();
 }
+
+/** Set before capture so the module-level source opens the probe route. */
+let probeMode = false;
 
 /** The capture source for the `?blockout` review route. */
 const shotByName = new Map();
 const source = {
   label: 'city-blockout',
   async open(page, base, _tier, time, weather) {
-    await page.goto(blockoutUrl(base, { time, weather }), { waitUntil: 'load', timeout: READY_TIMEOUT_MS });
+    await page.goto(blockoutUrl(base, { time, weather, probe: probeMode }), {
+      waitUntil: 'load',
+      timeout: READY_TIMEOUT_MS,
+    });
     await page.waitForFunction(() => window.nocityBlockout?.ready === true, null, {
       timeout: READY_TIMEOUT_MS,
       polling: 100,
@@ -153,7 +172,10 @@ const source = {
 
 function selectShots(matrix, options) {
   let selected = matrix;
-  if (options.smoke) selected = selected.filter((shot) => shot.meta.light === 'neutral' && SMOKE_IDS.has(shot.id));
+  if (options.smoke) {
+    const ids = options.probe ? PROBE_SMOKE_IDS : SMOKE_IDS;
+    selected = selected.filter((shot) => shot.meta.light === 'neutral' && ids.has(shot.id));
+  }
   if (options.lights) selected = selected.filter((shot) => options.lights.includes(shot.meta.light));
   if (options.views) {
     selected = selected.filter((shot) => options.views.includes(shot.id) || options.views.includes(shot.name));
@@ -217,6 +239,7 @@ function checkTiedPoses(manifest, expected) {
 
 async function main() {
   const options = parseOptions(process.argv.slice(2));
+  probeMode = options.probe;
   prepareOutput(options.out);
 
   let server = null;
@@ -235,19 +258,22 @@ async function main() {
 
   const { browser, context } = await launchBrowser('paced');
   try {
-    // Probe the page once for its deterministic shot matrix and comparison data.
+    // Probe the page once for its deterministic shot matrix and review data.
     const probe = await context.newPage();
     let matrix;
     let comparison;
+    let probeData;
     let probeBuild;
     try {
       const info = await source.open(probe, options.url, TIER, 'midday', 'clear');
       matrix = await probe.evaluate(() => window.nocityBlockout.shotMatrix());
-      comparison = await probe.evaluate(() => window.nocityBlockout.comparison());
+      comparison = options.probe ? null : await probe.evaluate(() => window.nocityBlockout.comparison());
+      probeData = options.probe ? await probe.evaluate(() => window.nocityBlockout.probe()) : null;
       probeBuild = await pageBuild(probe);
       if (!Array.isArray(matrix) || matrix.length === 0) throw new Error('the blockout page exposed no shot matrix');
       if (new Set(matrix.map((shot) => shot.name)).size !== matrix.length)
         throw new Error('the blockout shot matrix has duplicate names');
+      if (options.probe && !probeData) throw new Error('the probe page exposed no contract-probe data');
       // Resolve each pose once before capture, so the manifest records the pose
       // actually applied and tied states can be checked without trusting names.
       for (const shot of matrix) {
@@ -270,16 +296,21 @@ async function main() {
 
     console.error(`city-blockout-shots: ${expected.length} shot(s) in ${groups.size} environment(s)`);
     const failed = await captureTier(context, { url: options.url, settle: options.settle }, source, TIER, options.out, {
-      city: 'Nocity blockout (opening + composed city fragment)',
+      city: options.probe
+        ? 'Nocity contract probe (review-only café on site 0,0)'
+        : 'Nocity blockout (opening + composed city fragment)',
       gitSha: git(['rev-parse', '--short', 'HEAD']) || 'nogit',
       metadata: {
-        scene: 'city-blockout',
-        gate: GATE,
+        scene: options.probe ? 'city-contract-probe' : 'city-blockout',
+        gate: options.probe ? PROBE_GATE : GATE,
         run: options.run,
         noteBinding: 'none',
-        reviewLayer: 'four manual masses on reserved sites; canal, viaduct and public rooms ambient',
+        reviewLayer: options.probe
+          ? 'review-only café built through Descriptor -> buildBlueprint; initial/changed by floor count, decoration on/off'
+          : 'four manual masses on reserved sites; canal, viaduct and public rooms ambient',
         lights: [...groups.keys()],
-        comparison,
+        reviewData: options.probe ? 'probe.json' : 'comparison.json',
+        ...(options.probe ? {} : { comparison }),
       },
       groups,
     });
@@ -298,8 +329,7 @@ async function main() {
     const noCamera = statuses.filter(({ entry }) => entry?.status === 'ok' && !entry.camera);
     const tiedPoseError = checkTiedPoses(manifest, expected);
 
-    const comparisonArtifact = {
-      ...comparison,
+    const metadata = {
       generatedAt: new Date().toISOString(),
       run: options.run,
       gitSha: manifest.gitSha,
@@ -309,7 +339,14 @@ async function main() {
       settleMs: manifest.settleMs,
       manifest: 'manifest.json',
     };
-    writeFileSync(join(options.out, 'comparison.json'), `${JSON.stringify(comparisonArtifact, null, 2)}\n`);
+    if (options.probe) {
+      writeFileSync(join(options.out, 'probe.json'), `${JSON.stringify({ ...probeData, ...metadata }, null, 2)}\n`);
+    } else {
+      writeFileSync(
+        join(options.out, 'comparison.json'),
+        `${JSON.stringify({ ...comparison, ...metadata }, null, 2)}\n`,
+      );
+    }
 
     for (const { name, entry } of statuses) {
       if (entry?.status === 'ok') continue;
