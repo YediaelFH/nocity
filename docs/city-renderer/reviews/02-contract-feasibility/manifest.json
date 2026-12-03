@@ -1,0 +1,925 @@
+{
+  "source": "city-blockout",
+  "tier": "high",
+  "city": "Nocity contract probe (review-only café on site 0,0)",
+  "url": "http://127.0.0.1:42235/nocity/",
+  "gitSha": "998b2b49d14ec4c414c3af360fb4f958ab270393",
+  "updatedAt": "2026-12-03T20:10:44.738Z",
+  "viewport": {
+    "width": 1366,
+    "height": 768,
+    "deviceScaleFactor": 1
+  },
+  "settleMs": 1500,
+  "scene": "city-contract-probe",
+  "gate": "02-contract-feasibility",
+  "run": "probe-authorized-20261204-031040",
+  "noteBinding": "none",
+  "reviewLayer": "review-only café built through Descriptor -> buildBlueprint; initial/changed by floor count, decoration on/off",
+  "lights": [
+    "midday-clear",
+    "dusk-clear"
+  ],
+  "reviewData": "probe.json",
+  "shots": {
+    "neutral-probe-initial-decorated-probeStreet": {
+      "view": "neutral-probe-initial-decorated-probeStreet",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeStreet",
+      "variant": "initial",
+      "decorated": true,
+      "purpose": "Initial café from its north-street approach, decoration on",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-initial-decorated-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-initial-bare-probeStreet": {
+      "view": "neutral-probe-initial-bare-probeStreet",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeStreet",
+      "variant": "initial",
+      "decorated": false,
+      "purpose": "Initial café from its approach, decoration off",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-initial-bare-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-changed-decorated-probeStreet": {
+      "view": "neutral-probe-changed-decorated-probeStreet",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeStreet",
+      "variant": "changed",
+      "decorated": true,
+      "purpose": "Changed café from the same approach, decoration on",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-changed-decorated-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-changed-bare-probeStreet": {
+      "view": "neutral-probe-changed-bare-probeStreet",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeStreet",
+      "variant": "changed",
+      "decorated": false,
+      "purpose": "Changed café from the same approach, decoration off",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-changed-bare-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-initial-decorated-probeOblique": {
+      "view": "neutral-probe-initial-decorated-probeOblique",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeOblique",
+      "variant": "initial",
+      "decorated": true,
+      "purpose": "Initial café oblique: ground-frontage opening and roof",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-initial-decorated-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-initial-bare-probeOblique": {
+      "view": "neutral-probe-initial-bare-probeOblique",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeOblique",
+      "variant": "initial",
+      "decorated": false,
+      "purpose": "Initial café oblique, decoration off: structural form only",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-initial-bare-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-changed-decorated-probeOblique": {
+      "view": "neutral-probe-changed-decorated-probeOblique",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeOblique",
+      "variant": "changed",
+      "decorated": true,
+      "purpose": "Changed café oblique: added storey and displaced upper mass",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-changed-decorated-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-changed-bare-probeOblique": {
+      "view": "neutral-probe-changed-bare-probeOblique",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeOblique",
+      "variant": "changed",
+      "decorated": false,
+      "purpose": "Changed café oblique, decoration off: structural form only",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-changed-bare-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-initial-decorated-probeEntrance": {
+      "view": "neutral-probe-initial-decorated-probeEntrance",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "variant": "initial",
+      "decorated": true,
+      "purpose": "Initial café main entrance on the approach line",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-initial-decorated-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-initial-bare-probeEntrance": {
+      "view": "neutral-probe-initial-bare-probeEntrance",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "variant": "initial",
+      "decorated": false,
+      "purpose": "Initial café main entrance without decoration",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-initial-bare-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-changed-decorated-probeEntrance": {
+      "view": "neutral-probe-changed-decorated-probeEntrance",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "variant": "changed",
+      "decorated": true,
+      "purpose": "Changed café main entrance: same door and approach",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-changed-decorated-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-changed-bare-probeEntrance": {
+      "view": "neutral-probe-changed-bare-probeEntrance",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "variant": "changed",
+      "decorated": false,
+      "purpose": "Changed café main entrance without decoration",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-changed-bare-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-initial-decorated-probeRoof": {
+      "view": "neutral-probe-initial-decorated-probeRoof",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeRoof",
+      "variant": "initial",
+      "decorated": true,
+      "purpose": "Initial café roof and parapet from above, decoration on",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-initial-decorated-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-initial-bare-probeRoof": {
+      "view": "neutral-probe-initial-bare-probeRoof",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeRoof",
+      "variant": "initial",
+      "decorated": false,
+      "purpose": "Initial café roof without decoration",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-initial-bare-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-changed-decorated-probeRoof": {
+      "view": "neutral-probe-changed-decorated-probeRoof",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeRoof",
+      "variant": "changed",
+      "decorated": true,
+      "purpose": "Changed café roof moved up by the floor loop, decoration on",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-changed-decorated-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-probe-changed-bare-probeRoof": {
+      "view": "neutral-probe-changed-bare-probeRoof",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeRoof",
+      "variant": "changed",
+      "decorated": false,
+      "purpose": "Changed café roof without decoration",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-probe-changed-bare-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-initial-decorated-probeStreet": {
+      "view": "warm-probe-initial-decorated-probeStreet",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeStreet",
+      "variant": "initial",
+      "decorated": true,
+      "purpose": "Initial café from its north-street approach, decoration on",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-initial-decorated-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-initial-bare-probeStreet": {
+      "view": "warm-probe-initial-bare-probeStreet",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeStreet",
+      "variant": "initial",
+      "decorated": false,
+      "purpose": "Initial café from its approach, decoration off",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-initial-bare-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-changed-decorated-probeStreet": {
+      "view": "warm-probe-changed-decorated-probeStreet",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeStreet",
+      "variant": "changed",
+      "decorated": true,
+      "purpose": "Changed café from the same approach, decoration on",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-changed-decorated-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-changed-bare-probeStreet": {
+      "view": "warm-probe-changed-bare-probeStreet",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeStreet",
+      "variant": "changed",
+      "decorated": false,
+      "purpose": "Changed café from the same approach, decoration off",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-changed-bare-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-initial-decorated-probeOblique": {
+      "view": "warm-probe-initial-decorated-probeOblique",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeOblique",
+      "variant": "initial",
+      "decorated": true,
+      "purpose": "Initial café oblique: ground-frontage opening and roof",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-initial-decorated-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-initial-bare-probeOblique": {
+      "view": "warm-probe-initial-bare-probeOblique",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeOblique",
+      "variant": "initial",
+      "decorated": false,
+      "purpose": "Initial café oblique, decoration off: structural form only",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-initial-bare-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-changed-decorated-probeOblique": {
+      "view": "warm-probe-changed-decorated-probeOblique",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeOblique",
+      "variant": "changed",
+      "decorated": true,
+      "purpose": "Changed café oblique: added storey and displaced upper mass",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-changed-decorated-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-changed-bare-probeOblique": {
+      "view": "warm-probe-changed-bare-probeOblique",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeOblique",
+      "variant": "changed",
+      "decorated": false,
+      "purpose": "Changed café oblique, decoration off: structural form only",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-changed-bare-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-initial-decorated-probeEntrance": {
+      "view": "warm-probe-initial-decorated-probeEntrance",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "variant": "initial",
+      "decorated": true,
+      "purpose": "Initial café main entrance on the approach line",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-initial-decorated-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-initial-bare-probeEntrance": {
+      "view": "warm-probe-initial-bare-probeEntrance",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "variant": "initial",
+      "decorated": false,
+      "purpose": "Initial café main entrance without decoration",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-initial-bare-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-changed-decorated-probeEntrance": {
+      "view": "warm-probe-changed-decorated-probeEntrance",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "variant": "changed",
+      "decorated": true,
+      "purpose": "Changed café main entrance: same door and approach",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-changed-decorated-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-changed-bare-probeEntrance": {
+      "view": "warm-probe-changed-bare-probeEntrance",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "variant": "changed",
+      "decorated": false,
+      "purpose": "Changed café main entrance without decoration",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-changed-bare-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-initial-decorated-probeRoof": {
+      "view": "warm-probe-initial-decorated-probeRoof",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeRoof",
+      "variant": "initial",
+      "decorated": true,
+      "purpose": "Initial café roof and parapet from above, decoration on",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-initial-decorated-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-initial-bare-probeRoof": {
+      "view": "warm-probe-initial-bare-probeRoof",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeRoof",
+      "variant": "initial",
+      "decorated": false,
+      "purpose": "Initial café roof without decoration",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-initial-bare-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-changed-decorated-probeRoof": {
+      "view": "warm-probe-changed-decorated-probeRoof",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeRoof",
+      "variant": "changed",
+      "decorated": true,
+      "purpose": "Changed café roof moved up by the floor loop, decoration on",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-changed-decorated-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "warm-probe-changed-bare-probeRoof": {
+      "view": "warm-probe-changed-bare-probeRoof",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "probe",
+      "overlay": false,
+      "pose": "probeRoof",
+      "variant": "changed",
+      "decorated": false,
+      "purpose": "Changed café roof without decoration",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-probe-changed-bare-probeRoof.png",
+      "deviceType": "webgpu"
+    }
+  },
+  "deviceType": "webgpu",
+  "build": "release",
+  "gitShaShort": "998b2b4"
+}

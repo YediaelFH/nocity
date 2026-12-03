@@ -1,0 +1,525 @@
+{
+  "schema": "city-renderer/contract-probe@1",
+  "scene": "city-contract-probe",
+  "note": "Review-only fixture built through Descriptor -> buildBlueprint on the approved café site. No staged mesh, no note binding, no user-facing growth.",
+  "registration": {
+    "path": "Descriptor -> buildBlueprint(descriptor, \"high\", registry)",
+    "registry": "buildRegistry([probe/cafe, ...global archetypes], decorated ? global decorations : [])",
+    "modulePath": "src/render/probe/cafe.ts",
+    "fallbackArchetype": "shophouse",
+    "registeredArchetype": "cafe"
+  },
+  "site": {
+    "key": "0:0:0:0",
+    "lot": [
+      0,
+      0
+    ],
+    "facing": "north",
+    "yaw": 180,
+    "route": "north-street",
+    "entry": {
+      "x": 2,
+      "z": 1
+    },
+    "approach": {
+      "x": 2,
+      "z": -0.6
+    },
+    "envelope": {
+      "width": 3.3,
+      "depth": 2.7,
+      "footprint": {
+        "x0": 0.35,
+        "z0": 1,
+        "x1": 3.65,
+        "z1": 3.7
+      }
+    }
+  },
+  "mount": {
+    "siteKey": "0:0:0:0",
+    "facing": "north",
+    "yaw": 180,
+    "center": {
+      "x": 2,
+      "z": 2.512
+    },
+    "frontKitZ": 1.512
+  },
+  "threadState": {
+    "threadId": "cafe-contract-probe",
+    "title": "Contract probe cafe",
+    "district": "Work",
+    "reopenedFloors": [],
+    "beacon": false,
+    "isScaffoldByVariant": {
+      "initial": true,
+      "changed": false
+    }
+  },
+  "variants": {
+    "initial": {
+      "id": "initial",
+      "floors": 1,
+      "input": {
+        "thread": "cafe-contract-probe",
+        "floors": 1,
+        "reopenedFloors": [],
+        "beacon": false,
+        "title": "Contract probe cafe",
+        "district": "Work"
+      },
+      "descriptor": {
+        "threadId": "cafe-contract-probe",
+        "footprintWidth": 0.7269406864792108,
+        "footprintDepth": 0.7334498958289624,
+        "floorHeight": 1.0722020991146564,
+        "paletteIndex": 5,
+        "accentIndex": 4,
+        "roofStyle": "antenna",
+        "archetype": "cafe",
+        "decorSeed": 2370518989,
+        "floors": 1,
+        "isScaffold": true,
+        "reopenedFloors": [],
+        "beacon": false,
+        "title": "Contract probe cafe",
+        "district": "Work"
+      },
+      "blueprintArchetype": "cafe",
+      "structural": {
+        "boxCount": 12,
+        "floorCount": 1,
+        "floorBoxCounts": [
+          6
+        ],
+        "kitBounds": {
+          "min": {
+            "x": -1.474,
+            "y": 0,
+            "z": -1.467
+          },
+          "max": {
+            "x": 1.474,
+            "y": 1.502,
+            "z": 1.512
+          }
+        },
+        "worldBounds": {
+          "min": {
+            "x": 0.526,
+            "y": 0.12,
+            "z": 1
+          },
+          "max": {
+            "x": 3.474,
+            "y": 1.622,
+            "z": 3.979
+          }
+        },
+        "roof": {
+          "base": 1.072,
+          "top": 1.502,
+          "boxCount": 6
+        },
+        "entrance": {
+          "doorKitCenter": {
+            "x": 0,
+            "y": 0.407,
+            "z": 1.4868997916579247
+          },
+          "doorWorldCenter": {
+            "x": 2,
+            "y": 0.527,
+            "z": 1.025
+          },
+          "doorWorldFaceZ": 1,
+          "entry": {
+            "x": 2,
+            "z": 1
+          },
+          "offsetFromEntry": {
+            "x": 0,
+            "z": 0
+          }
+        },
+        "sign": {
+          "kitCenter": {
+            "x": 0,
+            "y": 1.008,
+            "z": 1.4968997916579247
+          },
+          "kitSize": {
+            "width": 1.745,
+            "height": 0.107
+          },
+          "worldCenter": {
+            "x": 2,
+            "y": 1.128,
+            "z": 1.015
+          }
+        }
+      },
+      "decorated": {
+        "boxCount": 37,
+        "decorationCount": 25,
+        "decorationBounds": {
+          "min": {
+            "x": -1.344,
+            "y": 0,
+            "z": -0.532
+          },
+          "max": {
+            "x": 1.734,
+            "y": 1.69,
+            "z": 1.915
+          }
+        },
+        "kitBounds": {
+          "min": {
+            "x": -1.474,
+            "y": 0,
+            "z": -1.467
+          },
+          "max": {
+            "x": 1.734,
+            "y": 1.69,
+            "z": 1.915
+          }
+        },
+        "worldBounds": {
+          "min": {
+            "x": 0.266,
+            "y": 0.12,
+            "z": 0.597
+          },
+          "max": {
+            "x": 3.474,
+            "y": 1.81,
+            "z": 3.979
+          }
+        }
+      },
+      "overlay": {
+        "boxCount": 13,
+        "byMaterial": {
+          "scaffold": 12,
+          "sign": 1
+        },
+        "hasScaffold": true,
+        "hasReopenBand": false,
+        "hasSign": true,
+        "hasBeacon": false
+      }
+    },
+    "changed": {
+      "id": "changed",
+      "floors": 2,
+      "input": {
+        "thread": "cafe-contract-probe",
+        "floors": 2,
+        "reopenedFloors": [],
+        "beacon": false,
+        "title": "Contract probe cafe",
+        "district": "Work"
+      },
+      "descriptor": {
+        "threadId": "cafe-contract-probe",
+        "footprintWidth": 0.7269406864792108,
+        "footprintDepth": 0.7334498958289624,
+        "floorHeight": 1.0722020991146564,
+        "paletteIndex": 5,
+        "accentIndex": 4,
+        "roofStyle": "antenna",
+        "archetype": "cafe",
+        "decorSeed": 2370518989,
+        "floors": 2,
+        "isScaffold": false,
+        "reopenedFloors": [],
+        "beacon": false,
+        "title": "Contract probe cafe",
+        "district": "Work"
+      },
+      "blueprintArchetype": "cafe",
+      "structural": {
+        "boxCount": 17,
+        "floorCount": 2,
+        "floorBoxCounts": [
+          6,
+          5
+        ],
+        "kitBounds": {
+          "min": {
+            "x": -1.474,
+            "y": 0,
+            "z": -1.497
+          },
+          "max": {
+            "x": 1.658,
+            "y": 2.574,
+            "z": 1.512
+          }
+        },
+        "worldBounds": {
+          "min": {
+            "x": 0.342,
+            "y": 0.12,
+            "z": 1
+          },
+          "max": {
+            "x": 3.474,
+            "y": 2.694,
+            "z": 4.009
+          }
+        },
+        "roof": {
+          "base": 2.144,
+          "top": 2.574,
+          "boxCount": 6
+        },
+        "entrance": {
+          "doorKitCenter": {
+            "x": 0,
+            "y": 0.407,
+            "z": 1.4868997916579247
+          },
+          "doorWorldCenter": {
+            "x": 2,
+            "y": 0.527,
+            "z": 1.025
+          },
+          "doorWorldFaceZ": 1,
+          "entry": {
+            "x": 2,
+            "z": 1
+          },
+          "offsetFromEntry": {
+            "x": 0,
+            "z": 0
+          }
+        },
+        "sign": {
+          "kitCenter": {
+            "x": 0,
+            "y": 1.008,
+            "z": 1.4968997916579247
+          },
+          "kitSize": {
+            "width": 1.745,
+            "height": 0.107
+          },
+          "worldCenter": {
+            "x": 2,
+            "y": 1.128,
+            "z": 1.015
+          }
+        }
+      },
+      "decorated": {
+        "boxCount": 42,
+        "decorationCount": 25,
+        "decorationBounds": {
+          "min": {
+            "x": -1.344,
+            "y": 0,
+            "z": -0.545
+          },
+          "max": {
+            "x": 1.734,
+            "y": 2.762,
+            "z": 1.915
+          }
+        },
+        "kitBounds": {
+          "min": {
+            "x": -1.474,
+            "y": 0,
+            "z": -1.497
+          },
+          "max": {
+            "x": 1.734,
+            "y": 2.762,
+            "z": 1.915
+          }
+        },
+        "worldBounds": {
+          "min": {
+            "x": 0.266,
+            "y": 0.12,
+            "z": 0.597
+          },
+          "max": {
+            "x": 3.474,
+            "y": 2.882,
+            "z": 4.009
+          }
+        }
+      },
+      "overlay": {
+        "boxCount": 1,
+        "byMaterial": {
+          "sign": 1
+        },
+        "hasScaffold": false,
+        "hasReopenBand": false,
+        "hasSign": true,
+        "hasBeacon": false
+      }
+    }
+  },
+  "invariants": {
+    "sameThreadId": true,
+    "sameTitle": true,
+    "sameDistrict": true,
+    "sameBeacon": true,
+    "sameReopenedFloors": true,
+    "sameSite": true,
+    "sameFacing": true,
+    "sameGroundFloorBoxes": true,
+    "sameEntranceWorld": true,
+    "sameSignAnchor": true,
+    "sameHorizontalBounds": false,
+    "onlyFloorsChanged": true,
+    "blueprintArchetype": "cafe",
+    "heightDelta": 1.072,
+    "roofTopDelta": 1.072,
+    "widthDelta": 0.184,
+    "depthDelta": 0.03
+  },
+  "fit": {
+    "rearSetback": 0.3,
+    "frontageDepth": 1,
+    "frontageContainsEntry": true,
+    "neighborFootprintClearance": 0.291,
+    "variants": {
+      "initial": {
+        "sideClearances": {
+          "west": 0.176,
+          "east": 0.176
+        },
+        "frontClearance": 0,
+        "rearClearance": -0.279,
+        "rearOverhang": 0.279,
+        "fitsEnvelope": false,
+        "doorOnApproachCenter": true,
+        "insideRearSetback": true
+      },
+      "changed": {
+        "sideClearances": {
+          "west": -0.008,
+          "east": 0.176
+        },
+        "frontClearance": 0,
+        "rearClearance": -0.309,
+        "rearOverhang": 0.309,
+        "fitsEnvelope": false,
+        "doorOnApproachCenter": true,
+        "insideRearSetback": false
+      }
+    }
+  },
+  "negativeResults": {
+    "fakeFloorCount": {
+      "finding": "The only descriptor input that can drive the change is `floors`, and it also owns the thread-state scaffold flag.",
+      "evidence": {
+        "onlyChangedDescriptorField": "floors",
+        "initialFloors": 1,
+        "changedFloors": 2,
+        "isScaffoldInitial": true,
+        "isScaffoldChanged": false,
+        "scaffoldOverlayInitial": true,
+        "scaffoldOverlayChanged": false,
+        "groundFloorBoxesIdentical": true,
+        "groundLevelLateralExtension": 0,
+        "upperStoreyWidthDelta": 0.184,
+        "upperStoreyDepthDelta": 0.03,
+        "distortion": "The lateral extension exists only in the added storey, above the unchanged ground floor. To put a ground-level lateral wing at floors = 2 the upper-floor hook would have to ignore its floor index, so the floor count would carry an architectural instruction. That is the rejected fake-floor-count route."
+      }
+    },
+    "cafeHeight": {
+      "finding": "The changed form grows upward by one storey; the floor loop and roofBase move the café up instead of producing a lateral café wing.",
+      "evidence": {
+        "initialHeight": 1.502,
+        "changedHeight": 2.574,
+        "heightDelta": 1.072,
+        "floorHeight": 1.072,
+        "initialRoofTop": 1.502,
+        "changedRoofTop": 2.574,
+        "roofTopDelta": 1.072,
+        "widthDelta": 0.184,
+        "depthDelta": 0.03,
+        "approvedManualCafe": {
+          "siteKey": "0:0:0:0",
+          "minY": 0.12,
+          "maxY": 3.36,
+          "width": 2.45,
+          "depth": 2.04
+        },
+        "initialMaxYVsApproved": 0.483
+      }
+    },
+    "decorationConcealsMismatch": {
+      "finding": "Decoration is not what carries the change: the undecorated blueprint already shows the extra storey, and removing decoration never restores the ground-level footprint.",
+      "evidence": {
+        "initialDecorationCount": 25,
+        "changedDecorationCount": 25,
+        "undecoratedHeightDelta": 1.072,
+        "decoratedHeightDelta": 1.072,
+        "decorationBoundsInitial": {
+          "min": {
+            "x": -1.344,
+            "y": 0,
+            "z": -0.532
+          },
+          "max": {
+            "x": 1.734,
+            "y": 1.69,
+            "z": 1.915
+          }
+        },
+        "decorationBoundsChanged": {
+          "min": {
+            "x": -1.344,
+            "y": 0,
+            "z": -0.545
+          },
+          "max": {
+            "x": 1.734,
+            "y": 2.762,
+            "z": 1.915
+          }
+        },
+        "structuralOnly": "The undecorated blueprint is built with an empty decoration module list, so every remaining box is module structural geometry."
+      }
+    },
+    "specialCasesPropagate": {
+      "finding": "A truthful horizontal café change needs an architectural-intent input and an entrance/bounds anchor in the contract; the exception spreads across these surfaces.",
+      "evidence": {
+        "surfaces": [
+          "Descriptor + generateDescriptor: add a deterministic architectural-intent field distinct from floors and isScaffold.",
+          "ArchetypeModule / FloorContext: pass the intent to the family module; upperFloor currently receives no floor count or intent.",
+          "blueprint.buildBlueprint: the floor loop and roofBase = floors * floorHeight tie the form to the thread floor count.",
+          "registry: the café module must be registered deliberately instead of falling back to the shophouse.",
+          "renderer mounting: Blueprint exposes no entrance, access or bounds anchor, so aligning the door to SitePlacement.entry and fitting the site envelope is renderer-side knowledge.",
+          "city-model projection: floors comes from thread entries, so a lateral instruction cannot be stored without touching note semantics or adding a projection-only field.",
+          "tests/property: a contract-level proof needs two descriptors that differ only in intent, which cannot be built from floors without also changing isScaffold."
+        ]
+      }
+    }
+  },
+  "repeatable": true,
+  "generatedAt": "2026-12-03T20:12:10.527Z",
+  "run": "probe-authorized-20261204-031040",
+  "gitSha": "998b2b49d14ec4c414c3af360fb4f958ab270393",
+  "build": "release",
+  "deviceType": "webgpu",
+  "viewport": {
+    "width": 1366,
+    "height": 768,
+    "deviceScaleFactor": 1
+  },
+  "settleMs": 1500,
+  "manifest": "manifest.json",
+  "gitShaShort": "998b2b4"
+}
