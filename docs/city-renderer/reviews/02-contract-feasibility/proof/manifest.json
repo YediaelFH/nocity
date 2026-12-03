@@ -1,0 +1,676 @@
+{
+  "source": "city-blockout",
+  "tier": "high",
+  "city": "Nocity assembly proof (review-only café on site 0,0, B boundary)",
+  "url": "http://127.0.0.1:33993/nocity/",
+  "gitSha": "2fac585",
+  "updatedAt": "2026-12-03T20:59:01.181Z",
+  "viewport": {
+    "width": 1366,
+    "height": 768,
+    "deviceScaleFactor": 1
+  },
+  "settleMs": 1500,
+  "scene": "city-assembly-proof",
+  "gate": "02-contract-feasibility/proof",
+  "run": "proof-authorized-20261204-035848",
+  "noteBinding": "none",
+  "reviewLayer": "review-only café through the B assembly boundary; initial/developed differ only in architectural intent, state snapshot constant",
+  "lights": [
+    "midday-clear",
+    "dusk-clear"
+  ],
+  "reviewData": "proof.json",
+  "shots": {
+    "neutral-proof-initial-probeStreet": {
+      "view": "neutral-proof-initial-probeStreet",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeStreet",
+      "intent": "initial",
+      "purpose": "Initial café from its north-street approach",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-initial-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-developed-probeStreet": {
+      "view": "neutral-proof-developed-probeStreet",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeStreet",
+      "intent": "developed",
+      "purpose": "Developed café from the same approach: wider ground frontage",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-developed-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-initial-proofClose": {
+      "view": "neutral-proof-initial-proofClose",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "proofClose",
+      "intent": "initial",
+      "purpose": "Initial café close oblique: frontage, entrance and roof",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.35,
+          "z": 2.4
+        },
+        "yaw": 208,
+        "pitch": 20,
+        "distance": 9.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-initial-proofClose.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-developed-proofClose": {
+      "view": "neutral-proof-developed-proofClose",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "proofClose",
+      "intent": "developed",
+      "purpose": "Developed café close oblique: horizontal wing beside the same entrance",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.35,
+          "z": 2.4
+        },
+        "yaw": 208,
+        "pitch": 20,
+        "distance": 9.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-developed-proofClose.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-initial-probeOblique": {
+      "view": "neutral-proof-initial-probeOblique",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeOblique",
+      "intent": "initial",
+      "purpose": "Initial café oblique rear/high mass",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-initial-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-developed-probeOblique": {
+      "view": "neutral-proof-developed-probeOblique",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeOblique",
+      "intent": "developed",
+      "purpose": "Developed café oblique rear/high mass",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-developed-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-initial-probeEntrance": {
+      "view": "neutral-proof-initial-probeEntrance",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "intent": "initial",
+      "purpose": "Initial café main entrance on the approach line",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-initial-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-developed-probeEntrance": {
+      "view": "neutral-proof-developed-probeEntrance",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "intent": "developed",
+      "purpose": "Developed café main entrance: same door and approach",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-developed-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-initial-probeRoof": {
+      "view": "neutral-proof-initial-probeRoof",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeRoof",
+      "intent": "initial",
+      "purpose": "Initial café roof from above: one storey",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-initial-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-developed-probeRoof": {
+      "view": "neutral-proof-developed-probeRoof",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeRoof",
+      "intent": "developed",
+      "purpose": "Developed café roof from above: wider ground-floor mass, no second storey",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-developed-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-initial-proofRear": {
+      "view": "neutral-proof-initial-proofRear",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "proofRear",
+      "intent": "initial",
+      "purpose": "Initial café rear from the lane side: rear mass and plinth support",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 2.8
+        },
+        "yaw": 335,
+        "pitch": 32,
+        "distance": 12
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-initial-proofRear.png",
+      "deviceType": "webgpu"
+    },
+    "neutral-proof-developed-proofRear": {
+      "view": "neutral-proof-developed-proofRear",
+      "time": "midday",
+      "weather": "clear",
+      "light": "neutral",
+      "lighting": "neutral (midday, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "proofRear",
+      "intent": "developed",
+      "purpose": "Developed café rear: full plinth support under the main bay and wing",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 2.8
+        },
+        "yaw": 335,
+        "pitch": 32,
+        "distance": 12
+      },
+      "group": "midday-clear",
+      "status": "ok",
+      "file": "neutral-proof-developed-proofRear.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-initial-probeStreet": {
+      "view": "warm-proof-initial-probeStreet",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeStreet",
+      "intent": "initial",
+      "purpose": "Initial café from its north-street approach",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-initial-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-developed-probeStreet": {
+      "view": "warm-proof-developed-probeStreet",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeStreet",
+      "intent": "developed",
+      "purpose": "Developed café from the same approach: wider ground frontage",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 190,
+        "pitch": 15,
+        "distance": 9.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-developed-probeStreet.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-initial-proofClose": {
+      "view": "warm-proof-initial-proofClose",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "proofClose",
+      "intent": "initial",
+      "purpose": "Initial café close oblique: frontage, entrance and roof",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.35,
+          "z": 2.4
+        },
+        "yaw": 208,
+        "pitch": 20,
+        "distance": 9.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-initial-proofClose.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-developed-proofClose": {
+      "view": "warm-proof-developed-proofClose",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "proofClose",
+      "intent": "developed",
+      "purpose": "Developed café close oblique: horizontal wing beside the same entrance",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.35,
+          "z": 2.4
+        },
+        "yaw": 208,
+        "pitch": 20,
+        "distance": 9.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-developed-proofClose.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-initial-probeOblique": {
+      "view": "warm-proof-initial-probeOblique",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeOblique",
+      "intent": "initial",
+      "purpose": "Initial café oblique rear/high mass",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-initial-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-developed-probeOblique": {
+      "view": "warm-proof-developed-probeOblique",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeOblique",
+      "intent": "developed",
+      "purpose": "Developed café oblique rear/high mass",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 1.2,
+          "z": 2.4
+        },
+        "yaw": 215,
+        "pitch": 28,
+        "distance": 10
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-developed-probeOblique.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-initial-probeEntrance": {
+      "view": "warm-proof-initial-probeEntrance",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "intent": "initial",
+      "purpose": "Initial café main entrance on the approach line",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-initial-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-developed-probeEntrance": {
+      "view": "warm-proof-developed-probeEntrance",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeEntrance",
+      "intent": "developed",
+      "purpose": "Developed café main entrance: same door and approach",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 1.7
+        },
+        "yaw": 180,
+        "pitch": 12,
+        "distance": 6.5
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-developed-probeEntrance.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-initial-probeRoof": {
+      "view": "warm-proof-initial-probeRoof",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeRoof",
+      "intent": "initial",
+      "purpose": "Initial café roof from above: one storey",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-initial-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-developed-probeRoof": {
+      "view": "warm-proof-developed-probeRoof",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "probeRoof",
+      "intent": "developed",
+      "purpose": "Developed café roof from above: wider ground-floor mass, no second storey",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 2,
+          "z": 2.4
+        },
+        "yaw": 205,
+        "pitch": 46,
+        "distance": 11
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-developed-probeRoof.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-initial-proofRear": {
+      "view": "warm-proof-initial-proofRear",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "proofRear",
+      "intent": "initial",
+      "purpose": "Initial café rear from the lane side: rear mass and plinth support",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 2.8
+        },
+        "yaw": 335,
+        "pitch": 32,
+        "distance": 12
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-initial-proofRear.png",
+      "deviceType": "webgpu"
+    },
+    "warm-proof-developed-proofRear": {
+      "view": "warm-proof-developed-proofRear",
+      "time": "dusk",
+      "weather": "clear",
+      "light": "warm",
+      "lighting": "warm (dusk, clear)",
+      "state": "proof",
+      "overlay": false,
+      "pose": "proofRear",
+      "intent": "developed",
+      "purpose": "Developed café rear: full plinth support under the main bay and wing",
+      "family": "cafe",
+      "camera": {
+        "target": {
+          "x": 2,
+          "y": 0.9,
+          "z": 2.8
+        },
+        "yaw": 335,
+        "pitch": 32,
+        "distance": 12
+      },
+      "group": "dusk-clear",
+      "status": "ok",
+      "file": "warm-proof-developed-proofRear.png",
+      "deviceType": "webgpu"
+    }
+  },
+  "deviceType": "webgpu",
+  "build": "release"
+}
