@@ -2,9 +2,9 @@
  * Review-only city blockout (city-renderer Tasks 1.1–1.3).
  *
  * URL: `?blockout` with optional `time`, `weather`, `quality`, `view`,
- * `occupied` / `comparison=1`, `overlay`, and the review-only `probe=1` and
- * `proof=1` modes. It is a review view, not the primary page. `?gallery` and
- * `?bench` keep their existing precedence in `main.ts`.
+ * `occupied` / `comparison=1`, `overlay`, and the review-only `probe=1`,
+ * `proof=1` and `forms=1` modes. It is a review view, not the primary page.
+ * `?gallery` and `?bench` keep their existing precedence in `main.ts`.
  *
  * The scene renders a composed fragment of the larger city around the opening:
  * a canal with embankments, towpath and an arch bridge on the east edge, an
@@ -58,6 +58,9 @@ import { buildContractProbe } from './contractProbe';
 import type { ContractProbeFixture, ProbeVariant } from './contractProbe';
 import { buildAssemblyProof } from './assembly/proof';
 import type { AssemblyProofData } from './assembly/proof';
+import { buildInitialForms } from './assembly/forms';
+import type { InitialFormsData } from './assembly/forms';
+import type { AssemblyFamily } from './assembly/types';
 import { createDebugPanel } from '../ui/debugPanel';
 
 const LANE_CENTER_Z = 2 * 4 + LANE / 2;
@@ -231,6 +234,64 @@ const VIEWS: Record<string, CameraState> = {
     yaw: 335,
     pitch: 32,
     distance: 12,
+  },
+  // Task 7.1: the two initial forms in context. The café keeps the proof's
+  // approach language; the apartment gets its own matched family poses.
+  formsStreet: {
+    // Clear bay under the viaduct, looking south at both north-row frontages.
+    // The deck and piers sit behind the camera instead of between it and the
+    // entrances.
+    target: new Vec3(6, 2.2, 3),
+    yaw: 180,
+    pitch: 24,
+    distance: 9.5,
+  },
+  formsOverview: {
+    // Higher north angle: the sightline clears the viaduct, which stays low in
+    // frame rather than cutting the façades.
+    target: new Vec3(5.5, 2.8, 2.6),
+    yaw: 180,
+    pitch: 52,
+    distance: 40,
+  },
+  cafeDepth: {
+    // Low oblique looking through the open frontage into the shallow room.
+    target: new Vec3(2, 1.2, 2.0),
+    yaw: 208,
+    pitch: 12,
+    distance: 7,
+  },
+  apartmentFront: {
+    // Straight-on front from the clear bay under the viaduct. The deck and
+    // pier line stay behind/above the camera, so the entrance is not cut.
+    target: new Vec3(10, 3.0, 2.8),
+    yaw: 180,
+    pitch: 20,
+    distance: 8.5,
+  },
+  apartmentSide: {
+    target: new Vec3(10, 3.7, 2.4),
+    yaw: 245,
+    pitch: 16,
+    distance: 15,
+  },
+  apartmentRear: {
+    target: new Vec3(10, 3.4, 2.8),
+    yaw: 300,
+    pitch: 28,
+    distance: 14,
+  },
+  apartmentRoof: {
+    target: new Vec3(10, 7.2, 2.4),
+    yaw: 180,
+    pitch: 55,
+    distance: 9,
+  },
+  apartmentNear: {
+    target: new Vec3(10, 3.2, 2.2),
+    yaw: 200,
+    pitch: 14,
+    distance: 8.5,
   },
 };
 
@@ -1260,6 +1321,65 @@ function createProofView(stage: Stage, opening: AreaView, data: AssemblyProofDat
   return { data, root, entities, emptyEntity: opening.emptyEntities.get(data.site.siteKey) };
 }
 
+interface FormsView {
+  data: InitialFormsData;
+  root: Entity;
+  entities: Map<AssemblyFamily, Entity>;
+  groundEntities: Map<AssemblyFamily, Entity>;
+}
+
+/**
+ * Renders both complete initial forms through the same material lookup as the
+ * ambient and manual masses. The boxes come from the B assemblers at
+ * `intent: 'initial'`; this view only toggles visibility.
+ */
+function createFormsView(stage: Stage, opening: AreaView, data: InitialFormsData): FormsView {
+  const root = new Entity('initial-forms');
+  opening.root.addChild(root);
+  const entities = new Map<AssemblyFamily, Entity>();
+  const groundEntities = new Map<AssemblyFamily, Entity>();
+  for (const form of data.forms) {
+    const anchor = form.output.anchors.sign;
+    const accent = form.family === 'cafe' ? 2 : 4;
+    const palette = form.family === 'cafe' ? 0 : 3;
+    const sign = stage.materials.signMaterial(form.title, accent, anchor.w, anchor.h, 0);
+    const entity = addBoxes(
+      stage,
+      root,
+      form.output.boxes,
+      stage.materials.lookup(palette, accent, sign),
+      `initial-form:${form.family}`,
+      { ...BUILDING_MESH_OPTIONS, seed: form.seed },
+    );
+    entity.enabled = false;
+    entities.set(form.family, entity);
+    // Keep a composed frontage under the occupied site: a paved approach from
+    // the sidewalk to the entrance, instead of the empty treatment's lawn.
+    const { frontage } = form.site;
+    const width = form.family === 'cafe' ? 1.9 : 1.4;
+    const ground = addBoxes(
+      stage,
+      root,
+      [
+        box(
+          (frontage.x0 + frontage.x1) / 2,
+          PLATE + 0.01,
+          (frontage.z0 + frontage.z1) / 2,
+          width,
+          0.016,
+          frontage.z1 - frontage.z0,
+          'stone',
+        ),
+      ],
+      () => stage.materials.ground(form.family === 'cafe' ? 'plaza' : 'sidewalk'),
+      `initial-form-frontage:${form.family}`,
+    );
+    ground.enabled = false;
+    groundEntities.set(form.family, ground);
+  }
+  return { data, root, entities, groundEntities };
+}
+
 function buildArea(stage: Stage, composition: AreaComposition): AreaView {
   const [a, b] = composition.area;
   const offset = areaOffset(composition.area);
@@ -2107,10 +2227,140 @@ function buildProofShotMatrix(): ProofShot[] {
 const PROOF_SHOT_MATRIX = buildProofShotMatrix();
 const PROOF_SHOT_BY_NAME = new Map(PROOF_SHOT_MATRIX.map((shot) => [shot.name, shot]));
 
+type FormShotFamily = 'both' | AssemblyFamily;
+
+interface FormsShotDef {
+  id: string;
+  pose: keyof typeof VIEWS;
+  family: FormShotFamily;
+  purpose: string;
+}
+
+/**
+ * Task 7.1/Task 8 matrix: the two assembled initial forms in context, then a
+ * matched front, side, rear, roof and near view for each family. The café's
+ * near view is the oblique close-up through its open frontage. Both forms stay
+ * visible; the camera target selects the family under review.
+ */
+const FORMS_SHOT_DEFS: readonly FormsShotDef[] = [
+  {
+    id: 'forms-overview',
+    pose: 'formsOverview',
+    family: 'both',
+    purpose: 'Both initial forms in the approved neighborhood overview',
+  },
+  {
+    id: 'forms-street',
+    pose: 'formsStreet',
+    family: 'both',
+    purpose: 'Both initial forms from the north street frontage',
+  },
+  {
+    id: 'cafe-front',
+    pose: 'probeEntrance',
+    family: 'cafe',
+    purpose: 'Café front and sidewalk approach',
+  },
+  {
+    id: 'cafe-side',
+    pose: 'probeOblique',
+    family: 'cafe',
+    purpose: 'Café oblique side mass',
+  },
+  {
+    id: 'cafe-rear',
+    pose: 'proofRear',
+    family: 'cafe',
+    purpose: 'Café rear from the lane side',
+  },
+  {
+    id: 'cafe-roof',
+    pose: 'probeRoof',
+    family: 'cafe',
+    purpose: 'Café roof from above',
+  },
+  {
+    id: 'cafe-near',
+    pose: 'cafeDepth',
+    family: 'cafe',
+    purpose: 'Café oblique close-up through the frontage opening into shallow depth',
+  },
+  {
+    id: 'apartment-front',
+    pose: 'apartmentFront',
+    family: 'apartment',
+    purpose: 'Apartment front, entrance and sidewalk approach',
+  },
+  {
+    id: 'apartment-side',
+    pose: 'apartmentSide',
+    family: 'apartment',
+    purpose: 'Apartment side mass and side windows',
+  },
+  {
+    id: 'apartment-rear',
+    pose: 'apartmentRear',
+    family: 'apartment',
+    purpose: 'Apartment rear from the lane side',
+  },
+  {
+    id: 'apartment-roof',
+    pose: 'apartmentRoof',
+    family: 'apartment',
+    purpose: 'Apartment roof, stair head, tank and vents',
+  },
+  {
+    id: 'apartment-near',
+    pose: 'apartmentNear',
+    family: 'apartment',
+    purpose: 'Apartment near front and residential entrance',
+  },
+];
+
+interface FormsShot {
+  name: string;
+  id: string;
+  pose: keyof typeof VIEWS;
+  family: FormShotFamily;
+  time: TimeOfDay;
+  weather: Weather;
+  meta: Record<string, unknown>;
+  form: true;
+}
+
+function buildFormsShotMatrix(): FormsShot[] {
+  return REVIEW_LIGHTS.flatMap((light) =>
+    FORMS_SHOT_DEFS.map((def) => ({
+      name: `${light.key}-${def.id}`,
+      id: def.id,
+      pose: def.pose,
+      family: def.family,
+      time: light.time,
+      weather: light.weather,
+      form: true as const,
+      meta: {
+        light: light.key,
+        lighting: light.label,
+        time: light.time,
+        weather: light.weather,
+        state: 'forms',
+        overlay: false,
+        pose: def.pose,
+        family: def.family,
+        purpose: def.purpose,
+      },
+    })),
+  );
+}
+
+const FORMS_SHOT_MATRIX = buildFormsShotMatrix();
+const FORMS_SHOT_BY_NAME = new Map(FORMS_SHOT_MATRIX.map((shot) => [shot.name, shot]));
+
 export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ deviceType: string }> {
   const params = new URLSearchParams(window.location.search);
   const proofMode = params.has('proof');
   const probeMode = !proofMode && params.has('probe');
+  const formsMode = !proofMode && !probeMode && params.has('forms');
   const time = param<TimeOfDay>(params, 'time', TIMES_OF_DAY, 'dusk');
   const weather = param<Weather>(params, 'weather', WEATHERS, 'clear');
   const quality: Quality = params.get('quality') === 'low' ? 'low' : 'high';
@@ -2146,9 +2396,12 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
   const comparison = createComparison(stage, openingView);
   const probeView = probeMode ? createProbeView(stage, openingView, buildContractProbe()) : null;
   const proofView = proofMode ? createProofView(stage, openingView, buildAssemblyProof()) : null;
+  const formsView = formsMode ? createFormsView(stage, openingView, buildInitialForms()) : null;
   const comparisonKeys = new Set(COMPARISON_SPECS.map((spec) => siteKeyForLot(spec.lot)));
+  const formKeys = new Set(formsView?.data.forms.map((form) => form.site.siteKey) ?? []);
   let comparisonOn = false;
   let overlayOn = false;
+  let formsOn = false;
   let probeState: { variant: ProbeVariant; decorated: boolean } = { variant: 'initial', decorated: true };
   let proofIntent: ProofIntent = 'initial';
 
@@ -2208,13 +2461,28 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     return true;
   };
 
+  /** Shows both complete initial forms on their approved sites. */
+  const setForms = (shown: boolean): boolean => {
+    if (!formsView) return false;
+    formsOn = shown;
+    for (const entity of formsView.entities.values()) entity.enabled = shown;
+    for (const entity of formsView.groundEntities.values()) entity.enabled = shown;
+    for (const [key, entity] of openingView.emptyEntities) {
+      if (formKeys.has(key)) entity.enabled = !shown;
+    }
+    stage.markSceneChanged('blockout');
+    return true;
+  };
+
   /** Deterministic review move: sets the state layer, overlay and named camera pose. */
   const setShot = (name: string): boolean => {
     const shot = proofMode
       ? PROOF_SHOT_BY_NAME.get(name)
       : probeMode
         ? PROBE_SHOT_BY_NAME.get(name)
-        : SHOT_BY_NAME.get(name);
+        : formsMode
+          ? FORMS_SHOT_BY_NAME.get(name)
+          : SHOT_BY_NAME.get(name);
     if (!shot) return false;
     const pose = VIEWS[shot.pose];
     if (!pose) return false;
@@ -2222,6 +2490,10 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
       setProof(shot.intent);
     } else if ('probe' in shot) {
       setProbe(shot.variant, shot.decorated);
+    } else if ('form' in shot) {
+      setComparison(false);
+      setOverlay(false);
+      setForms(true);
     } else {
       setComparison(shot.state === 'compare');
       setOverlay(shot.overlay);
@@ -2240,6 +2512,10 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     setComparison(false);
     setOverlay(false);
     setProbe('initial', true);
+  } else if (formsMode) {
+    setComparison(false);
+    setOverlay(false);
+    setForms(true);
   } else {
     setComparison(params.has('occupied') || params.get('comparison') === '1');
     setOverlay(params.has('overlay'));
@@ -2267,6 +2543,17 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
       { label: 'Entrance', run: () => rig.flyTo(VIEWS.probeEntrance!) },
       { label: 'Roof', run: () => rig.flyTo(VIEWS.probeRoof!) },
     ];
+    const formActions = [
+      { label: 'Overview', run: () => setShot('forms-overview') },
+      { label: 'Street', run: () => setShot('forms-street') },
+      { label: 'Café front', run: () => setShot('cafe-front') },
+      { label: 'Café near', run: () => setShot('cafe-near') },
+      { label: 'Café roof', run: () => setShot('cafe-roof') },
+      { label: 'Apartment front', run: () => setShot('apartment-front') },
+      { label: 'Apartment near', run: () => setShot('apartment-near') },
+      { label: 'Apartment roof', run: () => setShot('apartment-roof') },
+      { label: 'Both forms', run: () => setForms(!formsOn) },
+    ];
     const blockoutActions = [
       { label: 'Overview', run: () => rig.flyTo(VIEWS.overview!) },
       { label: 'Street', run: () => rig.flyTo(VIEWS.street!) },
@@ -2290,8 +2577,10 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
           ? `assembly proof · ${proofIntent} (review-only intent)`
           : probeMode
             ? `contract probe · ${probeState.variant} · ${probeState.decorated ? 'decorated' : 'undecorated'}`
-            : `opening + extension · ${comparisonOn ? 'four manual masses' : 'zero notes'}${overlayOn ? ' · lot overlay' : ''}`,
-      actions: proofMode ? proofActions : probeMode ? probeActions : blockoutActions,
+            : formsMode
+              ? `initial forms · café + apartment${formsOn ? '' : ' hidden'} (review-only)`
+              : `opening + extension · ${comparisonOn ? 'four manual masses' : 'zero notes'}${overlayOn ? ' · lot overlay' : ''}`,
+      actions: proofMode ? proofActions : probeMode ? probeActions : formsMode ? formActions : blockoutActions,
     });
   }
 
@@ -2312,7 +2601,14 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     sites: allSites,
     views: VIEWS,
     shotMatrix: () =>
-      (proofMode ? PROOF_SHOT_MATRIX : probeMode ? PROBE_SHOT_MATRIX : SHOT_MATRIX).map((shot) => ({
+      (proofMode
+        ? PROOF_SHOT_MATRIX
+        : probeMode
+          ? PROBE_SHOT_MATRIX
+          : formsMode
+            ? FORMS_SHOT_MATRIX
+            : SHOT_MATRIX
+      ).map((shot) => ({
         ...shot,
         meta: { ...shot.meta },
       })),
@@ -2321,6 +2617,8 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     probeState: () => ({ ...probeState }),
     proof: () => proofView?.data ?? null,
     proofIntent: () => proofIntent,
+    forms: () => formsView?.data ?? null,
+    formsOn: () => formsOn,
     cameraState,
     cameraPose: () => {
       const pos = stage.camera.getPosition();
@@ -2339,7 +2637,15 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     setOverlay,
     setProbe,
     setProof,
-    occupiedSites: () => (comparisonOn ? [...comparisonKeys] : proofView ? [proofView.data.site.siteKey] : []),
+    setForms,
+    occupiedSites: () =>
+      comparisonOn
+        ? [...comparisonKeys]
+        : formsOn
+          ? [...formKeys]
+          : proofView
+            ? [proofView.data.site.siteKey]
+            : [],
   };
 
   return { deviceType: stage.deviceType };

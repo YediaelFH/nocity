@@ -56,7 +56,7 @@ export interface AssemblyAnchors {
   sign: AssemblySignAnchor;
 }
 
-export type AssemblyPartId = 'foundation' | 'core' | 'wing' | 'roof' | 'frontage' | 'entrance' | 'sign' | 'detail';
+export type AssemblyPartId = 'foundation' | 'core' | 'wing' | 'roof' | 'frontage' | 'entrance' | 'sign' | 'interior' | 'detail';
 
 /** A named slice of the structural output, so invariance can be checked by role. */
 export interface AssemblyPart {

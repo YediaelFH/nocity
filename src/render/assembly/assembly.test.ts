@@ -81,11 +81,14 @@ describe('city-renderer assembly boundary (Task 5.1)', () => {
 
   it('puts the door and sign on the site entry line in both intents', () => {
     for (const output of [fixture.initial, fixture.developed]) {
-      const door = partBoxes(output, 'entrance').find((box) => box.material === 'door');
+      const doors = partBoxes(output, 'entrance').filter((box) => box.material === 'door');
+      const door = doors.find((box) => Math.abs(box.x - site.entry.x) <= EPSILON) ?? doors[0];
       const sign = partBoxes(output, 'sign')[0];
       expect(door).toBeDefined();
       expect(sign).toBeDefined();
       if (!door || !sign) continue;
+      const doorBottom = Math.min(...doors.map((box) => box.y - box.h / 2));
+      const doorTop = Math.max(...doors.map((box) => box.y + box.h / 2));
       // North-facing site: the street is the -z side, so the door's outer face
       // is its minimum z and must land on the entry line.
       expect(door.x).toBeCloseTo(site.entry.x, 6);
@@ -93,7 +96,9 @@ describe('city-renderer assembly boundary (Task 5.1)', () => {
       expect(sign.x).toBeCloseTo(site.entry.x, 6);
       // The sign is centred on the façade plane, inset by the shared face offset.
       expect(sign.z).toBeCloseTo(site.entry.z + 0.04, 6);
-      expect(output.anchors.entry).toEqual({ x: site.entry.x, y: door.y, z: site.entry.z });
+      expect(output.anchors.entry.x).toBe(site.entry.x);
+      expect(output.anchors.entry.z).toBe(site.entry.z);
+      expect(output.anchors.entry.y).toBeCloseTo((doorBottom + doorTop) / 2, 6);
       expect(output.anchors.approach).toEqual({ x: site.approach.x, y: PLATE, z: site.approach.z });
       expect(output.anchors.sign).toEqual({
         x: site.entry.x,
@@ -225,10 +230,13 @@ describe('city-renderer assembly boundary (Task 5.1)', () => {
     expect(partBoxes(b, 'sign')).toEqual(partBoxes(a, 'sign'));
   });
 
-  it('rejects a family that has no assembler yet instead of falling back', () => {
+  it('rejects apartment growth instead of silently scaling the initial form', () => {
     const placement = placementForSite(siteForLot(PROOF_LOT));
-    expect(() => assemble({ threadId: 'x', family: 'apartment', site: placement, seed: 1, intent: 'initial' })).toThrow(
-      /apartment assembly is not implemented/,
+    expect(() =>
+      assemble({ threadId: 'x', family: 'apartment', site: placement, seed: 1, intent: 'developed' }),
+    ).toThrow(/apartment growth is not implemented/);
+    expect(assemble({ threadId: 'x', family: 'apartment', site: placement, seed: 1, intent: 'initial' }).family).toBe(
+      'apartment',
     );
   });
 });
