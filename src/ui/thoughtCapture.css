@@ -38,6 +38,23 @@
 }
 
 /*
+ * Primary-page city status: backend and non-blocking placement-conflict text.
+ * The notes panel occupies the left edge, so keep this line on the right and
+ * above the panel; pointer events stay off. The failure rule below overrides
+ * this position when the renderer cannot start.
+ */
+#status.notes-status {
+  right: 12px;
+  left: auto;
+  bottom: 12px;
+  z-index: 21;
+  max-width: min(420px, calc(100vw - 24px));
+  box-sizing: border-box;
+  text-align: right;
+  pointer-events: none;
+}
+
+/*
  * Primary-page renderer failure only: #status sits outside the note root, so
  * the class is applied by src/main.ts. Center it at the top, above the notes
  * panel (z-index 20), and keep it non-interactive.

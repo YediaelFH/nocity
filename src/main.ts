@@ -1,6 +1,7 @@
 import './style.css';
 import { markdownStore } from './storage/markdownStore';
 import { mountThoughtCapture } from './ui/thoughtCapture';
+import type { ThoughtCaptureController } from './ui/thoughtCapture';
 
 /** Entry IDs come from the browser; hex bytes are a fallback when `randomUUID` is unavailable. */
 function newEntryId(): string {
@@ -16,13 +17,13 @@ function newEntryId(): string {
  * Mounts the note UI. It runs before any renderer import, so the capture flow
  * is usable while graphics are slow, unavailable, or fail to load entirely.
  */
-function mountNotes(): void {
+function mountNotes(): ThoughtCaptureController | null {
   const root = document.querySelector<HTMLElement>('#thought-capture');
   if (!root) {
     console.error('Missing #thought-capture element in index.html');
-    return;
+    return null;
   }
-  mountThoughtCapture(root, {
+  return mountThoughtCapture(root, {
     store: markdownStore,
     now: () => new Date().toISOString(),
     createId: newEntryId,
@@ -40,9 +41,7 @@ async function main(): Promise<void> {
   const showBlockout = !showGallery && !showBench && params.has('blockout');
   const showPrimary = !showGallery && !showBench && !showBlockout;
 
-  if (showPrimary) {
-    mountNotes();
-  }
+  const thoughts = showPrimary ? mountNotes() : null;
 
   const canvas = document.querySelector<HTMLCanvasElement>('#city');
   const status = document.querySelector<HTMLElement>('#status');
@@ -71,9 +70,18 @@ async function main(): Promise<void> {
       status.textContent = `Blockout · ${deviceType}`;
       return;
     }
-    const { createSpike } = await import('./render/spike');
-    const { deviceType } = await createSpike(canvas);
-    status.textContent = deviceType;
+    // The primary page loads its note-derived city independently of the note
+    // UI. The note UI is already mounted above, so capture and reading keep
+    // working if this module or the graphics device fails to initialize.
+    status.classList.add('notes-status');
+    const { createCityScene } = await import('./render/cityScene');
+    await createCityScene(canvas, {
+      store: markdownStore,
+      thoughts: thoughts ?? null,
+      onStatus: (text) => {
+        status.textContent = text;
+      },
+    });
   } catch (error) {
     console.error(error);
     if (showPrimary) {

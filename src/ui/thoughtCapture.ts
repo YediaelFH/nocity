@@ -20,7 +20,31 @@ export interface ThoughtCaptureOptions {
   now: () => string;
   /** Returns a fresh entry identifier. */
   createId: () => string;
+  /** Called after a Save commits, with the committed Entry. */
+  onCommit?: (entry: Entry) => void;
 }
+
+/**
+ * Public handoff from the city scene to the existing reader.
+ *
+ * Selection is by thread ID, not geometry or text. The controller resolves the
+ * thread's canonical start entry (the same first start the reducer selects) and
+ * opens it with the existing reader; it never substitutes another thread, even
+ * when titles match.
+ */
+export interface ThoughtCaptureController {
+  /** Opens the reader for `threadId`. Returns false when the thread is not loaded. */
+  openThought(threadId: string): boolean;
+  /**
+   * Registers a listener for committed saves. Entries committed before the
+   * listener was registered are replayed by Entry ID, so a Save during graphics
+   * initialization is not lost. Returns an unsubscribe function.
+   */
+  onCommitted(listener: (entry: Entry) => void): () => void;
+}
+
+/** Controllers by mounted root; re-mounting returns the original one. */
+const controllers = new WeakMap<HTMLElement, ThoughtCaptureController>();
 
 /** Sentence starters are optional: they never block writing or saving. */
 const STARTERS: ReadonlyArray<{ label: string; text: string }> = [
@@ -72,9 +96,15 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
  * of graphics; the first read is merged by Entry ID so a note committed while
  * the read is pending is never dropped.
  */
-export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOptions): void {
+export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOptions): ThoughtCaptureController {
+  const existing = controllers.get(root);
+  if (existing !== undefined) {
+    return existing;
+  }
   if (root.dataset.mounted === 'true') {
-    return;
+    // Defensive: a root mounted by another path cannot hand off to a controller
+    // it did not create. Keep callers type-safe without pretending a reader exists.
+    return { openThought: () => false, onCommitted: () => () => undefined };
   }
   root.dataset.mounted = 'true';
   root.classList.add('notes-root');
@@ -199,6 +229,8 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
 
   // State ----------------------------------------------------------------
   const notes = new Map<string, Entry>();
+  const committed: Entry[] = [];
+  const commitListeners = new Set<(entry: Entry) => void>();
   let readState: 'loading' | 'ready' | 'error' = 'loading';
   let unreadableCount = 0;
   let pending = false;
@@ -352,6 +384,62 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     readerView.focus();
   }
 
+  /** Canonical start order inside one thread: Created_Time ascending, then ID. */
+  function compareStartEntries(a: Entry, b: Entry): number {
+    const timeA = createdTime(a);
+    const timeB = createdTime(b);
+    if (timeA !== timeB) {
+      return timeA < timeB ? -1 : 1;
+    }
+    if (a.id < b.id) {
+      return -1;
+    }
+    if (a.id > b.id) {
+      return 1;
+    }
+    return 0;
+  }
+
+  /** The first start the reducer would select for a thread. */
+  function canonicalStart(threadId: string): Entry | undefined {
+    let best: Entry | undefined;
+    for (const entry of notes.values()) {
+      if (entry.thread !== threadId || entry.event !== 'start') {
+        continue;
+      }
+      if (best === undefined || compareStartEntries(entry, best) < 0) {
+        best = entry;
+      }
+    }
+    return best;
+  }
+
+  function openThought(threadId: string): boolean {
+    const entry = canonicalStart(threadId);
+    if (entry === undefined) {
+      return false;
+    }
+    // No list row opened this reader, so closing it returns to the New thought control.
+    lastOpenButton = null;
+    openNote(entry.id);
+    return true;
+  }
+
+  function onCommitted(listener: (entry: Entry) => void): () => void {
+    for (const entry of committed) {
+      try {
+        listener(entry);
+      } catch (error) {
+        // A subscriber (the 3D scene) must never break the note flow.
+        console.error(error);
+      }
+    }
+    commitListeners.add(listener);
+    return () => {
+      commitListeners.delete(listener);
+    };
+  }
+
   function closeReader(): void {
     readerView.hidden = true;
     listView.hidden = false;
@@ -379,6 +467,21 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     try {
       const entry = await saveNote(draft, { id, thread: id, created: options.now() }, options.store);
       notes.set(entry.id, entry);
+      committed.push(entry);
+      try {
+        options.onCommit?.(entry);
+      } catch (error) {
+        console.error(error);
+      }
+      for (const listener of commitListeners) {
+        try {
+          listener(entry);
+        } catch (error) {
+          // The Save already committed; a scene subscriber failure must not be
+          // reported as a failed note.
+          console.error(error);
+        }
+      }
       renderList();
       bodyInput.value = '';
       titleInput.value = '';
@@ -445,4 +548,8 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   }
 
   void loadInitial();
+
+  const controller: ThoughtCaptureController = { openThought, onCommitted };
+  controllers.set(root, controller);
+  return controller;
 }
