@@ -1,32 +1,81 @@
 import './style.css';
-import { createBenchPage } from './render/bench/benchPage';
-import { createGallery } from './render/gallery';
-import { createSpike } from './render/spike';
+import { markdownStore } from './storage/markdownStore';
+import { mountThoughtCapture } from './ui/thoughtCapture';
+
+/** Entry IDs come from the browser; hex bytes are a fallback when `randomUUID` is unavailable. */
+function newEntryId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Mounts the note UI. It runs before any renderer import, so the capture flow
+ * is usable while graphics are slow, unavailable, or fail to load entirely.
+ */
+function mountNotes(): void {
+  const root = document.querySelector<HTMLElement>('#thought-capture');
+  if (!root) {
+    console.error('Missing #thought-capture element in index.html');
+    return;
+  }
+  mountThoughtCapture(root, {
+    store: markdownStore,
+    now: () => new Date().toISOString(),
+    createId: newEntryId,
+  });
+}
 
 async function main(): Promise<void> {
-  const canvas = document.querySelector<HTMLCanvasElement>('#city');
-  const status = document.querySelector<HTMLElement>('#status');
-  if (!canvas || !status) {
-    throw new Error('Missing #city canvas or #status element in index.html');
-  }
-
   // `?gallery` shows every building kit module for review instead of the city.
   // `?bench` shows a Benchmark_City for the Benchmark_Tool, without any overlay.
-  // Until the city renderer (Task 5) exists, the default page is the visual spike block.
+  // Both routes keep their existing behavior and do not mount the note UI.
   const params = new URLSearchParams(window.location.search);
   const showGallery = params.has('gallery');
   const showBench = !showGallery && params.has('bench');
+  const showPrimary = !showGallery && !showBench;
+
+  if (showPrimary) {
+    mountNotes();
+  }
+
+  const canvas = document.querySelector<HTMLCanvasElement>('#city');
+  const status = document.querySelector<HTMLElement>('#status');
+  if (!canvas || !status) {
+    console.error('Missing #city canvas or #status element in index.html');
+    return;
+  }
 
   try {
     if (showBench) {
+      // Renderer modules load lazily so a renderer module failure cannot stop
+      // the note UI from mounting on the primary page.
+      const { createBenchPage } = await import('./render/bench/benchPage');
       await createBenchPage(canvas);
       return;
     }
-    const { deviceType } = showGallery ? await createGallery(canvas) : await createSpike(canvas);
-    status.textContent = showGallery ? `Gallery · ${deviceType}` : deviceType;
+    if (showGallery) {
+      const { createGallery } = await import('./render/gallery');
+      const { deviceType } = await createGallery(canvas);
+      status.textContent = `Gallery · ${deviceType}`;
+      return;
+    }
+    const { createSpike } = await import('./render/spike');
+    const { deviceType } = await createSpike(canvas);
+    status.textContent = deviceType;
   } catch (error) {
     console.error(error);
-    status.textContent = 'Nocity needs a browser with WebGPU or WebGL 2.';
+    if (showPrimary) {
+      // Keep the explanation readable above the notes panel on the primary
+      // route. Gallery and benchmark keep their existing failure status.
+      status.classList.add('notes-status-failure');
+      status.textContent = '3D view unavailable — your notes still work.';
+    } else {
+      status.textContent = 'Nocity needs a browser with WebGPU or WebGL 2.';
+    }
   }
 }
 

@@ -1,0 +1,128 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Create `src/notes.ts`": [
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286349730
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286353206
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286416276
+      }
+    ],
+    "1.2 Write property and example tests in `src/notes.test.ts`": [
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286349739
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286423566
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286457066
+      }
+    ],
+    "2.1 Create `src/storage/markdownStore.ts`": [
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286349744
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286460176
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286498166
+      }
+    ],
+    "2.2 Write adapter tests in `src/storage/markdownStore.test.ts`": [
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286349747
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286500539
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286528770
+      }
+    ],
+    "3.1 Build the capture form, note list, and reader in `src/ui/thoughtCapture.ts` and `src/ui/thoughtCapture.css`": [
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286349749
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286531137
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286625804
+      }
+    ],
+    "3.2 Write the browser check in `scripts/verify-thought-capture.mjs`": [
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286349753
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286625823
+      },
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286691408
+      }
+    ],
+    "1. Build reusable note operations (commit: `thought-capture: task 1 - reusable note operations`)": [
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286457071
+      }
+    ],
+    "2. Persist raw Markdown in IndexedDB (commit: `thought-capture: task 2 - local Markdown storage`)": [
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286528773
+      }
+    ],
+    "3. Deliver and verify the primary-page flow (commit: `thought-capture: task 3 - primary-page note flow`)": [
+      {
+        "executionId": "d222cc7e-2db9-4d2d-9bca-b1cd37cfc56b",
+        "chatSessionId": "sess_1068ad94-a7c9-429c-83d6-57c6064ddd07",
+        "timestamp": 1796286691417
+      }
+    ]
+  }
+}
