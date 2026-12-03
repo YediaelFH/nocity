@@ -29,6 +29,6 @@ Use the PlayCanvas npm engine, not the PlayCanvas Editor. Retain WebGPU with Web
 - `src/core` is pure TypeScript: no DOM, no PlayCanvas, no IndexedDB, no `Date.now()` or `Math.random()`. All randomness comes from a seeded PRNG (hash of the thread `id` fed to mulberry32).
 - Every change to `src/core` keeps all property tests passing.
 - No backend, no network calls at runtime, no API keys.
-- No image generation and no pre-rendered art. All textures are drawn in code onto canvas; all geometry is built in code.
+- No image generation. Programmatically authored modular assets remain the default; offline-authored or licensed assets are allowed as "Current production scope" describes. The spike-era rule was code-drawn textures and code-built geometry only.
 - Keep dependencies minimal. Ask before adding a new runtime dependency.
 - All repository artifacts are written in English.
