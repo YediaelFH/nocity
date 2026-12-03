@@ -300,26 +300,36 @@ function readManifest(file) {
   }
 }
 
-/** Captures the selected shots of one tier into `dir`; returns the number of failed shots. */
-async function captureTier(context, options, source, tier, dir) {
+/**
+ * Captures the selected shots of one tier into `dir`; returns the number of failed shots.
+ *
+ * Exported for the city-renderer capture scripts. The default call is the legacy
+ * Shot_Set. `selection.groups` supplies a caller-built Map of Environment name to
+ * shots, a shot may carry a `meta` object copied into its manifest entry, and
+ * `selection` may add manifest fields (`city`, `gitSha`, `viewport`, `metadata`)
+ * without changing the legacy CLI output.
+ */
+export async function captureTier(context, options, source, tier, dir, selection = {}) {
   mkdirSync(dir, { recursive: true });
   const manifestFile = join(dir, 'manifest.json');
   const previous = readManifest(manifestFile);
   const manifest = {
     source: source.label,
     tier,
-    city: source === candidateSource ? SHOT_CITY : 'spike block',
+    city: selection.city ?? (source === candidateSource ? SHOT_CITY : 'spike block'),
     url: options.url,
     gitSha:
-      source === candidateSource ? git(['rev-parse', '--short', 'HEAD']) || 'nogit' : 'see url (2162afe worktree)',
+      selection.gitSha ??
+      (source === candidateSource ? git(['rev-parse', '--short', 'HEAD']) || 'nogit' : 'see url (2162afe worktree)'),
     updatedAt: new Date().toISOString(),
-    viewport: { ...VIEWPORT, deviceScaleFactor: 1 },
+    viewport: { ...VIEWPORT, deviceScaleFactor: 1, ...selection.viewport },
     settleMs: options.settle,
+    ...selection.metadata,
     shots: previous?.tier === tier ? (previous.shots ?? {}) : {},
   };
   const save = () => writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
   let failed = 0;
-  const groups = selectShots(options, tier);
+  const groups = selection.groups ?? selectShots(options, tier);
   let index = 0;
   const total = [...groups.values()].reduce((n, g) => n + g.length, 0);
   for (const [env, shots] of groups) {
@@ -358,7 +368,7 @@ async function captureTier(context, options, source, tier, dir) {
       manifest.build = await pageBuild(page);
       for (const shot of shots) {
         index++;
-        const entry = { view: shot.view, time, weather };
+        const entry = { view: shot.view, time, weather, ...shot.meta };
         try {
           const shown = await source.show(page, shot.view);
           if (!shown) {
@@ -518,4 +528,5 @@ async function main() {
   process.exitCode = failed > 0 ? 1 : 0;
 }
 
-await main();
+const isDirectRun = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isDirectRun) await main();
