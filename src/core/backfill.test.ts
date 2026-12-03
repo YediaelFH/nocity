@@ -87,6 +87,39 @@ describe('patchLotFrontMatter', () => {
     expect(result.raw.replace('\r\nlot: [1, 2]', '')).toBe(original);
   });
 
+  it('keeps a mixed LF/CRLF/CR body byte-identical and inserts with the front-matter ending', () => {
+    const body = 'First line.\r\nSecond line.\rThird line.\nFourth line.\r\n';
+    const original = [
+      '---',
+      'id: note-mixed-endings',
+      'thread: note-mixed-endings',
+      'event: start',
+      'title: Mixed endings',
+      `district: ${DISTRICT}`,
+      '# kept YAML comment',
+      'x-unknown: preserved',
+      'created: 2026-12-01T09:00:00+07:00',
+      '---',
+      '',
+      body,
+    ].join('\r\n');
+
+    const result = patchLotFrontMatter(original, [3, -2]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.raw).toBe(original.replace('\r\n---\r\n\r\n', '\r\nlot: [3, -2]\r\n---\r\n\r\n'));
+    expect(result.raw).toContain('\r\nlot: [3, -2]\r\n');
+    expect(result.raw.replace('\r\nlot: [3, -2]', '')).toBe(original);
+
+    const separator = original.indexOf('\r\n\r\n') + 4;
+    const patchedSeparator = result.raw.indexOf('\r\n\r\n') + 4;
+    expect(result.raw.slice(patchedSeparator)).toBe(original.slice(separator));
+    expect(result.raw.slice(patchedSeparator)).toBe(body);
+  });
+
   it('fills only the value of an empty lot field and keeps its comment', () => {
     const cases: ReadonlyArray<readonly [string, string]> = [
       ['lot:', 'lot: [4, 5]'],
@@ -116,7 +149,20 @@ describe('patchLotFrontMatter', () => {
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.reason).toBe('unsupported-empty-lot');
+        // A failure produces no patched text, so no duplicate key or body change
+        // can reach the store.
+        expect((result as { raw?: string }).raw).toBeUndefined();
       }
+    }
+  });
+
+  it('fails rather than inserting a duplicate lot key when the key is quoted', () => {
+    const result = patchLotFrontMatter(rawStart('note-quoted', [`"lot": ''`]), [1, 1]);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe('invalid-patch');
+      expect((result as { raw?: string }).raw).toBeUndefined();
     }
   });
 
@@ -237,6 +283,20 @@ describe('planLotBackfill', () => {
     expect(plan.failures[0]?.reason).toBe('unsupported-empty-lot');
     expect(plan.missingLotEntryIds).toEqual(['note-anchor']);
     expect(raw).toContain('lot: &anchor');
+  });
+
+  it('treats a nonempty scalar lot as unreadable and never plans a rewrite', () => {
+    const raw = rawStart('note-scalar', ['lot: foo']);
+
+    const plan = planLotBackfill([['note-scalar', raw]]);
+    const patch = patchLotFrontMatter(raw, [1, 1]);
+
+    expect(plan.unreadable).toBe(1);
+    expect(plan.patches).toHaveLength(0);
+    expect(plan.failures).toHaveLength(0);
+    expect(plan.entries).toHaveLength(0);
+    expect(plan.starts).toHaveLength(0);
+    expect(patch.ok).toBe(false);
   });
 
   it('keeps explicit claims out of the audit when they match the resolver', () => {

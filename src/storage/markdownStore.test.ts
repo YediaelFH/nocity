@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { UseStore } from 'idb-keyval';
+import { serializeEntry } from '../core';
+import type { Entry } from '../core';
+import { backfillLots } from '../notes';
 import { createMarkdownStore, MarkdownReplaceError, type MarkdownStore } from './markdownStore';
 
 /** Controllable `IDBRequest`: handlers fire only when the test says so. */
@@ -141,6 +144,20 @@ async function flushRequests(): Promise<void> {
   for (let remaining = 10; remaining > 0; remaining -= 1) {
     await Promise.resolve();
   }
+}
+
+/** A valid raw start note that lacks a lot, so backfill must replace it. */
+function startRaw(id: string): string {
+  const entry: Entry = {
+    id,
+    thread: id,
+    event: 'start',
+    created: '2026-12-01T09:00:00+07:00',
+    title: id,
+    district: 'Loose thoughts',
+    body: 'Body.',
+  };
+  return serializeEntry(entry);
 }
 
 describe('createMarkdownStore', () => {
@@ -461,6 +478,49 @@ describe('createMarkdownStore', () => {
 
     expect(outcome).toBe(error);
     expect(planned).toBe(false);
+    expect(backend.transaction.abortCount).toBe(1);
+  });
+
+  it('aborts a backfill and writes nothing when a raw value changed after the snapshot', async () => {
+    const { backend, store } = createFixture();
+    const raw = startRaw('entry-1');
+    backend.keys = ['entry-1'];
+    backend.values = [raw];
+
+    const pending = backfillLots(store);
+    // A second writer replaces the value after this transaction read its
+    // snapshot but before its compare-and-set replacement runs.
+    backend.keys = ['entry-1'];
+    backend.values = [`${raw}\n`];
+
+    const error = await pending.catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(MarkdownReplaceError);
+    expect((error as MarkdownReplaceError).id).toBe('entry-1');
+    expect((error as MarkdownReplaceError).reason).toBe('changed');
+    expect(backend.putCalls).toEqual([]);
+    expect(backend.addCalls).toEqual([]);
+    expect(backend.transaction.abortCount).toBe(1);
+  });
+
+  it('aborts a backfill and writes nothing when the raw record disappeared after the snapshot', async () => {
+    const { backend, store } = createFixture();
+    const raw = startRaw('entry-1');
+    backend.keys = ['entry-1'];
+    backend.values = [raw];
+
+    const pending = backfillLots(store);
+    // A second writer removes the record between the snapshot and replacement.
+    backend.keys = [];
+    backend.values = [];
+
+    const error = await pending.catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(MarkdownReplaceError);
+    expect((error as MarkdownReplaceError).id).toBe('entry-1');
+    expect((error as MarkdownReplaceError).reason).toBe('missing');
+    expect(backend.putCalls).toEqual([]);
+    expect(backend.addCalls).toEqual([]);
     expect(backend.transaction.abortCount).toBe(1);
   });
 });

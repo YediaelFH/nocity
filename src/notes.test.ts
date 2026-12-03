@@ -1,8 +1,17 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createdTime, normalizeBody, parseEntry, serializeEntry } from './core';
-import type { Entry } from './core';
-import { bodyArb, createdArb, entryArb, idArb, textArb, tiedCreatedArb } from './core/arbitraries';
+import { createdTime, normalizeBody, parseEntry, reduceThreads, resolveLots, serializeEntry } from './core';
+import type { Entry, Lot } from './core';
+import {
+  bodyArb,
+  createdArb,
+  entryArb,
+  idArb,
+  laterCreatedArb,
+  smallLotArb,
+  textArb,
+  tiedCreatedArb,
+} from './core/arbitraries';
 import {
   InvalidDraftError,
   LOOSE_THOUGHTS_DISTRICT,
@@ -26,8 +35,13 @@ class MemoryStore implements RawMarkdownStore {
   transactCalls = 0;
   /** Replacements the transaction actually applied. */
   replaceCalls = 0;
-  /** When true, the next queued replacement rejects to simulate an adapter failure. */
+  /** When true, every queued replacement rejects to simulate an adapter failure. */
   rejectReplace = false;
+  /** When set, only a replacement for this entry ID rejects. */
+  rejectReplaceOn: string | undefined;
+  /** When true, `transact` queues writes but waits for `releaseCommit` to apply them. */
+  holdCommit = false;
+  private releaseCommitResolve: (() => void) | undefined;
 
   constructor(records: readonly RawRecord[] = []) {
     this.records = records.map(([key, value]) => [key, value] as RawRecord);
@@ -49,6 +63,7 @@ class MemoryStore implements RawMarkdownStore {
   async transact<T>(plan: (transaction: RawMarkdownTransaction) => T): Promise<T> {
     this.transactCalls += 1;
     const before = this.records.map(([key, value]) => [key, value] as RawRecord);
+    const replaceCallsBefore = this.replaceCalls;
     const pending: Array<() => void> = [];
     const transaction: RawMarkdownTransaction = {
       records: before,
@@ -62,7 +77,7 @@ class MemoryStore implements RawMarkdownStore {
       },
       replace: (id, expectedRaw, newRaw) => {
         pending.push(() => {
-          if (this.rejectReplace) {
+          if (this.rejectReplace || this.rejectReplaceOn === id) {
             throw new Error(`Replacement rejected: ${id}`);
           }
           const index = this.records.findIndex(([key]) => key === id);
@@ -81,6 +96,13 @@ class MemoryStore implements RawMarkdownStore {
     let result: T;
     try {
       result = plan(transaction);
+      if (this.holdCommit) {
+        // The plan has queued its writes, but nothing is applied or published
+        // until the fake transaction commits.
+        await new Promise<void>((resolve) => {
+          this.releaseCommitResolve = resolve;
+        });
+      }
       for (const apply of pending) {
         apply();
       }
@@ -88,9 +110,17 @@ class MemoryStore implements RawMarkdownStore {
       // Simulate an aborted IndexedDB transaction: nothing from the plan survives.
       this.records.length = 0;
       this.records.push(...before);
+      this.replaceCalls = replaceCallsBefore;
       throw error;
     }
     return result;
+  }
+
+  /** Commits a transaction held by `holdCommit`. */
+  releaseCommit(): void {
+    const release = this.releaseCommitResolve;
+    this.releaseCommitResolve = undefined;
+    release?.();
   }
 }
 
@@ -153,6 +183,20 @@ function onlyRecord(store: MemoryStore): RawRecord {
 /** A raw store prepared by serializing already-saved Start_Entries. */
 function storeFor(entries: readonly Entry[]): MemoryStore {
   return new MemoryStore(entries.map((entry) => [entry.id, serializeEntry(entry)] as const));
+}
+
+/** A plain valid start Entry without a lot. */
+function startNote(id: string, thread: string, created: string, overrides: Partial<Entry> = {}): Entry {
+  return {
+    id,
+    thread,
+    event: 'start',
+    created,
+    title: id,
+    district: LOOSE_THOUGHTS_DISTRICT,
+    body: `${id} body.`,
+    ...overrides,
+  };
 }
 
 describe('saveNote', () => {
@@ -332,6 +376,261 @@ describe('saveNote', () => {
         const readableIds = readBack.entries.map((entry) => entry.id).sort();
         const expectedIds = [...existing.map((entry) => entry.id), saved.id].sort();
         expect(readableIds).toEqual(expectedIds);
+      }),
+      { numRuns: 150 },
+    );
+  });
+
+  const COMMENT_LINE = '# kept YAML comment';
+  const UNKNOWN_LINE = 'x-unknown: preserved';
+  const CUSTOM_LINE = 'custom-field: preserved';
+
+  type LotMode = 'present' | 'absent' | 'empty' | 'quoted-empty';
+
+  interface Decoration {
+    comment: boolean;
+    unknown: boolean;
+    custom: boolean;
+    frontCrlf: boolean;
+    emptyLot: 'blank' | 'colon' | 'quoted-empty';
+    mixedBody: boolean;
+  }
+
+  interface PriorRecord {
+    raw: string;
+    entry: Entry;
+    lotMode: LotMode;
+    frontEol: '\n' | '\r\n';
+    /** Index in `raw` where the closing delimiter starts. */
+    closingIndex: number;
+    /** The exact empty lot line, or `''` when the record has none. */
+    emptyLotLine: string;
+    /** Index of the empty lot line in `raw`, or `-1`. */
+    emptyLotIndex: number;
+  }
+
+  /** Guarantees both CRLF and a lone CR appear in a body. */
+  function ensureMixedEndings(body: string): string {
+    const hasCrlf = body.includes('\r\n');
+    const hasLoneCr = /\r(?!\n)/.test(body);
+    return hasCrlf && hasLoneCr ? body : `${body}\r\nmixed CRLF line\rlone CR line\n`;
+  }
+
+  /**
+   * Builds a valid raw start note with controlled front matter additions and
+   * line endings. Field values are still serialized, so tricky strings stay
+   * parseable; everything else is written byte for byte.
+   */
+  function buildPriorRecord(entry: Entry, deco: Decoration): PriorRecord {
+    const probe = serializeEntry({ ...entry, body: '' });
+    const probeLines = probe.split('\n');
+    const probeClose = probeLines.indexOf('---', 1);
+    const fieldLines = probeLines.slice(1, probeClose);
+
+    const frontEol: '\n' | '\r\n' = deco.frontCrlf ? '\r\n' : '\n';
+    const lotMode: LotMode =
+      entry.lot !== undefined
+        ? 'present'
+        : deco.emptyLot === 'blank'
+          ? 'absent'
+          : deco.emptyLot === 'colon'
+            ? 'empty'
+            : 'quoted-empty';
+
+    const lines: string[] = [];
+    if (deco.comment) {
+      lines.push(COMMENT_LINE);
+    }
+    for (const field of fieldLines) {
+      lines.push(field);
+      if (deco.unknown && field.startsWith('thread:')) {
+        lines.push(UNKNOWN_LINE);
+      }
+      if (deco.custom && field.startsWith('event:')) {
+        lines.push(CUSTOM_LINE);
+      }
+    }
+    let emptyLotLine = '';
+    if (lotMode === 'empty') {
+      emptyLotLine = 'lot:';
+      lines.push(emptyLotLine);
+    } else if (lotMode === 'quoted-empty') {
+      emptyLotLine = "lot: ''";
+      lines.push(emptyLotLine);
+    }
+
+    const body = deco.mixedBody ? ensureMixedEndings(entry.body) : entry.body;
+    const frontText = ['---', ...lines, '---'].join(frontEol);
+    const closingIndex = frontText.length - 3;
+    const raw = `${frontText}${frontEol}${frontEol}${body}`;
+    const emptyLotIndex = emptyLotLine === '' ? -1 : raw.lastIndexOf(emptyLotLine, closingIndex);
+    return { raw, entry, lotMode, frontEol, closingIndex, emptyLotLine, emptyLotIndex };
+  }
+
+  /** The exact raw text expected after backfilling one prior record. */
+  function expectedBackfilledRaw(prior: PriorRecord, lot: Lot): string {
+    if (prior.lotMode === 'present') {
+      return prior.raw;
+    }
+    const token = `[${String(lot[0])}, ${String(lot[1])}]`;
+    if (prior.lotMode === 'absent') {
+      return (
+        prior.raw.slice(0, prior.closingIndex) + `lot: ${token}${prior.frontEol}` + prior.raw.slice(prior.closingIndex)
+      );
+    }
+    return (
+      prior.raw.slice(0, prior.emptyLotIndex) +
+      `lot: ${token}` +
+      prior.raw.slice(prior.emptyLotIndex + prior.emptyLotLine.length)
+    );
+  }
+
+  const strongPriorEntryArb = entryArb({
+    event: fc.constant('start' as const),
+    title: nonBlankTextArb,
+    body: validBodyArb,
+    created: fc.oneof(tiedCreatedArb, createdArb),
+    // Small explicit lots keep the resolver's spiral cheap; this property is
+    // about byte preservation, not extreme coordinates.
+    lot: smallLotArb,
+  });
+
+  const decorationArb: fc.Arbitrary<Decoration> = fc.record({
+    comment: fc.boolean(),
+    unknown: fc.boolean(),
+    custom: fc.boolean(),
+    frontCrlf: fc.boolean(),
+    emptyLot: fc.constantFrom('blank' as const, 'colon' as const, 'quoted-empty' as const),
+    mixedBody: fc.boolean(),
+  });
+
+  const strongPreserveScenarioArb = fc
+    .uniqueArray(strongPriorEntryArb, { minLength: 1, maxLength: 6, selector: (entry) => entry.id })
+    .filter((entries) => entries.some((entry) => entry.lot === undefined))
+    .chain((entries) => {
+      // At least one missing-lot record exercises every preservation hazard.
+      const missingIndex = entries.findIndex((entry) => entry.lot === undefined);
+      const maxCreated = Math.max(...entries.map((entry) => createdTime(entry)));
+      return fc
+        .record({
+          decorations: fc.array(decorationArb, { minLength: entries.length, maxLength: entries.length }),
+          draft: fc.record({
+            body: validBodyArb,
+            title: fc.option(textArb, { nil: undefined }),
+          }),
+          id: idArb.filter((value) => !entries.some((entry) => entry.id === value)),
+          thread: idArb.filter((value) => !entries.some((entry) => entry.thread === value)),
+          created: laterCreatedArb(maxCreated),
+        })
+        .map(({ decorations, draft, id, thread, created }) => ({
+          priors: entries.map((entry, index) =>
+            buildPriorRecord(
+              entry,
+              index === missingIndex
+                ? {
+                    comment: true,
+                    unknown: true,
+                    custom: true,
+                    frontCrlf: true,
+                    emptyLot: 'colon' as const,
+                    mixedBody: true,
+                  }
+                : decorations[index]!,
+            ),
+          ),
+          draft,
+          identity: { id, thread, created },
+        }));
+    });
+
+  // Feature: thought-capture, Property 4: A successful save preserves existing thoughts
+  it('backfills only the missing lot span and keeps every prior thought intact', async () => {
+    await fc.assert(
+      fc.asyncProperty(strongPreserveScenarioArb, async ({ priors, draft, identity }) => {
+        const store = new MemoryStore(priors.map((prior) => [prior.entry.id, prior.raw] as const));
+        const beforeEntries = priors.map((prior) => {
+          const parsed = parseEntry(prior.raw);
+          if (!parsed.ok) {
+            throw new Error(`Generated prior record did not parse: ${parsed.error.message}`);
+          }
+          return parsed.entry;
+        });
+        const beforeAssignments = resolveLots(reduceThreads(beforeEntries));
+        const lotByThread = new Map(
+          beforeAssignments.map((assignment) => [assignment.thread, assignment.lot] as const),
+        );
+
+        const saved = await saveNote(draft, identity, store);
+
+        // Exactly one new record is added, under the captured identity.
+        expect(store.addCalls).toBe(1);
+        expect(store.records).toHaveLength(priors.length + 1);
+        expect(store.records[priors.length]?.[0]).toBe(identity.id);
+        expect(saved.id).toBe(identity.id);
+
+        for (let index = 0; index < priors.length; index += 1) {
+          const prior = priors[index]!;
+          const before = beforeEntries[index]!;
+          const expectedLot = before.lot ?? lotByThread.get(before.thread);
+          expect(expectedLot).toBeDefined();
+          const afterRaw = store.records[index]?.[1];
+          expect(typeof afterRaw).toBe('string');
+
+          // Every prior record is either byte-identical or differs in exactly
+          // the one inserted/filled lot span.
+          expect(afterRaw).toBe(expectedBackfilledRaw(prior, expectedLot!));
+
+          const reparsed = parseEntry(String(afterRaw));
+          if (!reparsed.ok) {
+            throw new Error(`Backfilled prior record did not parse: ${reparsed.error.message}`);
+          }
+          const { lot: afterLot, ...afterRest } = reparsed.entry;
+          const { lot: beforeLot, ...beforeRest } = before;
+          expect(afterRest).toEqual(beforeRest);
+          expect(afterLot).toEqual(expectedLot);
+          if (beforeLot !== undefined) {
+            expect(afterLot).toEqual(beforeLot);
+            expect(afterRaw).toBe(prior.raw);
+          }
+        }
+
+        // The resolver-backed thread-to-lot map for the prior threads is unchanged.
+        const afterEntries = store.records.slice(0, priors.length).map(([, value]) => {
+          const parsed = parseEntry(String(value));
+          if (!parsed.ok) {
+            throw new Error(`Stored prior record did not parse: ${parsed.error.message}`);
+          }
+          return parsed.entry;
+        });
+        const afterAssignments = resolveLots(reduceThreads(afterEntries));
+        expect(afterAssignments).toEqual(beforeAssignments);
+        const afterLotByThread = new Map(
+          afterAssignments.map((assignment) => [assignment.thread, assignment.lot] as const),
+        );
+        for (const [thread, lot] of lotByThread) {
+          expect(afterLotByThread.get(thread)).toEqual(lot);
+        }
+
+        // A rerun over the backfilled prior snapshot performs zero replacements.
+        // (The newly saved note has no persisted lot until Task 10.1 allocates
+        // one, so the rerun deliberately covers the Property 4 prior records.)
+        const priorOnly = new MemoryStore(
+          store.records.slice(0, priors.length).map(([key, value]) => [key, value] as const),
+        );
+        const rerun = await backfillLots(priorOnly);
+        expect(rerun.replacements).toBe(0);
+        expect(priorOnly.records).toEqual(store.records.slice(0, priors.length));
+
+        // A full-store rerun never touches a prior record, and a second one is
+        // fully write-free. Until Task 10.1 persists a lot for a new Save, the
+        // first full rerun may still fill the new note's lot.
+        const priorSnapshot = store.records.slice(0, priors.length).map(([key, value]) => [key, value] as const);
+        const firstFullRerun = await backfillLots(store);
+        expect(store.records.slice(0, priors.length)).toEqual(priorSnapshot);
+        expect(firstFullRerun.replacements).toBeLessThanOrEqual(1);
+        const secondFullRerun = await backfillLots(store);
+        expect(secondFullRerun.replacements).toBe(0);
+        expect(store.records.slice(0, priors.length)).toEqual(priorSnapshot);
       }),
       { numRuns: 150 },
     );
@@ -596,5 +895,217 @@ describe('backfillLots', () => {
     expect(settled).toBe(true);
     expect(saved.id).toBe(identity.id);
     expect(store.records.map(([key]) => key)).toEqual([identity.id]);
+  });
+
+  it('retries an interrupted backfill from a fresh snapshot and then reruns write-free', async () => {
+    const store = storeFor([
+      startNote('note-a', 'thread-a', '2026-12-01T09:00:00+07:00'),
+      startNote('note-b', 'thread-b', '2026-12-02T09:00:00+07:00'),
+    ]);
+    // The first replacement applies, then the second rejects: the transaction
+    // must roll the first one back instead of publishing a partial backfill.
+    store.rejectReplaceOn = 'note-b';
+    const before = store.records.map(([key, value]) => [key, value] as const);
+
+    await expect(
+      saveNote(
+        { body: 'A new thought.' },
+        { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+        store,
+      ),
+    ).rejects.toThrow('Replacement rejected: note-b');
+
+    expect(store.records).toEqual(before);
+    expect(store.addCalls).toBe(0);
+    expect(store.replaceCalls).toBe(0);
+
+    // Retry from the fresh snapshot the aborted transaction left behind.
+    store.rejectReplaceOn = undefined;
+    const saved = await saveNote(
+      { body: 'A new thought.' },
+      { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+      store,
+    );
+
+    expect(saved.id).toBe('note-new');
+    expect(store.addCalls).toBe(1);
+    expect(store.replaceCalls).toBe(2);
+    for (const index of [0, 1]) {
+      const parsed = parseEntry(String(store.records[index]?.[1]));
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.entry.lot).toBeDefined();
+      }
+    }
+    expect(store.records[2]?.[0]).toBe('note-new');
+
+    const priorOnly = new MemoryStore(store.records.slice(0, 2).map(([key, value]) => [key, value] as const));
+    const rerun = await backfillLots(priorOnly);
+    expect(rerun.replacements).toBe(0);
+    expect(priorOnly.records).toEqual(store.records.slice(0, 2));
+  });
+
+  it('publishes a backfill only after its transaction commits', async () => {
+    const store = storeFor([prior]);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+    store.holdCommit = true;
+
+    let settled = false;
+    const pending = backfillLots(store).then((result) => {
+      settled = true;
+      return result;
+    });
+
+    for (let remaining = 5; remaining > 0; remaining -= 1) {
+      await Promise.resolve();
+    }
+    expect(settled).toBe(false);
+    // The plan queued its replacement, but nothing is applied or published.
+    expect(store.records).toEqual(before);
+    expect(store.transactCalls).toBe(1);
+
+    store.releaseCommit();
+    const result = await pending;
+    expect(settled).toBe(true);
+    expect(result.replacements).toBe(1);
+    expect(store.replaceCalls).toBe(1);
+    const parsed = parseEntry(String(store.records[0]?.[1]));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.entry.lot).toEqual(result.assignments[0]?.lot);
+    }
+  });
+
+  it('saves on a store with explicit conflicts without rewriting the claims', async () => {
+    const store = storeFor([
+      explicitEntry('note-a', 'thread-a', '2026-12-01T09:00:00+07:00', [1, 1]),
+      explicitEntry('note-b', 'thread-b', '2026-12-02T09:00:00+07:00', [1, 1]),
+    ]);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+
+    const saved = await saveNote(
+      { body: 'A new thought.' },
+      { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+      store,
+    );
+
+    // A reported conflict does not gate a valid Save and never rewrites a claim.
+    expect(saved.id).toBe('note-new');
+    expect(store.addCalls).toBe(1);
+    expect(store.records.slice(0, 2)).toEqual(before);
+    expect(store.records[2]?.[0]).toBe('note-new');
+
+    const priorOnly = new MemoryStore(before.map(([key, value]) => [key, value] as const));
+    const result = await backfillLots(priorOnly);
+    expect(result.status).toBe('completed-with-conflicts');
+    expect(result.replacements).toBe(0);
+    expect(result.conflicts.some((conflict) => conflict.reason === 'cross-thread')).toBe(true);
+    expect(priorOnly.records).toEqual(before);
+  });
+
+  it('gives every missing-lot start of one thread the same resolved lot through the store', async () => {
+    const store = storeFor([
+      startNote('note-first', 'thread-shared', '2026-12-01T09:00:00+07:00'),
+      startNote('note-second', 'thread-shared', '2026-12-02T09:00:00+07:00'),
+    ]);
+
+    const result = await backfillLots(store);
+
+    expect(result.status).toBe('clean');
+    expect(result.replacements).toBe(2);
+    expect(result.assignments).toHaveLength(1);
+    const resolved = result.assignments[0]?.lot;
+    expect(resolved).toBeDefined();
+    const lots = store.records.map(([, value]) => {
+      const parsed = parseEntry(String(value));
+      return parsed.ok ? parsed.entry.lot : undefined;
+    });
+    expect(lots).toEqual([resolved, resolved]);
+  });
+
+  it('patches a missing canonical start but leaves a noncanonical conflicting lot', async () => {
+    const store = storeFor([
+      startNote('note-a', 'thread-a', '2026-12-01T09:00:00+07:00'),
+      startNote('note-b', 'thread-a', '2026-12-02T09:00:00+07:00', { lot: [9, 9] }),
+    ]);
+    const beforeNoncanonical = store.records[1]!;
+
+    const result = await backfillLots(store);
+
+    expect(result.status).toBe('completed-with-conflicts');
+    expect(result.replacements).toBe(1);
+    const resolved = result.assignments.find((assignment) => assignment.thread === 'thread-a')?.lot;
+    expect(resolved).toBeDefined();
+    expect(resolved).not.toEqual([9, 9]);
+    const canonical = parseEntry(String(store.records[0]?.[1]));
+    expect(canonical.ok).toBe(true);
+    if (canonical.ok) {
+      expect(canonical.entry.lot).toEqual(resolved);
+    }
+    expect(store.records[1]).toEqual(beforeNoncanonical);
+    expect(
+      result.conflicts.some((conflict) => conflict.entryId === 'note-b' && conflict.reason === 'differs-from-resolved'),
+    ).toBe(true);
+  });
+
+  it('keeps a non-integer scalar lot unreadable, saves the new note, and leaves it untouched', async () => {
+    const raw = [
+      '---',
+      'id: note-scalar',
+      'thread: note-scalar',
+      'event: start',
+      'title: A scalar lot',
+      'district: Loose thoughts',
+      'lot: foo',
+      'created: 2026-12-01T09:00:00+07:00',
+      '---',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+    const store = new MemoryStore([['note-scalar', raw]]);
+
+    const saved = await saveNote(
+      { body: 'A new thought.' },
+      { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+      store,
+    );
+
+    expect(saved.id).toBe('note-new');
+    expect(store.records[0]).toEqual(['note-scalar', raw] as const);
+    expect(store.addCalls).toBe(1);
+    const read = await listNotes(store);
+    expect(read.unreadable).toBe(1);
+    expect(read.entries.map((entry) => entry.id)).toEqual(['note-new']);
+  });
+
+  it('aborts when a quoted empty lot key cannot gain a value without a duplicate key', async () => {
+    const raw = [
+      '---',
+      'id: note-quoted',
+      'thread: note-quoted',
+      'event: start',
+      'title: A quoted lot key',
+      'district: Loose thoughts',
+      `"lot": ''`,
+      'created: 2026-12-01T09:00:00+07:00',
+      '---',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+    const store = new MemoryStore([['note-quoted', raw]]);
+
+    await expect(backfillLots(store)).rejects.toBeInstanceOf(LotBackfillError);
+    expect(store.records).toEqual([['note-quoted', raw] as const]);
+
+    await expect(
+      saveNote(
+        { body: 'A new thought.' },
+        { id: 'note-new', thread: 'note-new', created: '2026-12-03T09:00:00+07:00' },
+        store,
+      ),
+    ).rejects.toBeInstanceOf(LotBackfillError);
+    expect(store.addCalls).toBe(0);
   });
 });
