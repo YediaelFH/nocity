@@ -10,9 +10,16 @@ import {
   STREET,
   areaForLot,
   areaOffset,
+  canalStrip,
+  canalWorldRect,
   compositionForArea,
+  greaterCityVolumeRects,
   layersForSites,
   placementForSite,
+  publicRoomForSite,
+  publicRoomsForArea,
+  railwayStrip,
+  railwayVolumeRects,
   rectContains,
   rectsOverlap,
   representativeSeam,
@@ -21,10 +28,24 @@ import {
   sitesForArea,
   sidewalksForArea,
 } from './reservedSites';
-import type { AreaAddress, EmptyTreatment, Lot, Site } from './reservedSites';
+import type { AreaAddress, EmptyTreatment, Lot, Rect, Site, Vec2 } from './reservedSites';
 
 const OPENING: AreaAddress = [0, 0];
 const EXTENSION: AreaAddress = [1, 0];
+
+/** The composed areas the blockout renders, for the infrastructure invariant. */
+const RENDERED_AREAS: AreaAddress[] = [];
+for (let b = -2; b <= 2; b++) {
+  for (let a = -3; a <= 3; a++) RENDERED_AREAS.push([a, b]);
+}
+
+function shiftedRect(r: Rect, off: Vec2): Rect {
+  return { x0: r.x0 + off.x, z0: r.z0 + off.z, x1: r.x1 + off.x, z1: r.z1 + off.z };
+}
+
+function shiftedPoint(p: Vec2, off: Vec2): Vec2 {
+  return { x: p.x + off.x, z: p.z + off.z };
+}
 
 function sitesOf(area: AreaAddress): Site[] {
   return sitesForArea(area);
@@ -268,5 +289,154 @@ describe('reserved site mapping', () => {
         }
       }
     }
+  });
+
+  it('groups every opening site into four composed public rooms', () => {
+    const rooms = publicRoomsForArea(OPENING);
+    expect(rooms).toHaveLength(4);
+    expect(new Set(rooms.map((room) => room.id))).toEqual(
+      new Set(['fountain-plaza', 'market-terrace', 'pocket-park', 'canal-promenade']),
+    );
+
+    const covered = rooms.flatMap((room) => room.siteKeys);
+    expect(new Set(covered).size).toBe(16);
+    for (const room of rooms) {
+      expect(room.siteKeys).toHaveLength(4);
+      expect(room.siteKeys).toContain(room.featureSiteKey);
+      expect(rectContains(room.rect, room.rect.x0, room.rect.z0)).toBe(true);
+      // Rooms stay out of the central lane strip between the two block plates.
+      expect(room.rect.z0 === 0 || room.rect.z0 === 2 * 4 + LANE).toBe(true);
+      expect(room.rect.z1 === 2 * 4 || room.rect.z1 === BLOCK_Z).toBe(true);
+      for (const key of room.siteKeys) {
+        const site = sitesOf(OPENING).find((candidate) => candidate.key === key);
+        expect(site).toBeDefined();
+        expect(site!.publicRoom).toBe(room.id);
+        expect(rectContains(room.rect, site!.envelope.footprint.x0, site!.envelope.footprint.z0)).toBe(true);
+        expect(rectContains(room.rect, site!.envelope.footprint.x1, site!.envelope.footprint.z1)).toBe(true);
+      }
+    }
+  });
+
+  it('keeps public room assignment deterministic and varied across areas', () => {
+    for (const area of [OPENING, EXTENSION] as const) {
+      for (const site of sitesOf(area)) {
+        expect(site.publicRoom).toBe(publicRoomForSite(area, site.local[0], site.local[1]));
+      }
+      const rooms = publicRoomsForArea(area);
+      expect(rooms).toHaveLength(4);
+      expect(new Set(rooms.flatMap((room) => room.siteKeys)).size).toBe(16);
+    }
+    // The extension rotates the rooms, so the seam does not repeat the opening pattern.
+    const opening = sitesOf(OPENING).map((site) => site.publicRoom);
+    const extension = sitesOf(EXTENSION).map((site) => site.publicRoom);
+    expect(extension).not.toEqual(opening);
+    const shifted = sitesOf([2, 0]).map((site) => site.publicRoom);
+    expect(shifted).not.toEqual(opening);
+  });
+
+  it('keeps the canal and railway outside every reserved envelope and approach', () => {
+    const canal = canalStrip();
+    const railway = railwayStrip();
+    expect(canal.x0).toBe(BLOCK_X);
+    expect(canal.x1).toBe(PERIOD_X);
+    expect(railway.z0).toBe(-STREET);
+    expect(railway.z1).toBe(0);
+
+    for (const area of [OPENING, EXTENSION]) {
+      for (const site of sitesOf(area)) {
+        for (const strip of [canal, railway]) {
+          expect(rectsOverlap(strip, site.envelope.footprint)).toBe(false);
+          expect(rectsOverlap(strip, site.envelope.frontage)).toBe(false);
+        }
+        // The canal must not cover a street-level entry or sidewalk approach.
+        expect(rectContains(canal, site.approach.entry.x, site.approach.entry.z)).toBe(false);
+        expect(rectContains(canal, site.approach.sidewalk.x, site.approach.sidewalk.z)).toBe(false);
+      }
+      // The canal replaces the east crossing, so no sidewalk strip crosses it.
+      for (const sidewalk of sidewalksForArea()) {
+        expect(rectsOverlap(canal, sidewalk.rect)).toBe(false);
+      }
+    }
+    // The viaduct is overhead: its piers sit in the north street, not on a
+    // reservable envelope or its frontage (checked above).
+    expect(railway.x0).toBeLessThan(0);
+    expect(railway.x1).toBeGreaterThan(BLOCK_X);
+  });
+
+  it('keeps the continuous lane frontage out of the public rooms', () => {
+    for (const area of [OPENING, EXTENSION]) {
+      const composition = compositionForArea(area);
+      for (const volume of composition.ambient) {
+        for (const room of composition.publicRooms) {
+          expect(rectsOverlap(volume.footprint, room.rect)).toBe(false);
+        }
+        // The lane frontage sits between the two lane sidewalks.
+        expect(volume.footprint.z0).toBeGreaterThanOrEqual(2 * 4 + SIDEWALK - 0.01);
+        expect(volume.footprint.z1).toBeLessThanOrEqual(2 * 4 + LANE - SIDEWALK + 0.01);
+      }
+      expect(composition.ambient.length).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it('keeps every ambient volume outside all site surfaces, sidewalks and approaches', () => {
+    const failures: string[] = [];
+    for (const area of RENDERED_AREAS) {
+      const composition = compositionForArea(area);
+      for (const volume of composition.ambient) {
+        for (const site of composition.sites) {
+          if (rectsOverlap(volume.footprint, site.envelope.footprint)) {
+            failures.push(`${volume.id} footprint ${site.key}`);
+          }
+          if (rectsOverlap(volume.footprint, site.envelope.frontage)) {
+            failures.push(`${volume.id} frontage ${site.key}`);
+          }
+          if (rectContains(volume.footprint, site.approach.entry.x, site.approach.entry.z)) {
+            failures.push(`${volume.id} entry ${site.key}`);
+          }
+          if (rectContains(volume.footprint, site.approach.sidewalk.x, site.approach.sidewalk.z)) {
+            failures.push(`${volume.id} approach ${site.key}`);
+          }
+        }
+        for (const sidewalk of composition.sidewalks) {
+          if (rectsOverlap(volume.footprint, sidewalk.rect)) {
+            failures.push(`${volume.id} ${sidewalk.id} ${area.join(',')}`);
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('keeps canal, railway and greater-city volumes outside every world site surface and approach', () => {
+    const volumes: { name: string; rect: Rect }[] = [
+      { name: 'canal', rect: canalWorldRect() },
+      ...railwayVolumeRects().map((r, index) => ({ name: `railway-${index}`, rect: r })),
+      ...greaterCityVolumeRects().map((r, index) => ({ name: `greater-city-${index}`, rect: r })),
+    ];
+    const failures: string[] = [];
+    for (const area of RENDERED_AREAS) {
+      const off = areaOffset(area);
+      const composition = compositionForArea(area);
+      const sidewalks = composition.sidewalks.map((sidewalk) => ({
+        id: sidewalk.id,
+        rect: shiftedRect(sidewalk.rect, off),
+      }));
+      for (const site of composition.sites) {
+        const footprint = shiftedRect(site.envelope.footprint, off);
+        const frontage = shiftedRect(site.envelope.frontage, off);
+        const entry = shiftedPoint(site.approach.entry, off);
+        const approach = shiftedPoint(site.approach.sidewalk, off);
+        for (const volume of volumes) {
+          if (rectsOverlap(volume.rect, footprint)) failures.push(`${volume.name} footprint ${site.key}`);
+          if (rectsOverlap(volume.rect, frontage)) failures.push(`${volume.name} frontage ${site.key}`);
+          if (rectContains(volume.rect, entry.x, entry.z)) failures.push(`${volume.name} entry ${site.key}`);
+          if (rectContains(volume.rect, approach.x, approach.z)) failures.push(`${volume.name} approach ${site.key}`);
+          for (const sidewalk of sidewalks) {
+            if (rectsOverlap(volume.rect, sidewalk.rect)) failures.push(`${volume.name} ${sidewalk.id} ${site.key}`);
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
   });
 });

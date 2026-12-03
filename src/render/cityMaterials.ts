@@ -369,6 +369,23 @@ export class CityMaterials {
     return m;
   }
 
+  /** Slow, dark canal water: a tinted stone noise with a high gloss. */
+  water(): StandardMaterial {
+    return this.cached('water', () => {
+      const m = this.base({
+        color: [0.22, 0.5, 0.56],
+        map: this.textures.stone,
+        repeat: 3,
+        gloss: 0.92,
+        metalness: 0.25,
+      });
+      m.emissive = new Color(0.09, 0.2, 0.24);
+      m.emissiveIntensity = 0.5;
+      m.update();
+      return m;
+    });
+  }
+
   /** Soft dark blob under a building on the Low tier, in place of sun shadows. */
   fakeShadow(): StandardMaterial {
     return this.cached('fake-shadow', () => {

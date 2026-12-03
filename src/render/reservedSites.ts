@@ -17,6 +17,8 @@
  */
 
 import { TILE_SIZE } from '../core/kit';
+import { fnv1a32 } from '../core/hash';
+import { mulberry32 } from '../core/prng';
 import { BLOCK_TILES, BLOCK_X, BLOCK_Z, LANE, PERIOD_X, PERIOD_Z, SIDEWALK, STREET } from './layout';
 
 export { BLOCK_TILES, BLOCK_X, BLOCK_Z, LANE, PERIOD_X, PERIOD_Z, SIDEWALK, STREET };
@@ -49,8 +51,37 @@ export type EmptyTreatment = 'planted-edge' | 'pocket-court' | 'noticeboard' | '
 export type RouteId = 'primary-lane' | 'north-street' | 'south-street' | 'east-crossing';
 export type RouteKind = 'primary' | 'street' | 'crossing';
 export type AreaEdge = 'north' | 'east' | 'south' | 'west';
-export type AmbientKind = 'landmark' | 'focal-point' | 'market' | 'workshop' | 'garden' | 'service' | 'context';
+export type AmbientKind =
+  | 'landmark'
+  | 'focal-point'
+  | 'market'
+  | 'workshop'
+  | 'garden'
+  | 'service'
+  | 'context'
+  | 'shophouse'
+  | 'inn'
+  | 'arcade';
 export type Occupancy = 'empty' | 'occupied';
+
+/**
+ * A composed piece of public space. Empty reserved sites belong to one room,
+ * share its paving and planting, and only the room's feature site carries a
+ * distinct object. The room rect is area-local and its member sites stay
+ * replaceable when occupied.
+ */
+export type PublicRoomId = 'fountain-plaza' | 'market-terrace' | 'pocket-park' | 'canal-promenade';
+
+export interface PublicRoom {
+  id: PublicRoomId;
+  area: AreaAddress;
+  /** Union of the member site footprints plus frontage, area-local. */
+  rect: Rect;
+  /** Member site keys, row-major. */
+  siteKeys: string[];
+  /** The one member site that carries the room's distinct feature. */
+  featureSiteKey: string;
+}
 
 /** The buildable part of a site and the public strip that stays in front of it. */
 export interface SiteEnvelope {
@@ -89,6 +120,8 @@ export interface Site {
   envelope: SiteEnvelope;
   approach: SiteApproach;
   emptyTreatment: EmptyTreatment;
+  /** The composed public room this site belongs to while unoccupied. */
+  publicRoom: PublicRoomId;
 }
 
 /** The anchor contract a review-only mass or a production building mounts with. */
@@ -158,6 +191,7 @@ export interface AreaComposition {
   routes: Route[];
   sidewalks: Sidewalk[];
   ambient: AmbientVolume[];
+  publicRooms: PublicRoom[];
   landmark: AmbientVolume | null;
   focalPoint: AmbientVolume | null;
 }
@@ -287,6 +321,70 @@ function emptyTreatmentFor(column: number, row: number): EmptyTreatment {
   return EMPTY_TREATMENTS[index] ?? 'planted-edge';
 }
 
+/**
+ * Quadrant order is NW, NE, SW, SE. The opening block reads as a pocket park
+ * behind the north frontage, a market terrace on the north-east corner, a
+ * fountain plaza on the south-west, and a canal-side promenade on the south-east
+ * corner beside the canal. Other areas rotate the same four rooms so the city
+ * continues without an obvious repeated pattern.
+ */
+const ROOM_QUADRANTS: readonly PublicRoomId[] = ['pocket-park', 'market-terrace', 'fountain-plaza', 'canal-promenade'];
+
+export function publicRoomForSite(area: AreaAddress, localX: number, localY: number): PublicRoomId {
+  const quadrant = (localY < 2 ? 0 : 2) + (localX < 2 ? 0 : 1);
+  const shift = (((area[0] * 3 + area[1] * 5) % 4) + 4) % 4;
+  return ROOM_QUADRANTS[(quadrant + shift) % 4] ?? 'pocket-park';
+}
+
+/** Four composed rooms for one area, in quadrant order. */
+export function publicRoomsForArea(area: AreaAddress): PublicRoom[] {
+  const groups = new Map<PublicRoomId, Site[]>();
+  for (const site of sitesForArea(area)) {
+    const room = site.publicRoom;
+    let list = groups.get(room);
+    if (!list) groups.set(room, (list = []));
+    list.push(site);
+  }
+  const rooms: PublicRoom[] = [];
+  for (const [id, sites] of groups) {
+    let x0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let z1 = -Infinity;
+    for (const site of sites) {
+      const { footprint, frontage } = site.envelope;
+      x0 = Math.min(x0, footprint.x0, frontage.x0);
+      z0 = Math.min(z0, footprint.z0, frontage.z0);
+      x1 = Math.max(x1, footprint.x1, frontage.x1);
+      z1 = Math.max(z1, footprint.z1, frontage.z1);
+    }
+    // Reach the block edge so adjacent rooms meet without a pad seam.
+    const rectX0 = Math.max(0, x0 - 0.35);
+    const rectX1 = Math.min(BLOCK_X, x1 + 0.35);
+    const blockCenterX = BLOCK_X / 2;
+    const blockCenterZ = BLOCK_Z / 2;
+    let featureSiteKey = sites[0]?.key ?? '';
+    let best = Infinity;
+    for (const site of sites) {
+      const siteCenterX = (site.envelope.footprint.x0 + site.envelope.footprint.x1) / 2;
+      const siteCenterZ = (site.envelope.footprint.z0 + site.envelope.footprint.z1) / 2;
+      const distance = (siteCenterX - blockCenterX) ** 2 + (siteCenterZ - blockCenterZ) ** 2;
+      if (distance < best - 1e-9 || (Math.abs(distance - best) < 1e-9 && site.key < featureSiteKey)) {
+        best = distance;
+        featureSiteKey = site.key;
+      }
+    }
+    rooms.push({
+      id,
+      area: [area[0], area[1]],
+      rect: rect(rectX0, z0, rectX1, z1),
+      siteKeys: sites.map((site) => site.key),
+      featureSiteKey,
+    });
+  }
+  return rooms;
+}
+
 function siteForLocal(area: AreaAddress, localX: number, localY: number, lot: Lot): Site {
   const facing: SiteFacing = localY % 2 === 0 ? 'north' : 'south';
   const frontageDepth = localY === 0 || localY === 3 ? 1.0 : 1.2;
@@ -329,6 +427,7 @@ function siteForLocal(area: AreaAddress, localX: number, localY: number, lot: Lo
     },
     approach,
     emptyTreatment: emptyTreatmentFor(localX, localY),
+    publicRoom: publicRoomForSite(area, localX, localY),
   };
 }
 
@@ -397,83 +496,121 @@ export function layersForSites(sites: readonly Site[], occupied: ReadonlySet<str
 }
 
 function openingAmbient(area: AreaAddress): AmbientVolume[] {
+  // A continuous, varied row along the lane's north edge. The fronts face the
+  // lane; every footprint stays inside the lane's non-lot strip (z 9.4…13.2),
+  // clear of the site envelopes, frontages and sidewalks. The row is the
+  // continuous city edge that the first blockout lacked.
   return [
-    {
-      id: 'opening-landmark',
-      kind: 'landmark',
-      area,
-      footprint: rect(6.8, 11.5, 9.2, 13.5),
-      height: 11.5,
-      use: 'Clock tower orienting the lane from both approaches',
-    },
-    {
-      id: 'opening-focal-point',
-      kind: 'focal-point',
-      area,
-      footprint: rect(11.6, 9.4, 15.2, 12.0),
-      height: 4.2,
-      use: 'Covered market hall and service court at the lane destination',
-    },
     {
       id: 'opening-workshop',
       kind: 'workshop',
       area,
-      footprint: rect(0.8, 13.0, 3.8, 15.6),
+      footprint: rect(0.4, 9.6, 2.8, 12.0),
       height: 3.0,
-      use: 'Repair workshop and loading bay',
+      use: 'Repair workshop and loading frontage onto the lane',
     },
     {
       id: 'opening-garden',
       kind: 'garden',
       area,
-      footprint: rect(1.2, 9.4, 4.2, 10.6),
-      height: 2.4,
-      use: 'Raised garden and pergola',
+      footprint: rect(2.8, 9.8, 4.8, 12.2),
+      height: 2.8,
+      use: 'Raised garden pergola between the workshop and the inn',
+    },
+    {
+      id: 'opening-inn',
+      kind: 'inn',
+      area,
+      footprint: rect(4.8, 9.5, 7.4, 12.4),
+      height: 6.6,
+      use: 'Three-storey inn with balconies and a corner sign',
+    },
+    {
+      id: 'opening-landmark',
+      kind: 'landmark',
+      area,
+      footprint: rect(7.4, 9.4, 9.6, 12.6),
+      height: 12.5,
+      use: 'Clock tower orienting the lane from both approaches',
+    },
+    {
+      id: 'opening-shophouse',
+      kind: 'shophouse',
+      area,
+      footprint: rect(9.6, 9.6, 11.6, 12.2),
+      height: 4.4,
+      use: 'Shophouse with an awninged shopfront and roof flat',
+    },
+    {
+      id: 'opening-focal-point',
+      kind: 'focal-point',
+      area,
+      footprint: rect(11.6, 9.4, 14.6, 13.2),
+      height: 4.2,
+      use: 'Covered market hall and service court at the lane destination',
+    },
+    {
+      id: 'opening-arcade',
+      kind: 'arcade',
+      area,
+      footprint: rect(14.6, 9.6, 15.8, 12.4),
+      height: 3.4,
+      use: 'Open colonnade and awning turning toward the canal bridge',
     },
   ];
 }
 
 function extensionAmbient(area: AreaAddress): AmbientVolume[] {
+  // The same continuous lane edge with a different rhythm, so neighbouring
+  // blocks look composed without repeating the opening row.
   return [
+    {
+      id: 'extension-mill',
+      kind: 'context',
+      area,
+      footprint: rect(0.4, 9.5, 3.4, 12.3),
+      height: 6.8,
+      use: 'Small mill with lofts above the lane',
+    },
+    {
+      id: 'extension-shop-row',
+      kind: 'shophouse',
+      area,
+      footprint: rect(3.4, 9.6, 5.8, 12.2),
+      height: 4.0,
+      use: 'Shophouse row opening onto the lane',
+    },
     {
       id: 'extension-workshop-row',
       kind: 'workshop',
       area,
-      footprint: rect(5.2, 9.4, 9.6, 11.6),
-      height: 3.8,
-      use: 'Row of small workshops opening onto the lane',
+      footprint: rect(5.8, 9.6, 8.4, 12.0),
+      height: 3.4,
+      use: 'Row of small workshops and a loading bay',
+    },
+    {
+      id: 'extension-inn',
+      kind: 'inn',
+      area,
+      footprint: rect(8.4, 9.5, 11.0, 12.4),
+      height: 5.8,
+      use: 'Lane inn with a balcony frontage',
+    },
+    {
+      id: 'extension-arcade',
+      kind: 'arcade',
+      area,
+      footprint: rect(11.0, 9.6, 13.4, 12.2),
+      height: 3.6,
+      use: 'Market arcade and covered service space',
     },
     {
       id: 'extension-market-arcade',
       kind: 'market',
       area,
-      footprint: rect(11.2, 13.2, 14.8, 15.6),
-      height: 3.2,
-      use: 'Market arcade and covered service space',
-    },
-    {
-      id: 'extension-garden',
-      kind: 'garden',
-      area,
-      footprint: rect(1.0, 11.2, 3.4, 13.2),
-      height: 2.4,
-      use: 'Garden pavilion and planted edge',
-    },
-    {
-      id: 'extension-mill',
-      kind: 'context',
-      area,
-      footprint: rect(12.0, 9.4, 15.4, 11.4),
-      height: 6.4,
-      use: 'Small mill with lofts above the lane',
-    },
-    {
-      id: 'extension-transit',
-      kind: 'service',
-      area,
-      footprint: rect(0.7, 9.4, 2.7, 10.6),
-      height: 2.7,
-      use: 'Transit shelter and utility kiosk',
+      footprint: rect(13.4, 9.4, 15.8, 13.2),
+      height: 4.4,
+      use: 'Market hall with awninged stalls onto the lane',
     },
   ];
 }
@@ -492,6 +629,7 @@ export function compositionForArea(area: AreaAddress): AreaComposition {
     routes: routesForArea(),
     sidewalks: sidewalksForArea(),
     ambient,
+    publicRooms: publicRoomsForArea(area),
     landmark: ambient.find((volume) => volume.kind === 'landmark') ?? null,
     focalPoint: ambient.find((volume) => volume.kind === 'focal-point') ?? null,
   };
@@ -500,4 +638,158 @@ export function compositionForArea(area: AreaAddress): AreaComposition {
 /** The reviewed opening-to-extension seam: `[0, 0]` beside `[1, 0]`. */
 export function representativeSeam(): SeamPair {
   return { west: compositionForArea([0, 0]), east: compositionForArea([1, 0]) };
+}
+
+/**
+ * The canal runs north–south through the opening's east crossing, between the
+ * opening and the extension. It consumes no reservable site envelope and its
+ * bridge keeps the primary lane connected across the seam.
+ */
+export const CANAL_X0 = BLOCK_X;
+export const CANAL_X1 = PERIOD_X;
+
+/** The elevated railway runs east–west inside the opening's north street. */
+export const RAILWAY_Z0 = -STREET;
+export const RAILWAY_Z1 = 0;
+
+/** Opening-local canal strip: east crossing beside the block. */
+export function canalStrip(): Rect {
+  return rect(CANAL_X0, -STREET, CANAL_X1, BLOCK_Z + STREET);
+}
+
+/** Opening-local railway strip: north street behind the north frontage. */
+export function railwayStrip(): Rect {
+  return rect(-STREET, RAILWAY_Z0, BLOCK_X + STREET, RAILWAY_Z1);
+}
+
+/** World-space extent of the continuous canal trench. */
+export const CANAL_WORLD_Z0 = -220;
+export const CANAL_WORLD_Z1 = 240;
+
+/** World-space canal footprint, outside every reservable envelope. */
+export function canalWorldRect(): Rect {
+  return rect(CANAL_X0, CANAL_WORLD_Z0, CANAL_X1, CANAL_WORLD_Z1);
+}
+
+/**
+ * World-space geometry of the elevated railway. The deck and pier caps are the
+ * actual occupied volumes on the ground plane; the train and catenary stay
+ * inside the deck footprint. Set back toward the far side of the north street.
+ */
+export const RAILWAY_WORLD = {
+  x0: -80,
+  x1: 96,
+  // The viaduct sits in the south half of the north street, clearing the
+  // neighbouring block's south sidewalk and approach (z −7…−5.8).
+  cz: RAILWAY_Z0 + 2.2,
+  deckY: 6.6,
+  deckDepth: 2.0,
+  pierStep: 8,
+  pierWidth: 0.8,
+  pierDepth: 1.0,
+  capWidth: 1.2,
+  capDepth: 1.6,
+} as const;
+
+/** Every world-space footprint the viaduct occupies at ground level. */
+export function railwayVolumeRects(): Rect[] {
+  const g = RAILWAY_WORLD;
+  const rects: Rect[] = [rect(g.x0, g.cz - g.deckDepth / 2, g.x1, g.cz + g.deckDepth / 2)];
+  for (let x = g.x0 + 3; x < g.x1; x += g.pierStep) {
+    rects.push(rect(x - g.capWidth / 2, g.cz - g.capDepth / 2, x + g.capWidth / 2, g.cz + g.capDepth / 2));
+  }
+  return rects;
+}
+
+export interface GreaterCityBuilding {
+  axis: 'x' | 'z';
+  x: number;
+  z: number;
+  /** Frontage length along the row direction. */
+  width: number;
+  /** Depth across the row direction. */
+  depth: number;
+  height: number;
+  /** Palette group index. */
+  group: number;
+  pitched: boolean;
+  tankOffset: number;
+  frontage: 'glass' | 'door';
+  /** Front direction toward the composed city. */
+  sign: 1 | -1;
+  /** Row advance to the next footprint. */
+  advance: number;
+}
+
+/**
+ * Deterministic greater-city blocks in the periodic street bands beyond the
+ * composed grid. Two rows per band with a back lane; pure data so the renderer
+ * and the invariant tests share one definition.
+ */
+export function greaterCityBuildings(): GreaterCityBuilding[] {
+  const rows: { axis: 'x' | 'z'; at: number; from: number; to: number; key: string }[] = [];
+  for (const b of [-5, -4, -3, 3, 4]) {
+    rows.push({ axis: 'z', at: b * PERIOD_Z - STREET / 2, from: -160, to: 180, key: `z-${b}` });
+  }
+  for (const a of [-6, -5, -4, 4, 5]) {
+    rows.push({ axis: 'x', at: a * PERIOD_X - STREET / 2, from: -160, to: 180, key: `x-${a}` });
+  }
+
+  const out: GreaterCityBuilding[] = [];
+  for (const row of rows) {
+    const rng = mulberry32(fnv1a32(`greater-city:${row.key}`));
+    const sign: 1 | -1 = row.at < 0 ? 1 : -1;
+    for (const bandCenter of [row.at + sign * 1.0, row.at - sign * 1.0]) {
+      const length = row.to - row.from;
+      let offset = 0;
+      while (offset < length) {
+        const width = 3 + rng() * 4.5;
+        const height = 3 + rng() * 9;
+        const along = row.from + offset + width / 2;
+        const group = Math.floor(rng() * 3);
+        const pitched = rng() < 0.55;
+        const tankOffset = rng() - 0.5;
+        const frontage: 'glass' | 'door' = rng() < 0.55 ? 'glass' : 'door';
+        const advance = width + 0.4 + rng() * 1.2;
+        out.push({
+          axis: row.axis,
+          x: row.axis === 'x' ? bandCenter : along,
+          z: row.axis === 'x' ? along : bandCenter,
+          width,
+          depth: 1.7,
+          height,
+          group,
+          pitched,
+          tankOffset,
+          frontage,
+          sign,
+          advance,
+        });
+        offset += advance;
+      }
+    }
+  }
+  return out;
+}
+
+/** World-space footprint of every greater-city block, with an awning margin. */
+export function greaterCityVolumeRects(): Rect[] {
+  return greaterCityBuildings().map((building) => {
+    // 0.35 covers the body plus the projecting awning (0.03 face inset + 0.29).
+    const margin = 0.35;
+    if (building.axis === 'z') {
+      return rect(
+        building.x - building.width / 2 - margin,
+        building.z - building.depth / 2 - margin,
+        building.x + building.width / 2 + margin,
+        building.z + building.depth / 2 + margin,
+      );
+    }
+    return rect(
+      building.x - building.depth / 2 - margin,
+      building.z - building.width / 2 - margin,
+      building.x + building.depth / 2 + margin,
+      building.z + building.width / 2 + margin,
+    );
+  });
 }

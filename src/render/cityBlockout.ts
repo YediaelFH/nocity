@@ -1,18 +1,20 @@
 /**
- * Review-only city blockout (city-renderer Tasks 1.1 and 1.2).
+ * Review-only city blockout (city-renderer Tasks 1.1–1.3).
  *
  * URL: `?blockout` with optional `time`, `weather`, `quality`, `view`,
  * `occupied` / `comparison=1`, and `overlay`. It is a review view, not the
  * primary page. `?gallery` and `?bench` keep their existing precedence in
  * `main.ts`.
  *
- * The scene renders the opening block `[0, 0]`, the representative extension
- * block `[1, 0]`, and a context block at `[-1, 0]`. Empty sites show their
- * authored frontage treatment. The review-only comparison layer adds four
- * manually authored masks on reserved sites: café initial, café grown
- * horizontally, apartment initial, and apartment grown vertically. They prove
- * spatial fit only: no note, thread, selection, knowledge state, assembly
- * contract or production growth participates here.
+ * The scene renders a composed fragment of the larger city around the opening:
+ * a canal with embankments, towpath and an arch bridge on the east edge, an
+ * elevated railway behind the north frontage, continuous varied lane frontage,
+ * and four public rooms (fountain plaza, market terrace, pocket park and
+ * canal-side promenade) shared by the empty reservable sites. The review-only
+ * comparison layer adds four manually authored masks on reserved sites: café
+ * initial, café grown horizontally, apartment initial, and apartment grown
+ * vertically. They prove spatial fit only: no note, thread, selection,
+ * knowledge state, assembly contract or production growth participates here.
  */
 import { BoundingBox, Color, Entity, StandardMaterial, Vec3 } from 'playcanvas';
 import { box } from '../core/kit';
@@ -24,17 +26,53 @@ import type { BoxMeshOptions, MaterialLookup } from './boxMesh';
 import { CameraRig } from './cameraRig';
 import type { CameraState } from './cameraRig';
 import { BUILDING_MESH_OPTIONS } from './cityMaterials';
+import type { GroundKind } from './cityMaterials';
 import { TIMES_OF_DAY, WEATHERS } from './environment';
 import type { TimeOfDay, Weather } from './environment';
 import { BLOCK_X, BLOCK_Z, LANE, PLATE, SIDEWALK, STREET } from './layout';
-import { areaOffset, compositionForArea, layersForSites, placementForSite, siteKeyForLot } from './reservedSites';
-import type { AmbientVolume, AreaComposition, Site, SitePlacement } from './reservedSites';
+import {
+  CANAL_X0,
+  CANAL_X1,
+  PERIOD_Z,
+  RAILWAY_WORLD,
+  areaOffset,
+  canalWorldRect,
+  compositionForArea,
+  greaterCityBuildings,
+  layersForSites,
+  placementForSite,
+  siteKeyForLot,
+} from './reservedSites';
+import type {
+  AmbientVolume,
+  AreaAddress,
+  AreaComposition,
+  PublicRoom,
+  Rect,
+  Site,
+  SitePlacement,
+} from './reservedSites';
 import { Stage } from './stage';
 import type { Quality } from './stage';
 import { createDebugPanel } from '../ui/debugPanel';
 
 const LANE_CENTER_Z = 2 * 4 + LANE / 2;
 const SITE_TILE = 4;
+
+/**
+ * The composed blocks rendered as one city fragment: the opening block, the
+ * extension beside the east seam, and enough neighbouring blocks west, north
+ * and south that the perimeter reads as a continuing city rather than a stage.
+ */
+export const RENDERED_AREAS: readonly AreaAddress[] = (() => {
+  const areas: AreaAddress[] = [];
+  for (let b = -2; b <= 2; b++) {
+    for (let a = -3; a <= 3; a++) {
+      areas.push([a, b]);
+    }
+  }
+  return areas;
+})();
 
 /**
  * Named review poses. The four comparison masses sit on the north row
@@ -45,16 +83,24 @@ const SITE_TILE = 4;
  */
 const VIEWS: Record<string, CameraState> = {
   overview: {
-    target: new Vec3(8, 2.5, 10),
-    yaw: 180,
-    pitch: 35,
-    distance: 72,
+    target: new Vec3(10, 3, 4),
+    yaw: 0,
+    pitch: 32,
+    distance: 92,
   },
   street: {
-    target: new Vec3(BLOCK_X / 2, 4.2, 3),
+    target: new Vec3(BLOCK_X / 2, 4.2, 4),
+    yaw: 0,
+    pitch: 18,
+    distance: 46,
+  },
+  compareStreet: {
+    // The manual masses front the north street, so their entrances read from
+    // the north side even though the zero-note street view looks from the lane.
+    target: new Vec3(BLOCK_X / 2, 3.4, 3),
     yaw: 180,
-    pitch: 20,
-    distance: 52,
+    pitch: 18,
+    distance: 40,
   },
   oblique: {
     target: new Vec3(BLOCK_X / 2, 1, 2),
@@ -64,7 +110,7 @@ const VIEWS: Record<string, CameraState> = {
   },
   overlay: {
     target: new Vec3(BLOCK_X / 2, 0, 3.5),
-    yaw: 180,
+    yaw: 0,
     pitch: 58,
     distance: 38,
   },
@@ -75,28 +121,70 @@ const VIEWS: Record<string, CameraState> = {
     distance: 28,
   },
   reserved: {
-    target: new Vec3(10, 1, 2.2),
-    yaw: 180,
-    pitch: 24,
-    distance: 14,
+    target: new Vec3(6, 1, 23.5),
+    yaw: 0,
+    pitch: 20,
+    distance: 13,
   },
   lane: {
-    target: new Vec3(BLOCK_X / 2, 1, LANE_CENTER_Z),
-    yaw: 70,
-    pitch: 24,
-    distance: 34,
+    target: new Vec3(BLOCK_X / 2, 1.6, LANE_CENTER_Z),
+    yaw: 270,
+    pitch: 18,
+    distance: 30,
   },
   seam: {
-    target: new Vec3(BLOCK_X + STREET / 2, 1, BLOCK_Z / 2),
-    yaw: 70,
-    pitch: 26,
-    distance: 36,
+    target: new Vec3(CANAL_X0 + 3.5, 1.2, 12.5),
+    yaw: 300,
+    pitch: 20,
+    distance: 30,
   },
   site: {
-    target: new Vec3(10, 1, 9),
+    target: new Vec3(6, 1, 24),
     yaw: 0,
     pitch: 16,
-    distance: 11,
+    distance: 10,
+  },
+  canalOverview: {
+    target: new Vec3(CANAL_X0 + 3.5, 0, 10),
+    yaw: 315,
+    pitch: 26,
+    distance: 34,
+  },
+  canalClose: {
+    target: new Vec3(CANAL_X0 + 3.5, 0, 6),
+    yaw: 0,
+    pitch: 16,
+    distance: 18,
+  },
+  railwayOverview: {
+    target: new Vec3(9, 6.6, RAILWAY_WORLD.cz),
+    yaw: 0,
+    pitch: 18,
+    distance: 46,
+  },
+  railwayClose: {
+    target: new Vec3(10, 6.6, RAILWAY_WORLD.cz),
+    yaw: 45,
+    pitch: 12,
+    distance: 26,
+  },
+  perimeterWest: {
+    target: new Vec3(-28, 2.4, 10),
+    yaw: 90,
+    pitch: 24,
+    distance: 76,
+  },
+  perimeterNorth: {
+    target: new Vec3(9, 2.4, -20),
+    yaw: 0,
+    pitch: 24,
+    distance: 66,
+  },
+  perimeterSouth: {
+    target: new Vec3(9, 2.4, 48),
+    yaw: 180,
+    pitch: 24,
+    distance: 66,
   },
 };
 
@@ -148,12 +236,7 @@ function addBoxes(
   return entity;
 }
 
-function addGround(
-  stage: Stage,
-  boxes: readonly Box[],
-  kind: 'street' | 'sidewalk' | 'lane' | 'plaza',
-  name: string,
-): void {
+function addGround(stage: Stage, boxes: readonly Box[], kind: GroundKind, name: string): void {
   if (boxes.length === 0) return;
   const material = stage.materials.ground(kind);
   const entity = boxesToEntity(stage.device, boxes, () => material, name);
@@ -167,14 +250,45 @@ function buildGround(stage: Stage, areas: readonly AreaComposition[]): void {
   const minZ = Math.min(...offsets.map((offset) => offset.z - STREET));
   const maxZ = Math.max(...offsets.map((offset) => offset.z + BLOCK_Z + STREET));
 
-  const street = [box((minX + maxX) / 2, -0.02, (minZ + maxZ) / 2, maxX - minX, 0.04, maxZ - minZ, 'stone')];
+  // A broad ground apron under the whole frame removes the visible rectangular
+  // plate edge. It is split at the canal so the water sits in a real trench
+  // instead of being covered by the ground plane.
+  const apron = 120;
+  const apronMinX = minX - apron;
+  const apronMaxX = maxX + apron;
+  const base = [
+    box(
+      (apronMinX + CANAL_X0) / 2,
+      -0.06,
+      (minZ + maxZ) / 2,
+      CANAL_X0 - apronMinX,
+      0.08,
+      maxZ - minZ + apron * 2,
+      'stone',
+    ),
+    box(
+      (CANAL_X1 + apronMaxX) / 2,
+      -0.06,
+      (minZ + maxZ) / 2,
+      apronMaxX - CANAL_X1,
+      0.08,
+      maxZ - minZ + apron * 2,
+      'stone',
+    ),
+  ];
+
+  const street = [
+    box((minX + CANAL_X0) / 2, -0.02, (minZ + maxZ) / 2, CANAL_X0 - minX, 0.04, maxZ - minZ, 'stone'),
+    box((CANAL_X1 + maxX) / 2, -0.02, (minZ + maxZ) / 2, maxX - CANAL_X1, 0.04, maxZ - minZ, 'stone'),
+  ];
 
   const plates: Box[] = [];
   const lanes: Box[] = [];
   const sidewalks: Box[] = [];
   const crossings: Box[] = [];
 
-  for (const offset of offsets) {
+  for (const composition of areas) {
+    const offset = areaOffset(composition.area);
     const plateY = PLATE / 2;
     plates.push(
       box(offset.x + BLOCK_X / 2, plateY, offset.z + SITE_TILE, BLOCK_X, PLATE, 2 * SITE_TILE, 'stone'),
@@ -205,14 +319,18 @@ function buildGround(stage: Stage, areas: readonly AreaComposition[]): void {
       box(offset.x + BLOCK_X / 2, 0.03, offset.z + BLOCK_Z + SIDEWALK / 2, BLOCK_X, 0.06, SIDEWALK, 'stone'),
     );
 
-    // Crosswalk bars where the lane meets the east crossing. They continue
-    // across the seam to the extension's west edge without changing the route.
-    for (let index = 0; index < 4; index++) {
-      const x = offset.x + BLOCK_X + (STREET * (index + 0.5)) / 4;
-      crossings.push(box(x, 0.045, offset.z + LANE_CENTER_Z, 0.42, 0.02, LANE - 0.8, 'stone'));
+    // Crosswalk bars where the lane meets the east crossing. The canal replaces
+    // the crossing at the opening's east edge, so only the other columns keep
+    // painted crossings.
+    if (composition.area[0] !== 0) {
+      for (let index = 0; index < 4; index++) {
+        const x = offset.x + BLOCK_X + (STREET * (index + 0.5)) / 4;
+        crossings.push(box(x, 0.045, offset.z + LANE_CENTER_Z, 0.42, 0.02, LANE - 0.8, 'stone'));
+      }
     }
   }
 
+  addGround(stage, base, 'street', 'blockout-base');
   addGround(stage, street, 'street', 'blockout-street');
   addGround(stage, plates, 'sidewalk', 'blockout-plates');
   addGround(stage, lanes, 'lane', 'blockout-lanes');
@@ -244,55 +362,188 @@ function addPlanter(boxes: Box[], x: number, z: number, w: number, d: number): v
   boxes.push(box(x, y + 0.5, z, w - 0.12, 0.22, d - 0.12, 'plant'));
 }
 
-function emptyTreatmentBoxes(site: Site): Box[] {
+function addTableSet(boxes: Box[], x: number, z: number, rng: () => number): void {
+  const y = PLATE;
+  boxes.push(box(x, y + 0.4, z, 0.52, 0.06, 0.52, 'wood'));
+  boxes.push(box(x, y + 0.2, z, 0.08, 0.4, 0.08, 'metal'));
+  for (const [dx, dz] of [
+    [-0.55, 0],
+    [0.55, 0],
+    [0, 0.55],
+  ] as const) {
+    boxes.push(box(x + dx, y + 0.22, z + dz, 0.3, 0.44, 0.3, 'wood'));
+  }
+  boxes.push(box(x, y + 1.15, z, 0.06, 1.9, 0.06, 'metal'));
+  boxes.push(box(x, y + 2.08, z, 1.3, 0.07, 1.3, rng() < 0.5 ? 'fabric' : 'trim'));
+}
+
+function addStall(boxes: Box[], x: number, z: number, w: number, d: number, rng: () => number): void {
+  const y = PLATE;
+  boxes.push(box(x, y + 0.06, z, w + 0.1, 0.12, d + 0.1, 'wood'));
+  boxes.push(box(x, y + 0.5, z, w, 0.78, d, 'wood'));
+  boxes.push(box(x, y + 0.9, z, w * 0.9, 0.06, d * 0.9, 'stone'));
+  for (const sx of [-0.42, 0.42]) {
+    boxes.push(box(x + sx * w, y + 1.1, z - d * 0.42, 0.08, 2.2, 0.08, 'metal'));
+    boxes.push(box(x + sx * w, y + 1.1, z + d * 0.42, 0.08, 2.2, 0.08, 'metal'));
+  }
+  boxes.push(box(x, y + 2.18, z, w + 0.4, 0.1, d + 0.4, rng() < 0.5 ? 'fabric' : 'trim'));
+  boxes.push(box(x + w * 0.1, y + 1.35, z + d * 0.42, w * 0.5, 0.3, 0.06, 'lamp'));
+}
+
+function addGazebo(boxes: Box[], cx: number, cz: number, w: number, d: number): void {
+  const y = PLATE;
+  const pw = Math.min(w * 0.9, 3.1);
+  const pd = Math.min(d * 0.9, 2.6);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      boxes.push(box(cx + (sx * pw) / 2, y + 1.0, cz + (sz * pd) / 2, 0.16, 2.0, 0.16, 'wood'));
+    }
+  }
+  boxes.push(box(cx, y + 2.06, cz, pw, 0.14, pd, 'wood'));
+  boxes.push(box(cx, y + 2.34, cz, pw * 0.72, 0.42, pd * 0.72, 'roof'));
+  boxes.push(box(cx, y + 2.6, cz, pw * 0.36, 0.16, pd * 0.36, 'roof'));
+  addBench(boxes, cx - pw * 0.26, cz, true);
+  addBench(boxes, cx + pw * 0.26, cz, true);
+  addPlanter(boxes, cx, cz - pd * 0.32, 0.6, 0.4);
+}
+
+function addFountain(boxes: Box[], water: Box[], cx: number, cz: number, width: number, depth: number): void {
+  const y = PLATE;
+  boxes.push(box(cx, y + 0.12, cz, 2.6, 0.24, 2.6, 'stone'));
+  boxes.push(box(cx, y + 0.26, cz, 2.1, 0.08, 2.1, 'stone'));
+  water.push(box(cx, y + 0.23, cz, 1.7, 0.06, 1.7, 'stone'));
+  boxes.push(box(cx, y + 0.62, cz, 0.34, 0.8, 0.34, 'stone'));
+  boxes.push(box(cx, y + 1.04, cz, 0.78, 0.14, 0.78, 'stone'));
+  water.push(box(cx, y + 1.13, cz, 0.56, 0.05, 0.56, 'stone'));
+  boxes.push(box(cx, y + 1.55, cz, 0.09, 0.85, 0.09, 'lamp'));
+  for (const [dx, dz] of [
+    [-0.8, 0],
+    [0.8, 0],
+    [0, -0.8],
+    [0, 0.8],
+  ] as const) {
+    boxes.push(box(cx + dx, y + 0.62, cz + dz, 0.07, 0.62, 0.07, 'lamp'));
+  }
+  // Corner planters sit inside the basin footprint; the 0.3 margin keeps the
+  // 0.44-wide planter clear of the site edge and the 0.06 clamp margin.
+  const corner = Math.min(1.2, Math.min(width, depth) / 2 - 0.3);
+  for (const [dx, dz] of [
+    [-corner, -corner],
+    [corner, -corner],
+    [-corner, corner],
+    [corner, corner],
+  ] as const) {
+    addPlanter(boxes, cx + dx, cz + dz, 0.44, 0.44);
+  }
+}
+
+function addCanalRail(boxes: Box[], x: number, z0: number, z1: number): void {
+  const y = PLATE;
+  const length = z1 - z0;
+  boxes.push(box(x, y + 0.78, (z0 + z1) / 2, 0.06, 0.06, length * 0.92, 'metal'));
+  boxes.push(box(x, y + 0.42, (z0 + z1) / 2, 0.04, 0.04, length * 0.92, 'metal'));
+  const posts = Math.max(2, Math.round(length / 0.9));
+  for (let index = 0; index <= posts; index++) {
+    const z = z0 + (index * length) / posts;
+    boxes.push(box(x, y + 0.45, z, 0.08, 0.9, 0.08, 'metal'));
+  }
+}
+
+/** Clamps every box to a rectangle with a small margin, keeping it replaceable. */
+function clampBoxesToRect(boxes: Box[], r: Rect, margin = 0.06): void {
+  const minX = r.x0 + margin;
+  const maxX = r.x1 - margin;
+  const minZ = r.z0 + margin;
+  const maxZ = r.z1 - margin;
+  const spanX = Math.max(0, maxX - minX);
+  const spanZ = Math.max(0, maxZ - minZ);
+  for (const b of boxes) {
+    const halfW = Math.min(b.w / 2, spanX / 2);
+    const halfD = Math.min(b.d / 2, spanZ / 2);
+    b.w = halfW * 2;
+    b.d = halfD * 2;
+    b.x = Math.min(Math.max(b.x, minX + halfW), maxX - halfW);
+    b.z = Math.min(Math.max(b.z, minZ + halfD), maxZ - halfD);
+  }
+}
+
+/**
+ * Replaceable detail inside one empty site. The room's paving is shared base
+ * ground, so only planting, seating, stalls and the room's one feature belong
+ * to a site; every box is clamped inside the site footprint so a future
+ * building can replace it without touching a neighbor.
+ */
+export function publicRoomDetailBoxes(site: Site, room: PublicRoom): { boxes: Box[]; water: Box[] } {
   const boxes: Box[] = [];
-  const rng = mulberry32(fnv1a32(site.key));
+  const water: Box[] = [];
+  const rng = mulberry32(fnv1a32(`${site.key}:${room.id}`));
   const { footprint } = site.envelope;
   const width = footprint.x1 - footprint.x0;
   const depth = footprint.z1 - footprint.z0;
-  const centerX = (footprint.x0 + footprint.x1) / 2;
-  const centerZ = (footprint.z0 + footprint.z1) / 2;
-  const y = PLATE;
-  const frontZ = site.facing === 'north' ? footprint.z0 : footprint.z1;
-  const inward = site.facing === 'north' ? 1 : -1;
+  const cx = (footprint.x0 + footprint.x1) / 2;
+  const cz = (footprint.z0 + footprint.z1) / 2;
+  const isFeature = site.key === room.featureSiteKey;
+  const scale = Math.min(width, depth);
 
-  switch (site.emptyTreatment) {
-    case 'planted-edge':
-      boxes.push(box(centerX, y + 0.02, centerZ, width, 0.04, depth, 'plant'));
-      boxes.push(box(centerX, y + 0.16, frontZ + inward * 0.18, width * 0.92, 0.28, 0.34, 'plant'));
-      boxes.push(box(footprint.x0 + 0.22, y + 0.2, centerZ, 0.3, 0.32, depth * 0.8, 'plant'));
-      addTree(boxes, centerX, centerZ + inward * 0.25, 0.8, rng);
+  switch (room.id) {
+    case 'pocket-park':
+      if (isFeature) {
+        addGazebo(boxes, cx, cz, width, depth);
+      } else {
+        const trees = rng() < 0.55 ? 2 : 1;
+        for (let index = 0; index < trees; index++) {
+          addTree(boxes, cx + (rng() - 0.5) * width * 0.75, cz + (rng() - 0.5) * depth * 0.75, 0.6 + rng() * 0.5, rng);
+        }
+        if (rng() < 0.5) addPlanter(boxes, footprint.x0 + 0.5, footprint.z1 - 0.55, 0.55, 0.5);
+      }
       break;
-    case 'pocket-court':
-      boxes.push(box(centerX, y + 0.02, centerZ, width, 0.04, depth, 'stone'));
-      addBench(boxes, centerX, frontZ + inward * 0.45, site.facing === 'north' || site.facing === 'south');
-      addPlanter(boxes, footprint.x0 + 0.45, centerZ - inward * 0.55, 0.55, 0.55);
-      boxes.push(box(footprint.x1 - 0.35, y + 0.35, centerZ + inward * 0.4, 0.18, 0.5, 0.18, 'lamp'));
+    case 'fountain-plaza':
+      if (isFeature) {
+        addFountain(boxes, water, cx, cz, width, depth);
+      } else {
+        if (rng() < 0.6) addPlanter(boxes, footprint.x0 + 0.5, cz + (rng() - 0.5) * 0.8, 0.55, 0.55);
+        if (rng() < 0.6) addPlanter(boxes, footprint.x1 - 0.5, cz - (rng() - 0.5) * 0.8, 0.55, 0.55);
+        if (rng() < 0.35) {
+          addBench(boxes, cx + (rng() - 0.5) * width * 0.5, cz, rng() < 0.5);
+        }
+      }
       break;
-    case 'noticeboard':
-      boxes.push(box(centerX, y + 0.02, centerZ, width, 0.04, depth, 'stone'));
-      boxes.push(
-        box(centerX - 0.45, y + 0.5, centerZ - inward * 0.5, 0.12, 1.0, 0.12, 'wood'),
-        box(centerX + 0.45, y + 0.5, centerZ - inward * 0.5, 0.12, 1.0, 0.12, 'wood'),
-        box(centerX, y + 0.95, centerZ - inward * 0.5, 1.1, 0.55, 0.08, 'wood'),
-      );
-      addPlanter(boxes, footprint.x1 - 0.45, centerZ + inward * 0.55, 0.55, 0.55);
+    case 'market-terrace':
+      if (isFeature) {
+        addStall(boxes, cx - width * 0.22, cz, width * 0.38, depth * 0.66, rng);
+        addStall(boxes, cx + width * 0.22, cz, width * 0.38, depth * 0.66, rng);
+      } else if (rng() < 0.72) {
+        addTableSet(boxes, cx + (rng() - 0.5) * 0.5, cz + (rng() - 0.5) * 0.5, rng);
+      } else {
+        addPlanter(boxes, cx, footprint.z1 - 0.55, Math.min(0.9, width * 0.7), 0.45);
+      }
       break;
-    case 'service-yard':
-      boxes.push(box(centerX, y + 0.02, centerZ, width, 0.04, depth, 'stone'));
-      boxes.push(
-        box(footprint.x0 + 0.55, y + 0.26, centerZ - inward * 0.35, 0.55, 0.52, 0.55, 'wood'),
-        box(footprint.x0 + 0.55, y + 0.52, centerZ - inward * 0.35, 0.45, 0.25, 0.45, 'wood'),
-        box(footprint.x1 - 0.55, y + 0.32, centerZ + inward * 0.25, 0.62, 0.64, 0.62, 'metal'),
-      );
-      boxes.push(
-        box(centerX, y + 0.22, frontZ + inward * 0.12, width * 0.86, 0.16, 0.12, 'metal'),
-        box(centerX, y + 0.4, frontZ + inward * 0.12, width * 0.86, 0.08, 0.08, 'metal'),
-      );
+    case 'canal-promenade': {
+      const nearCanalEast = site.area[0] === 0 && site.local[0] === 3;
+      const nearCanalWest = site.area[0] === 1 && site.local[0] === 0;
+      if (nearCanalEast) addCanalRail(boxes, footprint.x1 - 0.12, footprint.z0 + 0.1, footprint.z1 - 0.1);
+      if (nearCanalWest) addCanalRail(boxes, footprint.x0 + 0.12, footprint.z0 + 0.1, footprint.z1 - 0.1);
+      if (isFeature) {
+        addBench(boxes, cx, cz, true);
+        addBench(boxes, cx, cz + depth * 0.24, true);
+      } else if (rng() < 0.8) {
+        addPlanter(boxes, cx + (rng() - 0.5) * 0.6, cz, scale * 0.45, scale * 0.45);
+        if (rng() < 0.6)
+          addTree(boxes, cx + (rng() - 0.5) * width * 0.7, cz + (rng() - 0.5) * depth * 0.6, 0.6 + rng() * 0.3, rng);
+      }
       break;
+    }
   }
 
-  return boxes;
+  clampBoxesToRect(boxes, footprint);
+  clampBoxesToRect(water, footprint);
+  return { boxes, water };
+}
+
+function roomPaving(room: PublicRoom): GroundKind {
+  if (room.id === 'pocket-park') return 'grass';
+  if (room.id === 'market-terrace') return 'lane';
+  return 'plaza';
 }
 
 function ambientBoxes(volume: AmbientVolume): Box[] {
@@ -385,6 +636,96 @@ function ambientBoxes(volume: AmbientVolume): Box[] {
       addBench(boxes, centerX, z1 - 0.35, true);
       boxes.push(box(centerX + width * 0.2, y + 0.35, z0 + 0.3, 0.42, 0.58, 0.42, 'lamp'));
       break;
+    case 'shophouse': {
+      const bodyH = Math.max(2.6, height);
+      const bodyW = width * 0.9;
+      const bodyD = depth * 0.86;
+      boxes.push(box(centerX, y + 0.06, centerZ, width, 0.12, depth, 'stone'));
+      boxes.push(box(centerX, y + bodyH / 2 + 0.12, centerZ, bodyW, bodyH, bodyD, 'wall'));
+      boxes.push(box(centerX, y + bodyH + 0.22, centerZ, bodyW + 0.08, 0.2, bodyD + 0.08, 'roof'));
+      boxes.push(box(centerX, y + bodyH + 0.36, centerZ, bodyW * 0.9, 0.18, bodyD * 0.9, 'trim'));
+      // Shopfront and awning on the lane side.
+      boxes.push(box(centerX, y + 0.95, frontZ, bodyW * 0.62, 1.5, 0.08, 'glass'));
+      boxes.push(box(centerX - bodyW * 0.28, y + 0.82, frontZ, 0.62, 1.24, 0.08, 'door'));
+      boxes.push(box(centerX, y + 1.98, frontZ + (frontZ < centerZ ? -0.18 : 0.18), bodyW * 0.92, 0.1, 0.42, 'fabric'));
+      if (bodyH > 3.6) {
+        for (const offset of [-bodyW * 0.28, 0, bodyW * 0.28]) {
+          boxes.push(box(centerX + offset, y + 3.0, frontZ, bodyW * 0.18, 0.8, 0.07, 'window'));
+        }
+        boxes.push(box(centerX, y + 2.42, frontZ + (frontZ < centerZ ? -0.12 : 0.12), bodyW * 0.86, 0.1, 0.26, 'trim'));
+      }
+      boxes.push(box(x1 - 0.4, y + bodyH + 0.9, centerZ + (rng() - 0.5) * 0.4, 0.5, 0.9, 0.5, 'metal'));
+      break;
+    }
+    case 'inn': {
+      const bodyH = Math.max(4.4, height);
+      const bodyW = width * 0.88;
+      const bodyD = depth * 0.84;
+      boxes.push(box(centerX, y + 0.06, centerZ, width, 0.12, depth, 'stone'));
+      boxes.push(box(centerX, y + bodyH / 2 + 0.12, centerZ, bodyW, bodyH, bodyD, 'wall'));
+      boxes.push(box(centerX, y + bodyH + 0.22, centerZ, bodyW + 0.1, 0.24, bodyD + 0.1, 'roof'));
+      for (let step = 0; step < 2; step++) {
+        const scale = 0.74 - step * 0.22;
+        boxes.push(box(centerX, y + bodyH + 0.42 + step * 0.24, centerZ, bodyW * scale, 0.24, bodyD * scale, 'roof'));
+      }
+      // Ground entrance, signboard and stacked balconies.
+      boxes.push(box(centerX - bodyW * 0.2, y + 0.9, frontZ, 0.78, 1.5, 0.08, 'door'));
+      boxes.push(box(centerX + bodyW * 0.18, y + 0.95, frontZ, bodyW * 0.4, 1.4, 0.07, 'glass'));
+      boxes.push(box(centerX, y + 2.15, frontZ + (frontZ < centerZ ? -0.16 : 0.16), bodyW * 0.6, 0.34, 0.16, 'wood'));
+      for (let floor = 1; floor <= 2; floor++) {
+        const fy = y + 0.12 + floor * 2.0;
+        if (fy > y + bodyH - 0.6) break;
+        for (const offset of [-bodyW * 0.3, 0, bodyW * 0.3]) {
+          boxes.push(box(centerX + offset, fy + 0.5, frontZ, bodyW * 0.18, 0.72, 0.07, 'window'));
+        }
+        boxes.push(box(centerX, fy + 0.02, frontZ + (frontZ < centerZ ? -0.16 : 0.16), bodyW * 0.9, 0.1, 0.3, 'trim'));
+        boxes.push(
+          box(centerX, fy + 0.2, frontZ + (frontZ < centerZ ? -0.28 : 0.28), bodyW * 0.86, 0.2, 0.05, 'metal'),
+        );
+      }
+      boxes.push(box(x0 + 0.4, y + bodyH + 1.0, centerZ, 0.36, 1.1, 0.36, 'metal'));
+      break;
+    }
+    case 'arcade': {
+      const bodyH = Math.min(height, 3.2);
+      const awningY = y + 2.7;
+      boxes.push(box(centerX, y + 0.06, centerZ, width, 0.12, depth, 'stone'));
+      // Back wall with warm shop glass; open colonnade toward the lane.
+      boxes.push(
+        box(
+          centerX,
+          y + bodyH / 2,
+          centerZ + (frontZ < centerZ ? depth * 0.16 : -depth * 0.16),
+          width * 0.86,
+          bodyH,
+          depth * 0.5,
+          'wall',
+        ),
+      );
+      boxes.push(
+        box(
+          centerX,
+          y + 1.15,
+          centerZ + (frontZ < centerZ ? depth * 0.16 : -depth * 0.16),
+          width * 0.7,
+          1.5,
+          depth * 0.44,
+          'glass',
+        ),
+      );
+      for (let index = 0; index <= 3; index++) {
+        const x = x0 + 0.3 + (index * (width - 0.6)) / 3;
+        boxes.push(box(x, y + 1.5, frontZ + (frontZ < centerZ ? -0.35 : 0.35), 0.16, 3.0, 0.16, 'wood'));
+      }
+      boxes.push(box(centerX, awningY, frontZ + (frontZ < centerZ ? -0.45 : 0.45), width, 0.1, 1.6, 'fabric'));
+      boxes.push(box(centerX, awningY + 0.18, centerZ, width * 0.94, 0.16, depth * 0.9, 'roof'));
+      for (const side of [-0.3, 0.3]) {
+        boxes.push(
+          box(centerX + side * width, y + 2.2, frontZ + (frontZ < centerZ ? -0.5 : 0.5), 0.12, 0.24, 0.12, 'lamp'),
+        );
+      }
+      break;
+    }
     case 'context':
       boxes.push(box(centerX, y + height / 2, centerZ, width * 0.8, height, depth * 0.7, 'wall'));
       boxes.push(box(centerX, y + height + 0.15, centerZ, width * 0.9, 0.3, depth * 0.8, 'roof'));
@@ -813,21 +1154,51 @@ function buildArea(stage: Stage, composition: AreaComposition): AreaView {
   root.setPosition(offset.x, 0, offset.z);
   stage.app.root.addChild(root);
 
+  // One shared paving surface per composed room, so empty sites inside a room
+  // are part of one place instead of separate pads.
+  for (const room of composition.publicRooms) {
+    const rx = room.rect.x1 - room.rect.x0;
+    const rz = room.rect.z1 - room.rect.z0;
+    const cx = offset.x + (room.rect.x0 + room.rect.x1) / 2;
+    const cz = offset.z + (room.rect.z0 + room.rect.z1) / 2;
+    addGround(
+      stage,
+      [box(cx, PLATE + 0.006, cz, rx, 0.012, rz, 'stone')],
+      roomPaving(room),
+      `room:${a}:${b}:${room.id}`,
+    );
+    if (room.id === 'pocket-park') {
+      // A paved path crosses the lawn so the park reads as part of the route.
+      addGround(
+        stage,
+        [box(cx, PLATE + 0.014, cz, 1.4, 0.012, rz * 0.94, 'stone')],
+        'sidewalk',
+        `room-path:${a}:${b}:${room.id}`,
+      );
+    }
+  }
+
   const emptyEntities = new Map<string, Entity>();
   const layers = layersForSites(composition.sites);
   for (const layer of layers) {
     const site = composition.sites.find((candidate) => candidate.key === layer.siteKey);
     if (!site) continue;
+    const room = composition.publicRooms.find((candidate) => candidate.siteKeys.includes(site.key));
+    if (!room) continue;
     const palette = (site.local[0] + site.local[1]) % 6;
     const accent = site.local[0] % 5;
+    const treatment = publicRoomDetailBoxes(site, room);
     const entity = addBoxes(
       stage,
       root,
-      emptyTreatmentBoxes(site),
+      treatment.boxes,
       stage.materials.lookup(palette, accent),
       `empty:${site.key}`,
       { seed: fnv1a32(site.key) },
     );
+    if (treatment.water.length > 0) {
+      addBoxes(stage, entity, treatment.water, () => stage.materials.water(), `water:${site.key}`);
+    }
     emptyEntities.set(site.key, entity);
   }
 
@@ -838,16 +1209,22 @@ function buildArea(stage: Stage, composition: AreaComposition): AreaView {
       ...BUILDING_MESH_OPTIONS,
       seed: fnv1a32(volume.id),
     });
-    if (volume.kind === 'landmark' || volume.kind === 'focal-point' || volume.kind === 'market') {
+    if (
+      volume.kind === 'landmark' ||
+      volume.kind === 'focal-point' ||
+      volume.kind === 'market' ||
+      volume.kind === 'inn' ||
+      volume.kind === 'shophouse'
+    ) {
       stage.lamps.add({
         kind: 'lantern',
         position: {
           x: offset.x + (volume.footprint.x0 + volume.footprint.x1) / 2,
-          y: PLATE + volume.height,
+          y: PLATE + Math.min(volume.height, 5),
           z: offset.z + (volume.footprint.z0 + volume.footprint.z1) / 2,
         },
         color: [1, 0.78, 0.5],
-        intensity: 1.2,
+        intensity: 1.1,
         range: 5.5,
         glowSize: 5,
         groundY: PLATE,
@@ -882,7 +1259,247 @@ function buildArea(stage: Stage, composition: AreaComposition): AreaView {
     });
   }
 
+  // Street trees between the site approaches break up the wide asphalt and
+  // make the perimeter read as an inhabited street rather than a plate.
+  const greenery: Box[] = [];
+  const greeneryRng = mulberry32(fnv1a32(`greenery:${a}:${b}`));
+  for (const localX of [4, 8, 12]) {
+    addTree(greenery, localX, -SIDEWALK / 2, 0.55 + greeneryRng() * 0.12, greeneryRng);
+    addTree(greenery, localX, BLOCK_Z + SIDEWALK / 2, 0.55 + greeneryRng() * 0.12, greeneryRng);
+  }
+  addBoxes(stage, root, greenery, stage.materials.lookup(2, 1), `greenery-${a}-${b}`);
+
   return { composition, root, emptyEntities };
+}
+
+/** One span of bank railing: two horizontal rails and evenly spaced posts. */
+function addRailingRun(boxes: Box[], x: number, z0: number, z1: number): void {
+  const y = PLATE;
+  const length = z1 - z0;
+  boxes.push(box(x, y + 0.82, (z0 + z1) / 2, 0.07, 0.07, length, 'metal'));
+  boxes.push(box(x, y + 0.44, (z0 + z1) / 2, 0.05, 0.05, length, 'metal'));
+  const posts = Math.max(2, Math.round(length / 2.4));
+  for (let index = 0; index <= posts; index++) {
+    const z = z0 + (index * length) / posts;
+    boxes.push(box(x, y + 0.46, z, 0.09, 0.92, 0.09, 'metal'));
+  }
+}
+
+/** The stepped stone arch and parapets that carry the primary lane over the canal. */
+function addArchBridge(
+  boxes: Box[],
+  x0: number,
+  x1: number,
+  waterX0: number,
+  waterX1: number,
+  centerZ: number,
+  width: number,
+): void {
+  const deckTop = 0.3;
+  const spring = -0.55;
+  const rise = 0.65;
+  const segments = 11;
+  const span = waterX1 - waterX0;
+  for (let index = 0; index < segments; index++) {
+    const t0 = index / segments;
+    const t1 = (index + 1) / segments;
+    const archHeight = spring + rise * Math.sin(Math.PI * ((t0 + t1) / 2));
+    const centerX = waterX0 + span * ((t0 + t1) / 2);
+    const height = deckTop - archHeight;
+    boxes.push(box(centerX, archHeight + height / 2, centerZ, span / segments + 0.02, height, width, 'stone'));
+  }
+  boxes.push(box((x0 + x1) / 2, deckTop - 0.07, centerZ, x1 - x0, 0.14, width, 'stone'));
+  boxes.push(box((x0 + x1) / 2, deckTop + 0.04, centerZ, x1 - x0, 0.08, width + 0.2, 'trim'));
+  for (const z of [centerZ - width / 2 + 0.1, centerZ + width / 2 - 0.1]) {
+    boxes.push(box((x0 + x1) / 2, deckTop + 0.44, z, x1 - x0, 0.88, 0.18, 'stone'));
+    for (const x of [x0 + 0.35, x1 - 0.35]) {
+      boxes.push(box(x, deckTop + 0.96, z, 0.22, 0.26, 0.26, 'stone'));
+    }
+  }
+}
+
+/** A narrow stone footbridge: a deck and two parapets, leaving water visible. */
+function addFootBridge(boxes: Box[], x0: number, x1: number, centerZ: number, width = 2.6): void {
+  const centerX = (x0 + x1) / 2;
+  boxes.push(box(centerX, 0.16, centerZ, x1 - x0, 0.18, width, 'stone'));
+  for (const dz of [-width / 2 + 0.07, width / 2 - 0.07]) {
+    boxes.push(box(centerX, 0.46, centerZ + dz, x1 - x0, 0.5, 0.12, 'stone'));
+  }
+}
+
+/**
+ * The canal: sunken water, stone embankment walls, a towpath and railing on the
+ * east bank, planting on the west bank, and a stepped arch bridge at the primary
+ * lane. Every flat street or lane crossing keeps the city route connected. It
+ * lies entirely inside the east crossing strip, outside all reservable sites.
+ */
+function buildCanal(stage: Stage): void {
+  const x0 = CANAL_X0;
+  const x1 = CANAL_X1;
+  const waterX0 = x0 + 1.1;
+  const waterX1 = x1 - 1.7;
+  const canal = canalWorldRect();
+  const z0 = canal.z0;
+  const z1 = canal.z1;
+  const boxes: Box[] = [];
+  const water: Box[] = [];
+  const y = PLATE;
+
+  // Bed, water and both embankment walls. The ground apron is cut at the canal,
+  // so the water sits in a real trench below the bank tops.
+  boxes.push(box((waterX0 + waterX1) / 2, -0.9, (z0 + z1) / 2, waterX1 - waterX0 + 0.2, 0.2, z1 - z0, 'stone'));
+  water.push(box((waterX0 + waterX1) / 2, -0.46, (z0 + z1) / 2, waterX1 - waterX0, 0.1, z1 - z0, 'stone'));
+  boxes.push(box(waterX0 - 0.18, -0.5, (z0 + z1) / 2, 0.36, 1.44, z1 - z0, 'stone'));
+  boxes.push(box(waterX1 + 0.18, -0.5, (z0 + z1) / 2, 0.36, 1.44, z1 - z0, 'stone'));
+
+  // West bank planting edge and east bank towpath.
+  boxes.push(box((x0 + waterX0) / 2, y + 0.05, (z0 + z1) / 2, waterX0 - x0, 0.12, z1 - z0, 'stone'));
+  boxes.push(box((waterX1 + x1) / 2, y + 0.05, (z0 + z1) / 2, x1 - waterX1, 0.12, z1 - z0, 'stone'));
+  for (let z = z0 + 2; z < z1; z += 2.8) {
+    boxes.push(box(x0 + 0.55, y + 0.26, z, 0.7, 0.32, 0.7, 'plant'));
+    boxes.push(box(x0 + 0.55, y + 0.42, z + 0.3, 0.4, 0.26, 0.4, 'plant'));
+  }
+  addRailingRun(boxes, x0 + 0.86, z0, z1);
+  addRailingRun(boxes, x1 - 0.28, z0, z1);
+
+  // Crossings: the primary lane gets a narrow stepped arch bridge; every other
+  // lane or street crossing is a narrow footbridge, so the water stays visible.
+  for (let b = -7; b <= 7; b++) {
+    const laneCenter = b * PERIOD_Z + 2 * SITE_TILE + LANE / 2;
+    const streetCenter = b * PERIOD_Z - STREET / 2;
+    addFootBridge(boxes, x0, x1, streetCenter);
+    if (b === 0) {
+      addArchBridge(boxes, x0, x1, waterX0, waterX1, laneCenter, 3.2);
+    } else {
+      addFootBridge(boxes, x0, x1, laneCenter);
+    }
+  }
+
+  const root = new Entity('blockout-canal');
+  stage.app.root.addChild(root);
+  addBoxes(stage, root, boxes, stage.materials.lookup(3, 4), 'canal-stone');
+  if (water.length > 0) addBoxes(stage, root, water, () => stage.materials.water(), 'canal-water');
+}
+
+/**
+ * The elevated railway: stone piers, a long deck, rails and sleepers, catenary
+ * posts, and a static train silhouette behind the north frontage. Ambient only.
+ */
+function buildRailway(stage: Stage): void {
+  // Set back toward the far side of the north street, with a slimmer deck and
+  // piers so the train and the greater city behind it stay readable.
+  const g = RAILWAY_WORLD;
+  const cz = g.cz;
+  const x0 = g.x0;
+  const x1 = g.x1;
+  const deckY = g.deckY;
+  const boxes: Box[] = [];
+  const metal: Box[] = [];
+  const windows: Box[] = [];
+
+  // Piers and caps.
+  for (let x = x0 + 3; x < x1; x += g.pierStep) {
+    boxes.push(box(x, (deckY - 0.4) / 2, cz, g.pierWidth, deckY - 0.4, g.pierDepth, 'stone'));
+    boxes.push(box(x, deckY - 0.22, cz, g.capWidth, 0.4, g.capDepth, 'stone'));
+  }
+  // Deck, trim and parapets.
+  boxes.push(box((x0 + x1) / 2, deckY, cz, x1 - x0, 0.4, g.deckDepth, 'stone'));
+  boxes.push(box((x0 + x1) / 2, deckY + 0.26, cz, x1 - x0, 0.12, g.deckDepth + 0.3, 'trim'));
+  for (const z of [cz - g.deckDepth / 2 + 0.06, cz + g.deckDepth / 2 - 0.06]) {
+    boxes.push(box((x0 + x1) / 2, deckY + 0.58, z, x1 - x0, 0.5, 0.12, 'stone'));
+  }
+  // Sleepers and running rails.
+  for (let x = x0 + 1; x < x1; x += 1.5) {
+    boxes.push(box(x, deckY + 0.32, cz, 0.34, 0.07, 1.7, 'wood'));
+  }
+  for (const z of [cz - 0.45, cz + 0.45]) {
+    metal.push(box((x0 + x1) / 2, deckY + 0.4, z, x1 - x0, 0.08, 0.1, 'metal'));
+  }
+  // Catenary posts with a cross arm and a contact wire.
+  for (let x = x0 + 6; x < x1; x += 12) {
+    metal.push(box(x, deckY + 2.2, cz + 1.0, 0.14, 3.6, 0.14, 'metal'));
+    metal.push(box(x, deckY + 3.96, cz, 0.1, 0.1, 2.2, 'metal'));
+  }
+  metal.push(box((x0 + x1) / 2, deckY + 3.84, cz, x1 - x0, 0.04, 0.04, 'metal'));
+
+  // Static train: three cars with warm windows and a livery stripe.
+  const trainStart = 6;
+  const carLength = 6.6;
+  const carGap = 0.55;
+  for (let car = 0; car < 3; car++) {
+    const cx = trainStart + car * (carLength + carGap) + carLength / 2;
+    boxes.push(box(cx, deckY + 1.28, cz, carLength, 1.9, 1.9, 'wall'));
+    boxes.push(box(cx, deckY + 2.3, cz, carLength * 0.96, 0.2, 1.76, 'trim'));
+    for (const z of [cz - 0.96, cz + 0.96]) {
+      windows.push(box(cx, deckY + 1.5, z, carLength * 0.74, 0.56, 0.06, 'window'));
+      boxes.push(box(cx, deckY + 0.86, z, carLength * 0.9, 0.22, 0.05, 'fabric'));
+      metal.push(box(cx, deckY + 0.42, z, carLength * 0.9, 0.16, 0.08, 'metal'));
+    }
+    for (const dx of [-carLength * 0.42, carLength * 0.42]) {
+      metal.push(box(cx + dx, deckY + 0.42, cz, 0.6, 0.18, 1.7, 'metal'));
+    }
+  }
+  boxes.push(box(trainStart + 0.2, deckY + 1.1, cz, 0.22, 0.26, 0.36, 'lamp'));
+
+  const root = new Entity('blockout-railway');
+  stage.app.root.addChild(root);
+  addBoxes(stage, root, boxes, stage.materials.lookup(4, 2), 'railway-structure');
+  addBoxes(stage, root, metal, stage.materials.lookup(4, 2), 'railway-metal');
+  addBoxes(stage, root, windows, stage.materials.lookup(0, 2), 'railway-windows', BUILDING_MESH_OPTIONS);
+}
+
+/**
+ * Distant city rows beyond the composed blocks. They sit in the periodic street
+ * bands, so they never overlap a reservable site envelope, and are simple
+ * silhouettes that read as the greater city through fog.
+ */
+function buildGreaterCity(stage: Stage): void {
+  const groups: Box[][] = [[], [], []];
+  for (const b of greaterCityBuildings()) {
+    const boxes = groups[b.group]!;
+    if (b.axis === 'z') {
+      boxes.push(box(b.x, b.height / 2, b.z, b.width, b.height, b.depth, 'wall'));
+      boxes.push(box(b.x, b.height + 0.12, b.z, b.width + 0.25, 0.24, b.depth + 0.2, 'trim'));
+      if (b.pitched) {
+        boxes.push(box(b.x, b.height + 0.34, b.z, b.width * 0.68, 0.34, b.depth * 0.7, 'roof'));
+      } else {
+        boxes.push(box(b.x, b.height + 0.22, b.z, b.width * 0.9, 0.14, b.depth * 0.9, 'roof'));
+      }
+      boxes.push(box(b.x + b.tankOffset * b.width * 0.5, b.height + 0.55, b.z, 0.5, 0.6, 0.5, 'metal'));
+      const face = b.z + b.sign * (b.depth / 2 + 0.03);
+      boxes.push(box(b.x, 0.9, face, b.width * 0.68, 1.4, 0.06, b.frontage));
+      boxes.push(box(b.x, 1.86, face + b.sign * 0.14, b.width * 0.84, 0.1, 0.3, 'fabric'));
+      for (let floor = 1; floor < Math.floor((b.height - 0.8) / 1.9); floor++) {
+        boxes.push(box(b.x, 1.5 + floor * 1.9, face, b.width * 0.58, 0.55, 0.05, 'window'));
+      }
+    } else {
+      boxes.push(box(b.x, b.height / 2, b.z, b.depth, b.height, b.width, 'wall'));
+      boxes.push(box(b.x, b.height + 0.12, b.z, b.depth + 0.2, 0.24, b.width + 0.25, 'trim'));
+      if (b.pitched) {
+        boxes.push(box(b.x, b.height + 0.34, b.z, b.depth * 0.7, 0.34, b.width * 0.68, 'roof'));
+      } else {
+        boxes.push(box(b.x, b.height + 0.22, b.z, b.depth * 0.9, 0.14, b.width * 0.9, 'roof'));
+      }
+      boxes.push(box(b.x, b.height + 0.55, b.z + b.tankOffset * b.width * 0.5, 0.5, 0.6, 0.5, 'metal'));
+      const face = b.x + b.sign * (b.depth / 2 + 0.03);
+      boxes.push(box(face, 0.9, b.z, 0.06, 1.4, b.width * 0.68, b.frontage));
+      boxes.push(box(face + b.sign * 0.14, 1.86, b.z, 0.3, 0.1, b.width * 0.84, 'fabric'));
+      for (let floor = 1; floor < Math.floor((b.height - 0.8) / 1.9); floor++) {
+        boxes.push(box(face, 1.5 + floor * 1.9, b.z, 0.05, 0.55, b.width * 0.58, 'window'));
+      }
+    }
+  }
+  const root = new Entity('blockout-greater-city');
+  stage.app.root.addChild(root);
+  const palettes: [number, number][] = [
+    [4, 2],
+    [0, 1],
+    [3, 4],
+  ];
+  groups.forEach((boxes, index) => {
+    const [palette, accent] = palettes[index]!;
+    addBoxes(stage, root, boxes, stage.materials.lookup(palette, accent), `greater-city-${index}`);
+  });
 }
 
 interface ReviewLight {
@@ -907,10 +1524,11 @@ interface ReviewShotDef {
 }
 
 /**
- * The Task 1.2 shot matrix. Zero-note and comparison shots share the overview,
- * street and oblique poses. `reserved` frames the empty `[2,0]` site with its
- * sidewalk and the lane ambient roofs; `overlay` and `entrance` show the
- * envelope and entry alignment of the manual masses.
+ * The revised Task 1.3 shot matrix. Zero-note and comparison shots share the
+ * overview, street, lane, oblique and seam poses so captures are tied. The new
+ * canal, railway and perimeter views make the ambient context and the absence
+ * of a stage edge judgeable; `reserved`, `site`, `overlay` and `entrance` keep
+ * the spatial contract visible.
  */
 const REVIEW_SHOT_DEFS: readonly ReviewShotDef[] = [
   {
@@ -918,14 +1536,91 @@ const REVIEW_SHOT_DEFS: readonly ReviewShotDef[] = [
     pose: 'overview',
     state: 'zero',
     overlay: false,
-    purpose: 'Zero-note overview of the composed place',
+    purpose: 'Zero-note overview of the composed place, canal and railway in frame',
   },
   {
     id: 'zero-street',
     pose: 'street',
     state: 'zero',
     overlay: false,
-    purpose: 'Zero-note street view on the north frontage',
+    purpose: 'Zero-note street view on the north frontage below the viaduct',
+  },
+  {
+    id: 'zero-lane',
+    pose: 'lane',
+    state: 'zero',
+    overlay: false,
+    purpose: 'Zero-note lane view along the continuous shop edge',
+  },
+  {
+    id: 'zero-site',
+    pose: 'site',
+    state: 'zero',
+    overlay: false,
+    purpose: 'Empty reserved site seen from its sidewalk approach',
+  },
+  {
+    id: 'zero-reserved',
+    pose: 'reserved',
+    state: 'zero',
+    overlay: false,
+    purpose: 'Empty reserved site with sidewalk and adjacent public room',
+  },
+  {
+    id: 'zero-seam',
+    pose: 'seam',
+    state: 'zero',
+    overlay: false,
+    purpose: 'Opening-to-extension seam across the canal bridge',
+  },
+  {
+    id: 'zero-canal-overview',
+    pose: 'canalOverview',
+    state: 'zero',
+    overlay: false,
+    purpose: 'Canal, embankments, towpath and bridge from above',
+  },
+  {
+    id: 'zero-canal-close',
+    pose: 'canalClose',
+    state: 'zero',
+    overlay: false,
+    purpose: 'Canal close view with water, railing, planting and bridge',
+  },
+  {
+    id: 'zero-railway-overview',
+    pose: 'railwayOverview',
+    state: 'zero',
+    overlay: false,
+    purpose: 'Elevated railway behind the north frontage in overview',
+  },
+  {
+    id: 'zero-railway-close',
+    pose: 'railwayClose',
+    state: 'zero',
+    overlay: false,
+    purpose: 'Railway close view with piers, deck, rails and train silhouette',
+  },
+  {
+    id: 'zero-perimeter-west',
+    pose: 'perimeterWest',
+    state: 'zero',
+    overlay: false,
+    purpose: 'West perimeter reads as a continuing city, not a stage edge',
+  },
+  {
+    id: 'zero-perimeter-north',
+    pose: 'perimeterNorth',
+    state: 'zero',
+    overlay: false,
+    purpose: 'North perimeter reads as a continuing city, not a stage edge',
+  },
+  {
+    id: 'zero-perimeter-south',
+    pose: 'perimeterSouth',
+    state: 'zero',
+    overlay: false,
+    purpose: 'South perimeter reads as a continuing city, not a stage edge',
   },
   {
     id: 'zero-oblique',
@@ -933,20 +1628,6 @@ const REVIEW_SHOT_DEFS: readonly ReviewShotDef[] = [
     state: 'zero',
     overlay: false,
     purpose: 'Zero-note oblique rear/high view over the lane',
-  },
-  {
-    id: 'zero-reserved',
-    pose: 'reserved',
-    state: 'zero',
-    overlay: false,
-    purpose: 'Empty reserved site with sidewalk and adjacent ambient frontage',
-  },
-  {
-    id: 'zero-seam',
-    pose: 'seam',
-    state: 'zero',
-    overlay: false,
-    purpose: 'Opening-to-extension seam with empty sites',
   },
   {
     id: 'compare-overview',
@@ -957,10 +1638,17 @@ const REVIEW_SHOT_DEFS: readonly ReviewShotDef[] = [
   },
   {
     id: 'compare-street',
-    pose: 'street',
+    pose: 'compareStreet',
     state: 'compare',
     overlay: false,
-    purpose: 'Four manual masses in the same street pose as zero notes',
+    purpose: 'Four manual masses from the north frontage, entrances legible',
+  },
+  {
+    id: 'compare-lane',
+    pose: 'lane',
+    state: 'compare',
+    overlay: false,
+    purpose: 'Four manual masses in the same lane pose as zero notes',
   },
   {
     id: 'compare-oblique',
@@ -1039,16 +1727,28 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
 
   const stage = await Stage.create(canvas, { time, weather, quality });
 
-  const compositions = [compositionForArea([-1, 0]), compositionForArea([0, 0]), compositionForArea([1, 0])];
+  // Review-only warm fill: the dusk preset leaves the south-facing frontages in
+  // shadow, which hides depth and materials in the warm evidence. This light is
+  // not part of the final art direction and is ignored by the primary page.
+  const reviewFill = new Entity('blockout-review-fill');
+  reviewFill.addComponent('light', {
+    type: 'directional',
+    color: new Color(1, 0.86, 0.7),
+    intensity: 1.25,
+    castShadows: false,
+  });
+  reviewFill.setEulerAngles(-52, 195, 0);
+  stage.app.root.addChild(reviewFill);
+
+  const compositions = RENDERED_AREAS.map((area) => compositionForArea(area));
   buildGround(stage, compositions);
   const areaViews = compositions.map((composition) => buildArea(stage, composition));
+  buildCanal(stage);
+  buildRailway(stage);
+  buildGreaterCity(stage);
 
-  const offsets = compositions.map((composition) => areaOffset(composition.area));
   const casters = new BoundingBox();
-  casters.setMinMax(
-    new Vec3(Math.min(...offsets.map((offset) => offset.x - STREET)), 0, -STREET),
-    new Vec3(Math.max(...offsets.map((offset) => offset.x + BLOCK_X + STREET)), 14, BLOCK_Z + STREET),
-  );
+  casters.setMinMax(new Vec3(-30, 0, -32), new Vec3(46, 16, 40));
   stage.setShadowCasterBounds(casters);
 
   const openingView = areaViews.find((view) => view.composition.area[0] === 0 && view.composition.area[1] === 0);
@@ -1117,8 +1817,13 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
       actions: [
         { label: 'Overview', run: () => rig.flyTo(VIEWS.overview!) },
         { label: 'Street', run: () => rig.flyTo(VIEWS.street!) },
-        { label: 'Oblique', run: () => rig.flyTo(VIEWS.oblique!) },
         { label: 'Lane', run: () => rig.flyTo(VIEWS.lane!) },
+        { label: 'Canal', run: () => rig.flyTo(VIEWS.canalOverview!) },
+        { label: 'Railway', run: () => rig.flyTo(VIEWS.railwayOverview!) },
+        { label: 'West edge', run: () => rig.flyTo(VIEWS.perimeterWest!) },
+        { label: 'North edge', run: () => rig.flyTo(VIEWS.perimeterNorth!) },
+        { label: 'South edge', run: () => rig.flyTo(VIEWS.perimeterSouth!) },
+        { label: 'Oblique', run: () => rig.flyTo(VIEWS.oblique!) },
         { label: 'Reserved site', run: () => setShot('zero-reserved') },
         { label: 'Lot overlay', run: () => setShot('compare-overlay') },
         { label: 'Entrance fit', run: () => setShot('compare-entrance') },
@@ -1132,7 +1837,9 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
   const allSites = areaViews.flatMap((view) => view.composition.sites);
   const cameraState = () => ({
     target: { x: rig.current.target.x, y: rig.current.target.y, z: rig.current.target.z },
-    yaw: rig.current.yaw,
+    // Normalise the orbit angle so the same orientation records the same pose
+    // after the rig has taken the short way around more than once.
+    yaw: ((rig.current.yaw % 360) + 360) % 360,
     pitch: rig.current.pitch,
     distance: rig.current.distance,
   });
@@ -1146,6 +1853,17 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     shotMatrix: () => SHOT_MATRIX.map((shot) => ({ ...shot, meta: { ...shot.meta } })),
     comparison: () => comparison.data,
     cameraState,
+    cameraPose: () => {
+      const pos = stage.camera.getPosition();
+      const forward = stage.camera.forward;
+      return {
+        position: { x: pos.x, y: pos.y, z: pos.z },
+        forward: { x: forward.x, y: forward.y, z: forward.z },
+        yaw: rig.current.yaw,
+        pitch: rig.current.pitch,
+        distance: rig.current.distance,
+      };
+    },
     setShot,
     setView: setShot,
     setComparison,

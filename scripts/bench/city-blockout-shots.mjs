@@ -1,15 +1,20 @@
 #!/usr/bin/env node
 /**
- * City Renderer Task 1.2 blockout capture: the spatial feasibility comparison.
+ * City Renderer Task 1.3 blockout capture: the revised spatial composition.
  *
  * This runner is a thin adapter over the existing Shot_Set machinery in
  * `shots.mjs` and browser/server helpers in `common.mjs`. It does not duplicate
  * screenshot, manifest, settle or Playwright capture logic. The page exposes
- * the Task 1.2 shot matrix and the review comparison data; this script groups
+ * the revised shot matrix and the review comparison data; this script groups
  * those shots by `time-weather`, passes them to `captureTier`, and reports any
  * `missing` capture (which the legacy failed-only counter does not count).
  *
  * The page is the review-only `?blockout` route:
+ * - a composed fragment of the larger city west, north and south, with the
+ *   canal and its bridge on the east edge and the elevated railway behind the
+ *   north frontage,
+ * - four public rooms (fountain plaza, market terrace, pocket park and
+ *   canal-side promenade) shared by the empty reserved sites,
  * - four manual masses on reserved `[0,0]`…`[3,0]` (café initial/grown and
  *   apartment initial/grown) in the opening block,
  * - every other site empty, so zero-note shots hide all four,
@@ -265,14 +270,14 @@ async function main() {
 
     console.error(`city-blockout-shots: ${expected.length} shot(s) in ${groups.size} environment(s)`);
     const failed = await captureTier(context, { url: options.url, settle: options.settle }, source, TIER, options.out, {
-      city: 'Nocity blockout (opening + extension)',
+      city: 'Nocity blockout (opening + composed city fragment)',
       gitSha: git(['rev-parse', '--short', 'HEAD']) || 'nogit',
       metadata: {
         scene: 'city-blockout',
         gate: GATE,
         run: options.run,
         noteBinding: 'none',
-        reviewLayer: 'four manual masses on reserved sites',
+        reviewLayer: 'four manual masses on reserved sites; canal, viaduct and public rooms ambient',
         lights: [...groups.keys()],
         comparison,
       },
