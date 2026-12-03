@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UseStore } from 'idb-keyval';
-import { createMarkdownStore, type MarkdownStore } from './markdownStore';
+import { createMarkdownStore, MarkdownReplaceError, type MarkdownStore } from './markdownStore';
 
 /** Controllable `IDBRequest`: handlers fire only when the test says so. */
 class FakeRequest<T> {
@@ -25,6 +25,7 @@ class FakeRequest<T> {
 /** Transaction whose completion, failure, and abort are under test control. */
 class FakeTransaction {
   error: DOMException | null = null;
+  abortCount = 0;
   oncomplete: (() => void) | null = null;
   onerror: (() => void) | null = null;
   onabort: (() => void) | null = null;
@@ -38,8 +39,9 @@ class FakeTransaction {
     this.onerror?.();
   }
 
-  abort(error: DOMException): void {
-    this.error = error;
+  abort(error?: DOMException): void {
+    this.abortCount += 1;
+    this.error = error ?? this.error;
     this.onabort?.();
   }
 }
@@ -63,19 +65,43 @@ class FakeObjectStore {
   readonly transaction = new FakeTransaction();
   readonly addCalls: Array<readonly [value: unknown, key: IDBValidKey]> = [];
   readonly putCalls: Array<readonly [value: unknown, key: IDBValidKey]> = [];
+  readonly getCalls: Array<{ key: IDBValidKey; request: FakeRequest<unknown> }> = [];
   readonly request = new FakeRequest<IDBValidKey>();
   keys: IDBValidKey[] = [];
   values: unknown[] = [];
   keysError: DOMException | null = null;
+  getError: DOMException | null = null;
+  putError: DOMException | null = null;
 
   add(value: unknown, key: IDBValidKey): IDBRequest<IDBValidKey> {
     this.addCalls.push([value, key]);
     return this.request as unknown as IDBRequest<IDBValidKey>;
   }
 
+  get(key: IDBValidKey): IDBRequest<unknown> {
+    const request = new FakeRequest<unknown>();
+    this.getCalls.push({ key, request });
+    queueMicrotask(() => {
+      if (this.getError !== null) {
+        request.fail(this.getError);
+        return;
+      }
+      // Markdown keys are strings in these tests, so strict lookup is enough to
+      // mirror what the object store would return for the key.
+      const index = this.keys.indexOf(key);
+      request.succeed(index === -1 ? undefined : this.values[index]);
+    });
+    return request as unknown as IDBRequest<unknown>;
+  }
+
   put(value: unknown, key: IDBValidKey): IDBRequest<IDBValidKey> {
     this.putCalls.push([value, key]);
-    return new FakeRequest<IDBValidKey>() as unknown as IDBRequest<IDBValidKey>;
+    const request = new FakeRequest<IDBValidKey>();
+    if (this.putError !== null) {
+      const error = this.putError;
+      queueMicrotask(() => request.fail(error));
+    }
+    return request as unknown as IDBRequest<IDBValidKey>;
   }
 
   getAllKeys(): IDBRequest<IDBValidKey[]> {
@@ -108,6 +134,13 @@ function createFixture(rejectWith?: unknown): Fixture {
     return Promise.resolve(callback(backend as unknown as IDBObjectStore));
   };
   return { backend, store: createMarkdownStore(useStore), modes };
+}
+
+/** Lets the fake's queued snapshot and replacement callbacks run. */
+async function flushRequests(): Promise<void> {
+  for (let remaining = 10; remaining > 0; remaining -= 1) {
+    await Promise.resolve();
+  }
 }
 
 describe('createMarkdownStore', () => {
@@ -202,5 +235,232 @@ describe('createMarkdownStore', () => {
     );
 
     expect(outcome).toBe(error);
+  });
+
+  it('replaces a matching record in one readwrite transaction and resolves only after commit', async () => {
+    const { backend, store, modes } = createFixture();
+    backend.keys = ['entry-1'];
+    backend.values = ['# Before'];
+    let resolved = false;
+
+    const pending = store
+      .transact((transaction) => {
+        expect(transaction.records).toEqual([['entry-1', '# Before']]);
+        transaction.replace('entry-1', '# Before', '# After');
+        return 'committed';
+      })
+      .then((value) => {
+        resolved = true;
+        return value;
+      });
+
+    await flushRequests();
+    expect(backend.getCalls).toHaveLength(1);
+    expect(backend.putCalls).toEqual([['# After', 'entry-1']]);
+    // The write request is queued, but the plan is not published yet.
+    expect(resolved).toBe(false);
+
+    backend.transaction.complete();
+    await expect(pending).resolves.toBe('committed');
+    expect(resolved).toBe(true);
+    expect(modes).toEqual(['readwrite']);
+    expect(backend.transaction.abortCount).toBe(0);
+  });
+
+  it('replaces through the single-record convenience and resolves after commit', async () => {
+    const { backend, store } = createFixture();
+    backend.keys = ['entry-1'];
+    backend.values = ['old'];
+
+    const pending = store.replace('entry-1', 'old', 'new');
+    await flushRequests();
+    expect(backend.putCalls).toEqual([['new', 'entry-1']]);
+
+    backend.transaction.complete();
+    await expect(pending).resolves.toBeUndefined();
+  });
+
+  it('rejects a missing key and never inserts or writes it', async () => {
+    const { backend, store } = createFixture();
+
+    const error = await store
+      .transact((transaction) => {
+        transaction.replace('entry-1', 'anything', 'new value');
+      })
+      .catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(MarkdownReplaceError);
+    expect((error as MarkdownReplaceError).id).toBe('entry-1');
+    expect((error as MarkdownReplaceError).reason).toBe('missing');
+    expect(backend.putCalls).toEqual([]);
+    expect(backend.addCalls).toEqual([]);
+    expect(backend.transaction.abortCount).toBe(1);
+  });
+
+  it('rejects a stale expected value, aborts the transaction, and writes nothing', async () => {
+    const { backend, store } = createFixture();
+    backend.keys = ['entry-1'];
+    backend.values = ['current'];
+
+    const error = await store
+      .transact((transaction) => {
+        transaction.replace('entry-1', 'stale', 'new value');
+      })
+      .catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(MarkdownReplaceError);
+    expect((error as MarkdownReplaceError).id).toBe('entry-1');
+    expect((error as MarkdownReplaceError).reason).toBe('changed');
+    expect(backend.putCalls).toEqual([]);
+    expect(backend.transaction.abortCount).toBe(1);
+  });
+
+  it('aborts the whole transaction when one replacement in a plan mismatches', async () => {
+    const { backend, store } = createFixture();
+    backend.keys = ['entry-1', 'entry-2'];
+    backend.values = ['one', 'two'];
+
+    const error = await store
+      .transact((transaction) => {
+        transaction.replace('entry-1', 'one', 'one-patched');
+        transaction.replace('entry-2', 'stale', 'two-patched');
+      })
+      .catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(MarkdownReplaceError);
+    expect((error as MarkdownReplaceError).id).toBe('entry-2');
+    expect((error as MarkdownReplaceError).reason).toBe('changed');
+    // The first replacement was queued, but the abort discards it; nothing from
+    // the plan becomes visible.
+    expect(backend.putCalls).toEqual([['one-patched', 'entry-1']]);
+    expect(backend.transaction.abortCount).toBe(1);
+  });
+
+  it('rejects with the original request error when the replacement read fails', async () => {
+    const { backend, store } = createFixture();
+    const error = new DOMException('The read failed.', 'UnknownError');
+    backend.keys = ['entry-1'];
+    backend.values = ['before'];
+    backend.getError = error;
+
+    const outcome = await store
+      .transact((transaction) => {
+        transaction.replace('entry-1', 'before', 'after');
+      })
+      .catch((reason: unknown) => reason);
+
+    expect(outcome).toBe(error);
+    expect(backend.putCalls).toEqual([]);
+    expect(backend.transaction.abortCount).toBe(1);
+  });
+
+  it('rejects with the original request error when a replacement write fails', async () => {
+    const { backend, store } = createFixture();
+    const error = new DOMException('The write failed.', 'UnknownError');
+    backend.keys = ['entry-1'];
+    backend.values = ['before'];
+    backend.putError = error;
+
+    const outcome = await store
+      .transact((transaction) => {
+        transaction.replace('entry-1', 'before', 'after');
+      })
+      .catch((reason: unknown) => reason);
+
+    expect(outcome).toBe(error);
+    expect(backend.transaction.abortCount).toBe(1);
+  });
+
+  it('rejects with the original transaction error when the read-plan-write transaction fails', async () => {
+    const { backend, store } = createFixture();
+    const error = new DOMException('The transaction failed.', 'UnknownError');
+
+    const pending = store.transact(() => 'planned');
+    backend.transaction.fail(error);
+
+    await expect(pending).rejects.toBe(error);
+  });
+
+  it('rejects with the original transaction error when the read-plan-write transaction aborts', async () => {
+    const { backend, store } = createFixture();
+    const error = new DOMException('The transaction aborted.', 'AbortError');
+
+    const pending = store.transact(() => 'planned');
+    backend.transaction.abort(error);
+
+    await expect(pending).rejects.toBe(error);
+  });
+
+  it('rejects with the plan error and aborts when the plan throws', async () => {
+    const { backend, store } = createFixture();
+    const error = new Error('unresolved placement conflict');
+    backend.keys = ['entry-1'];
+    backend.values = ['x'];
+
+    await expect(
+      store.transact(() => {
+        throw error;
+      }),
+    ).rejects.toBe(error);
+    expect(backend.transaction.abortCount).toBe(1);
+  });
+
+  it('rejects a plan that returns a promise instead of awaiting it inside the transaction', async () => {
+    const { backend, store } = createFixture();
+
+    await expect(store.transact(async () => 'late')).rejects.toBeInstanceOf(TypeError);
+    expect(backend.transaction.abortCount).toBe(1);
+    expect(backend.putCalls).toEqual([]);
+  });
+
+  it('keeps inserts insert-only inside the transaction', async () => {
+    const { backend, store } = createFixture();
+    backend.keys = ['entry-1'];
+    backend.values = ['Existing'];
+
+    const pending = store.transact((transaction) => {
+      expect(transaction.records).toEqual([['entry-1', 'Existing']]);
+      transaction.add('entry-2', '# New thought');
+      return 'inserted';
+    });
+
+    await flushRequests();
+    expect(backend.addCalls).toEqual([['# New thought', 'entry-2']]);
+    expect(backend.putCalls).toEqual([]);
+
+    backend.transaction.complete();
+    await expect(pending).resolves.toBe('inserted');
+  });
+
+  it('rejects and aborts when an insert request fails inside the transaction', async () => {
+    const { backend, store } = createFixture();
+    const error = new DOMException('The key already exists.', 'ConstraintError');
+
+    const pending = store.transact((transaction) => {
+      transaction.add('entry-1', 'duplicate');
+    });
+
+    await flushRequests();
+    backend.request.fail(error);
+
+    await expect(pending).rejects.toBe(error);
+    expect(backend.transaction.abortCount).toBe(1);
+  });
+
+  it('rejects instead of planning when the snapshot read fails', async () => {
+    const { backend, store } = createFixture();
+    const error = new DOMException('The read failed.', 'UnknownError');
+    backend.keysError = error;
+    let planned = false;
+
+    const outcome = await store
+      .transact(() => {
+        planned = true;
+      })
+      .catch((reason: unknown) => reason);
+
+    expect(outcome).toBe(error);
+    expect(planned).toBe(false);
+    expect(backend.transaction.abortCount).toBe(1);
   });
 });
