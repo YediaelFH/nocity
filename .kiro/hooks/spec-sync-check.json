@@ -4,11 +4,11 @@
     {
       "name": "Spec sync check",
       "trigger": "PostFileSave",
-      "description": "When a spec's requirements.md is saved, asks the agent to reconcile design.md and tasks.md in the same spec folder.",
+      "description": "When a spec's requirements.md is saved, reports whether design.md and tasks.md have drifted from it. Advisory only: it does not edit specs during a batch.",
       "matcher": "\\.kiro/specs/[^/]+/requirements\\.md$",
       "action": {
         "type": "agent",
-        "prompt": "A requirements.md file in .kiro/specs/ was just saved. Read that spec's requirements.md, design.md, and tasks.md. Reconcile design.md and tasks.md so every requirement and acceptance criterion is covered and nothing contradicts the requirements. Remove or update design sections and tasks that no longer match. If the change reflects the owner changing their mind, add an entry to docs/decisions.md (date, decision, reason). Write all changes in English and summarize what changed."
+        "prompt": "A requirements.md file in .kiro/specs/ was just saved. Read that spec's requirements.md, design.md, and tasks.md. Report, without editing any file, whether every requirement and acceptance criterion is covered and whether anything contradicts the requirements. List the exact sections or tasks that would need to change, and say whether the change reflects the owner changing their mind. Do not modify requirements.md, design.md, tasks.md, or docs/decisions.md while a batch is in progress; propose the edits and stop. Write the report in English and keep it short."
       }
     }
   ]
