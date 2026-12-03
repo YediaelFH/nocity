@@ -31,6 +31,183 @@
         "chatSessionId": "sess_0c88d24c-f4de-428d-b8b6-d4a231dbbe70",
         "timestamp": 1796317021517
       }
+    ],
+    "1.3 Revise the blockout composition for the review gate": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338749035
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338849463
+      }
+    ],
+    "2. Checkpoint: obtain approval of the revised blockout": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338858924
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338861020
+      }
+    ],
+    "3.1 Build and run the review-only fixture through `buildBlueprint`": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338864332
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338886284
+      }
+    ],
+    "3.2 Prepare the decision evidence": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338891771
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338893826
+      }
+    ],
+    "3. Probe contract feasibility through the legacy café path": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338893829
+      }
+    ],
+    "4. Checkpoint: obtain and record the owner's A/B decision": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338897508
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338899833
+      }
+    ],
+    "5.1 Produce comparable initial and changed outputs through the approved contract": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338903234
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338923873
+      }
+    ],
+    "5.2 Test the approved assembly proof": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338927081
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338946842
+      }
+    ],
+    "5. Implement only the approved assembly path and complete the café proof": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338946845
+      }
+    ],
+    "6. Checkpoint: close the feasibility review with actual proof": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338950354
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338952539
+      }
+    ],
+    "9.1 Extend the raw Markdown store adapter in `src/storage/markdownStore.ts`": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338958114
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338974782
+      }
+    ],
+    "9.2 Extend `RawMarkdownStore` and plan and apply byte-preserving lot backfill in the note operations": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338978292
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796338999610
+      }
+    ],
+    "9.3 Add focused backfill and adapter tests": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796339001812
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796339022094
+      }
+    ],
+    "9. Implement the store transaction boundary and lot backfill": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796339022098
+      }
+    ],
+    "10.1 Allocate and publish a committed Save": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796339025209
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796339050327
+      }
+    ],
+    "10.2 Project the stored city and apply an add-only scene diff": [
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796339052702
+      },
+      {
+        "executionId": "9fc7537d-f6d8-4f10-8896-29f05650c6cb",
+        "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
+        "timestamp": 1796339079005
+      }
     ]
   }
 }

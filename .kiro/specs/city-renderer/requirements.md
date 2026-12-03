@@ -35,6 +35,8 @@ Out of scope: user-facing growth, thread actions, walkable interiors, additional
 4. WHILE a Reserved_Site is unoccupied, THE City_Renderer SHALL integrate it into the composition and adjacent public space without leaving a conspicuous empty plot or a break in the route.
 5. WHEN a Reserved_Site is occupied by a Knowledge_Building, THE City_Renderer SHALL preserve the surrounding routes, landmark, and neighboring entrances and SHALL connect the new entrance to the existing sidewalk and frontage.
 6. WHEN the user moves from overview to street or near views, THE City_Renderer SHALL preserve recognizable spatial relationships and show foreground, middle ground, and background across the reviewed views, without relying on one hero angle to conceal an uncomposed street end or scene edge.
+7. THE City_Renderer SHALL include a canal and an elevated railway as ambient context of the same place, each readable from the overview and from a close view, without transport simulation, schedules, or ridership.
+8. WHEN the opening area is viewed from the overview or from its perimeter, THE City_Renderer SHALL present it as part of a larger city with a believable extension seam, without a visible boundary that reads as the edge of a stage.
 
 ### Requirement 2: Distinguish architecture by meaning and interaction
 

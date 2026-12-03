@@ -59,9 +59,9 @@ The storage boundary has only two operations: `add(id, markdown)` and `listRaw()
 
 **Validates: Requirements 1.5, 2.1, 3.2**
 
-### Property 4: A successful save preserves existing notes
+### Property 4: A successful save preserves existing thoughts
 
-*For any* collection of saved notes, a successful capture adds exactly one new record and leaves prior Markdown values unchanged, even when the title or body matches a prior capture.
+*For any* collection of saved notes, a successful capture adds exactly one new record and leaves every prior thought unchanged. A prior start entry that lacks a lot may gain exactly one `lot` line or value during the one-time backfill required by `city-renderer`; every other byte of that record, and every prior record that already has a lot, stays unchanged, even when the title or body matches a prior capture.
 
 **Validates: Requirements 2.1, 2.2**
 

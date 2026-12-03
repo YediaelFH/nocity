@@ -2,7 +2,7 @@
 
 ## Overview
 
-Prove the neighborhood layout first, then use the legacy café probe to inform the owner's A/B decision. Only the approved assembly path proceeds to the café proof and the two complete initial forms. After the architecture review, finish the store/backfill task before starting the Save/placement/scene task: both touch the note and storage boundaries. Finish camera clearance and verify the actual primary-page neighborhood.
+Prove the neighborhood layout first, including its canal, elevated railway, and larger-city perimeter, then use the legacy café probe to inform the owner's A/B decision. Only the approved assembly path proceeds to the café proof and the two complete initial forms. After the architecture review, finish the store/backfill task before starting the Save/placement/scene task: both touch the note and storage boundaries. Finish camera clearance and verify the actual primary-page neighborhood.
 
 Conventions for every task:
 
@@ -22,37 +22,43 @@ Conventions for every task:
     - Put manually authored café initial, café grown horizontal, apartment initial, and apartment grown vertical on distinct sites in the same scene. Compare initial and grown envelopes and entrance alignment. Hide all four for the zero-note shots.
     - Capture matched overview, street, and oblique side/rear or high views in neutral and warm light, including the lot overlay and a reserved site with its sidewalk and adjacent ambient frontage. Do not use these masses as an assembly proof or connect them to notes.
     - _Requirements: 1.1, 1.4, 1.6, 6.1_
+  - [x] 1.3 Revise the blockout composition for the review gate
+    - Replace the staged perimeter: continue the composed place into a larger city on the west, north, and south, and keep the east extension seam aligned. A canal with embankments, towpath, planting, and a bridge runs along the east edge; an elevated railway with piers, deck, rails, and a static train silhouette runs behind the north frontage. Both stay outside every reservable envelope and imply no simulation or ridership.
+    - Treat public space as a few composed rooms: a fountain plaza, a market or café terrace, a planted pocket park, and a canal-side promenade. Share paving and planting across empty sites inside a room, remove repeated furniture rows, and keep only a few distinct empty treatments.
+    - Make ambient architecture read as a continuous but varied city edge through massing, height, roof, frontage, and apparent use rather than isolated pavilions. Preserve the reserved-site mapping, footprints, facings, entrances, sidewalks, routes, and the four manual comparison masses.
+    - Recapture the matched overview, street, lane, reserved-site, seam, site, comparison-street, and comparison-overlay poses in neutral and warm light, and add matched canal, railway, and perimeter views. Preserve the first review set as superseded evidence. Typecheck, tests, property tests, and the build must pass.
+    - _Requirements: 1.2, 1.3, 1.4, 1.6, 1.7, 1.8_
 
-- [ ] 2. Checkpoint: obtain owner approval of the blockout
-  - Review the zero-note walkthrough, four manual fits, route legibility, site treatments, depth, and the extension seam. Record approval or requested changes in `docs/city-renderer/reviews/01-blockout/review.md`, with the reviewed shots and manifest.
-  - Stop here until the owner approves the blockout. Do not start the contract probe before approval.
-  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 6.1, 6.6_
+- [x] 2. Checkpoint: obtain approval of the revised blockout
+  - Review the zero-note walkthrough, four manual fits, route legibility, site treatments, depth, the extension seam, the canal, the elevated railway, and the larger-city perimeter. Record approval or requested changes in `docs/city-renderer/reviews/01-blockout/review.md`, with the reviewed shots and manifest.
+  - Stop here until the blockout is approved. Do not start the contract probe before approval.
+  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 6.1, 6.6_
 
-- [ ] 3. Probe contract feasibility through the legacy café path
-  - [ ] 3.1 Build and run the review-only fixture through `buildBlueprint`
+- [x] 3. Probe contract feasibility through the legacy café path
+  - [x] 3.1 Build and run the review-only fixture through `buildBlueprint`
     - Use the approved café site and deliberately register the café probe so it cannot pass through a fallback archetype. Try to express horizontal change using the existing descriptor, ground, upper floor, roof and slot path. Keep identity, lot, facing, entrance, title, seed, and the thread-state snapshot fixed. Do not substitute a separately staged mesh.
     - Repeat inputs and capture matched initial/changed poses with and without decoration. Record bounds, roof elevation, access, anchors, state, and negative results.
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 6.2_
-  - [ ] 3.2 Prepare the decision evidence
+  - [x] 3.2 Prepare the decision evidence
     - Record fake floor counts, unintended café height, decoration masking structural mismatch, and special cases spreading across layers. Evaluate A (reuse under truthful inputs) and B (minimal boundary with two family assemblers) against `design.md`. If relevant, show B's boundary sketch and affected surfaces as decision evidence, not an implemented proof.
     - _Requirements: 4.1, 4.2, 4.3, 6.2_
 
-- [ ] 4. Checkpoint: obtain and record the owner's A/B decision
+- [x] 4. Checkpoint: obtain and record the owner's A/B decision
   - Present the probe and both options. Record the owner's decision and the matched evidence in `docs/city-renderer/reviews/02-contract-feasibility/review.md`. Stop before production contract work until the owner chooses a path. If neither is supportable, retain the evidence and stop rather than expanding scope.
   - After the evidence is available and the owner has chosen A or B, append the decision, its rationale, and links to the tracked evidence in `docs/decisions.md`. Do not add a decision entry while the choice is pending.
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 6.2, 6.6_
 
-- [ ] 5. Implement only the approved assembly path and complete the café proof
-  - [ ] 5.1 Produce comparable initial and changed outputs through the approved contract
+- [x] 5. Implement only the approved assembly path and complete the café proof
+  - [x] 5.1 Produce comparable initial and changed outputs through the approved contract
     - Reuse the legacy path only if A was approved; if B was approved, use the agreed minimal boundary and family-specific assemblers. Keep the changed café input review-only and separate from stored notes, thread state, or user controls.
     - Demonstrate the actual horizontal architectural change in the same approved site, preserving identity, family, position, facing, entrance, access, neighboring entrances, and landmarks. Hold history, reopen events, and explicit explanation status constant.
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 6.2_
-  - [ ] 5.2 Test the approved assembly proof
+  - [x] 5.2 Test the approved assembly proof
     - Exercise `assembleProofData` only after Task 4. Compare repeat outputs and the unchanged thread-state snapshot using the approved contract, not just the legacy decision fixture.
     - **Property 5: Architectural proof does not change knowledge**
     - **Validates: Requirements 4.1, 4.2, 4.3, 4.4**
 
-- [ ] 6. Checkpoint: close the feasibility review with actual proof
+- [x] 6. Checkpoint: close the feasibility review with actual proof
   - Attach the approved-path comparison and invariant evidence to the feasibility record. Obtain owner acceptance before starting final asset work; if B was selected after a failed legacy probe, present the working B comparison before closing the same gate.
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 6.2, 6.6_
 
@@ -67,25 +73,26 @@ Conventions for every task:
   - In the same review, assess the final ambient architecture from overview and street in both lights: distinct forms, frontages and apparent uses, coherent materials, and public-space details that support the routes and landmark. Check that ambient and knowledge buildings belong to the same place without using scale or brightness as a thread cue. Record ambient fitness in the architecture and materials decision.
   - _Requirements: 1.2, 1.3, 1.6, 2.1, 2.4, 3.1, 3.2, 3.3, 3.5, 6.3, 6.6_
 
-- [ ] 9. Implement the store transaction boundary and lot backfill
-  - [ ] 9.1 Extend `RawMarkdownStore` and `src/storage/markdownStore.ts`
+- [x] 9. Implement the store transaction boundary and lot backfill
+  - [x] 9.1 Extend the raw Markdown store adapter in `src/storage/markdownStore.ts`
     - Use one IndexedDB `readwrite` transaction for the read, synchronous plan, and write requests. Use IndexedDB serialization across tabs, not an in-memory lock or external awaits inside the transaction. Keep `add` insert-only. Make `replace(id, expectedRaw, newRaw)` reject a missing or changed value and resolve replacement success only after the transaction commits.
     - _Requirements: 2.7, 2.8_
-  - [ ] 9.2 Plan and apply byte-preserving lot backfill in the note operations
+  - [x] 9.2 Extend `RawMarkdownStore` and plan and apply byte-preserving lot backfill in the note operations
+    - Add the transaction API to `RawMarkdownStore` in `src/notes.ts` and update every implementation, including the in-memory test store.
     - Use the full validated snapshot and unchanged resolver. Patch only the raw `lot` line or empty value span for every missing-lot start of each thread. Preserve all other text byte-for-byte and verify that resolved assignments are unchanged. Do not parse and serialize existing user records.
     - Compare each valid start to its thread's resolved lot. Report explicit claims colliding across threads or disagreeing within a thread. Do not rewrite explicit claims or report a clean backfill when conflicts remain. Keep the resolver-backed snapshot available without substituting raw conflicting claims.
     - Gate the first Save and note-derived scene on the committed backfill. Abort atomically on failure, retry from a fresh snapshot, and leave reruns with no missing lots write-free. Keep this task limited to store/backfill; do not wire live allocation or the scene diff.
     - _Requirements: 2.7, 2.8_
-  - [ ] 9.3 Add focused backfill and adapter tests
+  - [x] 9.3 Add focused backfill and adapter tests
     - Test interrupted backfill and retry, idempotence, stale or absent raw values on `replace`, and commit-only publication. Test byte preservation of custom front matter, unknown fields, YAML comments, and mixed line endings. Check all missing-lot starts of the same thread, two threads claiming the same lot, and noncanonical starts with conflicting explicit lots.
     - _Requirements: 2.7, 2.8_
 
 - [ ] 10. Connect Save, placement, and the primary-page scene
-  - [ ] 10.1 Allocate and publish a committed Save
+  - [x] 10.1 Allocate and publish a committed Save
     - Start only after Task 9 is complete; this task shares `src/notes.ts` and the storage boundary with it. Use the completed-transaction API from Task 9.
     - In one IndexedDB `readwrite` transaction, read the latest backfilled snapshot, choose a free lot for the fixed capture district, store it in the new start, and re-resolve the candidate snapshot. Require every prior assignment to remain unchanged and the new thread to resolve to the chosen lot before inserting. Notify the scene only after commit.
     - _Requirements: 2.7, 2.8_
-  - [ ] 10.2 Project the stored city and apply an add-only scene diff
+  - [x] 10.2 Project the stored city and apply an add-only scene diff
     - Wire the primary page to the committed baseline and merge notifications by entry ID, without dropping entries during graphics initialization. Render one building per placed thread and none for waiting threads. Instantiate the opening and all required procedural area blocks before publishing their buildings; create a newly required block with the Save insertion, not on camera approach.
     - Preserve existing instance handles, lots, facing and anchors. Keep selection bound to the thread ID and hand off to the existing reader; a sign gets only literal title text. Ambient buildings and empty sites have no thread binding. Report stored placement conflicts while rendering resolver-assigned lots. Keep capture and reading usable without graphics.
     - _Requirements: 1.1, 1.3, 1.4, 1.5, 2.2, 2.3, 2.5, 2.7, 2.8, 3.4_
