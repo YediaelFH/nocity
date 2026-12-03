@@ -32,11 +32,13 @@ function mountNotes(): void {
 async function main(): Promise<void> {
   // `?gallery` shows every building kit module for review instead of the city.
   // `?bench` shows a Benchmark_City for the Benchmark_Tool, without any overlay.
-  // Both routes keep their existing behavior and do not mount the note UI.
+  // `?blockout` shows the review-only city-renderer blockout.
+  // All review routes keep their existing precedence and do not mount the note UI.
   const params = new URLSearchParams(window.location.search);
   const showGallery = params.has('gallery');
   const showBench = !showGallery && params.has('bench');
-  const showPrimary = !showGallery && !showBench;
+  const showBlockout = !showGallery && !showBench && params.has('blockout');
+  const showPrimary = !showGallery && !showBench && !showBlockout;
 
   if (showPrimary) {
     mountNotes();
@@ -63,6 +65,12 @@ async function main(): Promise<void> {
       status.textContent = `Gallery · ${deviceType}`;
       return;
     }
+    if (showBlockout) {
+      const { createCityBlockout } = await import('./render/cityBlockout');
+      const { deviceType } = await createCityBlockout(canvas);
+      status.textContent = `Blockout · ${deviceType}`;
+      return;
+    }
     const { createSpike } = await import('./render/spike');
     const { deviceType } = await createSpike(canvas);
     status.textContent = deviceType;
@@ -70,7 +78,7 @@ async function main(): Promise<void> {
     console.error(error);
     if (showPrimary) {
       // Keep the explanation readable above the notes panel on the primary
-      // route. Gallery and benchmark keep their existing failure status.
+      // route. Gallery, benchmark, and blockout keep their existing failure status.
       status.classList.add('notes-status-failure');
       status.textContent = '3D view unavailable — your notes still work.';
     } else {
