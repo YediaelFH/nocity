@@ -492,5 +492,8 @@
   "deviceType": "webgpu",
   "build": "release",
   "capturedShotCount": 22,
-  "archivedShotCount": 7
+  "archivedShotCount": 7,
+  "superseded": true,
+  "supersededByRun": "blockout-revision-20261204-0115",
+  "supersededReason": "First blockout review set: rejected for isolated pads, a staged perimeter and no canal or elevated railway. Kept as superseded evidence."
 }
