@@ -2,9 +2,9 @@
  * Review-only city blockout (city-renderer Tasks 1.1–1.3).
  *
  * URL: `?blockout` with optional `time`, `weather`, `quality`, `view`,
- * `occupied` / `comparison=1`, and `overlay`. It is a review view, not the
- * primary page. `?gallery` and `?bench` keep their existing precedence in
- * `main.ts`.
+ * `occupied` / `comparison=1`, `overlay`, and the review-only `probe=1` and
+ * `proof=1` modes. It is a review view, not the primary page. `?gallery` and
+ * `?bench` keep their existing precedence in `main.ts`.
  *
  * The scene renders a composed fragment of the larger city around the opening:
  * a canal with embankments, towpath and an arch bridge on the east edge, an
@@ -56,6 +56,8 @@ import { Stage } from './stage';
 import type { Quality } from './stage';
 import { buildContractProbe } from './contractProbe';
 import type { ContractProbeFixture, ProbeVariant } from './contractProbe';
+import { buildAssemblyProof } from './assembly/proof';
+import type { AssemblyProofData } from './assembly/proof';
 import { createDebugPanel } from '../ui/debugPanel';
 
 const LANE_CENTER_Z = 2 * 4 + LANE / 2;
@@ -213,6 +215,22 @@ const VIEWS: Record<string, CameraState> = {
     yaw: 205,
     pitch: 46,
     distance: 11,
+  },
+  // Task 5.1: close oblique that reads the café's horizontal change and its
+  // entrance together. Matched between the initial and developed intents.
+  proofClose: {
+    target: new Vec3(2, 1.35, 2.4),
+    yaw: 208,
+    pitch: 20,
+    distance: 9.5,
+  },
+  // Task 5.1 repair: rear view from the lane side so the rear mass and the
+  // full plinth support (including the developed rear strip) are judgeable.
+  proofRear: {
+    target: new Vec3(2, 0.9, 2.8),
+    yaw: 335,
+    pitch: 32,
+    distance: 12,
   },
 };
 
@@ -1210,6 +1228,38 @@ function createProbeView(stage: Stage, opening: AreaView, fixture: ContractProbe
   return { fixture, root, entities, emptyEntity: opening.emptyEntities.get(fixture.site.key) };
 }
 
+type ProofIntent = 'initial' | 'developed';
+
+interface ProofView {
+  data: AssemblyProofData;
+  root: Entity;
+  entities: Record<ProofIntent, Entity>;
+  emptyEntity: Entity | undefined;
+}
+
+/**
+ * Renders the Task 5.1 assembly proof through the same material lookup as the
+ * ambient and manual masses. Both intents come from `assembleProofData`; the
+ * scene only toggles which returned box list is enabled.
+ */
+function createProofView(stage: Stage, opening: AreaView, data: AssemblyProofData): ProofView {
+  const root = new Entity('assembly-proof');
+  opening.root.addChild(root);
+  const anchor = data.initial.anchors.sign;
+  const sign = stage.materials.signMaterial(data.state.title, 2, anchor.w, anchor.h, 0);
+  const lookup = stage.materials.lookup(0, 2, sign);
+  const entities = {} as Record<ProofIntent, Entity>;
+  for (const intent of ['initial', 'developed'] as const) {
+    const entity = addBoxes(stage, root, data[intent].boxes, lookup, `assembly-proof:${intent}`, {
+      ...BUILDING_MESH_OPTIONS,
+      seed: data.seed,
+    });
+    entity.enabled = false;
+    entities[intent] = entity;
+  }
+  return { data, root, entities, emptyEntity: opening.emptyEntities.get(data.site.siteKey) };
+}
+
 function buildArea(stage: Stage, composition: AreaComposition): AreaView {
   const [a, b] = composition.area;
   const offset = areaOffset(composition.area);
@@ -1940,9 +1990,127 @@ function buildProbeShotMatrix(): ProbeShot[] {
 const PROBE_SHOT_MATRIX = buildProbeShotMatrix();
 const PROBE_SHOT_BY_NAME = new Map(PROBE_SHOT_MATRIX.map((shot) => [shot.name, shot]));
 
+interface ProofShotDef {
+  pose: keyof typeof VIEWS;
+  intent: ProofIntent;
+  purpose: string;
+}
+
+/**
+ * Matched assembly-proof captures: the approved café poses from the contract
+ * probe plus a close oblique, each for the initial and developed intent. Both
+ * intents are the same site and camera; only the architectural intent differs.
+ */
+const PROOF_SHOT_DEFS: readonly ProofShotDef[] = [
+  {
+    pose: 'probeStreet',
+    intent: 'initial',
+    purpose: 'Initial café from its north-street approach',
+  },
+  {
+    pose: 'probeStreet',
+    intent: 'developed',
+    purpose: 'Developed café from the same approach: wider ground frontage',
+  },
+  {
+    pose: 'proofClose',
+    intent: 'initial',
+    purpose: 'Initial café close oblique: frontage, entrance and roof',
+  },
+  {
+    pose: 'proofClose',
+    intent: 'developed',
+    purpose: 'Developed café close oblique: horizontal wing beside the same entrance',
+  },
+  {
+    pose: 'probeOblique',
+    intent: 'initial',
+    purpose: 'Initial café oblique rear/high mass',
+  },
+  {
+    pose: 'probeOblique',
+    intent: 'developed',
+    purpose: 'Developed café oblique rear/high mass',
+  },
+  {
+    pose: 'probeEntrance',
+    intent: 'initial',
+    purpose: 'Initial café main entrance on the approach line',
+  },
+  {
+    pose: 'probeEntrance',
+    intent: 'developed',
+    purpose: 'Developed café main entrance: same door and approach',
+  },
+  {
+    pose: 'probeRoof',
+    intent: 'initial',
+    purpose: 'Initial café roof from above: one storey',
+  },
+  {
+    pose: 'probeRoof',
+    intent: 'developed',
+    purpose: 'Developed café roof from above: wider ground-floor mass, no second storey',
+  },
+  {
+    pose: 'proofRear',
+    intent: 'initial',
+    purpose: 'Initial café rear from the lane side: rear mass and plinth support',
+  },
+  {
+    pose: 'proofRear',
+    intent: 'developed',
+    purpose: 'Developed café rear: full plinth support under the main bay and wing',
+  },
+];
+
+interface ProofShot {
+  name: string;
+  id: string;
+  pose: keyof typeof VIEWS;
+  intent: ProofIntent;
+  time: TimeOfDay;
+  weather: Weather;
+  meta: Record<string, unknown>;
+  proof: true;
+}
+
+function buildProofShotMatrix(): ProofShot[] {
+  return REVIEW_LIGHTS.flatMap((light) =>
+    PROOF_SHOT_DEFS.map((def) => {
+      const id = `proof-${def.intent}-${def.pose}`;
+      return {
+        name: `${light.key}-${id}`,
+        id,
+        pose: def.pose,
+        intent: def.intent,
+        time: light.time,
+        weather: light.weather,
+        proof: true as const,
+        meta: {
+          light: light.key,
+          lighting: light.label,
+          time: light.time,
+          weather: light.weather,
+          state: 'proof',
+          overlay: false,
+          pose: def.pose,
+          intent: def.intent,
+          purpose: def.purpose,
+          family: 'cafe',
+        },
+      };
+    }),
+  );
+}
+
+const PROOF_SHOT_MATRIX = buildProofShotMatrix();
+const PROOF_SHOT_BY_NAME = new Map(PROOF_SHOT_MATRIX.map((shot) => [shot.name, shot]));
+
 export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ deviceType: string }> {
   const params = new URLSearchParams(window.location.search);
-  const probeMode = params.has('probe');
+  const proofMode = params.has('proof');
+  const probeMode = !proofMode && params.has('probe');
   const time = param<TimeOfDay>(params, 'time', TIMES_OF_DAY, 'dusk');
   const weather = param<Weather>(params, 'weather', WEATHERS, 'clear');
   const quality: Quality = params.get('quality') === 'low' ? 'low' : 'high';
@@ -1977,15 +2145,17 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
   if (!openingView) throw new Error('opening block is missing from the blockout');
   const comparison = createComparison(stage, openingView);
   const probeView = probeMode ? createProbeView(stage, openingView, buildContractProbe()) : null;
+  const proofView = proofMode ? createProofView(stage, openingView, buildAssemblyProof()) : null;
   const comparisonKeys = new Set(COMPARISON_SPECS.map((spec) => siteKeyForLot(spec.lot)));
   let comparisonOn = false;
   let overlayOn = false;
   let probeState: { variant: ProbeVariant; decorated: boolean } = { variant: 'initial', decorated: true };
+  let proofIntent: ProofIntent = 'initial';
 
   const rig = new CameraRig(stage.camera, canvas, {
     minDistance: 6,
     maxDistance: 220,
-    initial: probeMode ? VIEWS.probeStreet! : VIEWS.overview!,
+    initial: proofMode || probeMode ? VIEWS.probeStreet! : VIEWS.overview!,
   });
   rig.onViewChanged = () => {
     stage.setFocus(rig.current.target, rig.current.distance);
@@ -2026,13 +2196,31 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     return true;
   };
 
+  /** Shows exactly one assembled intent and keeps site [0, 0] free of its empty treatment. */
+  const setProof = (intent: ProofIntent): boolean => {
+    if (!proofView) return false;
+    proofIntent = intent;
+    for (const [key, entity] of Object.entries(proofView.entities) as [ProofIntent, Entity][]) {
+      entity.enabled = key === intent;
+    }
+    if (proofView.emptyEntity) proofView.emptyEntity.enabled = false;
+    stage.markSceneChanged('blockout');
+    return true;
+  };
+
   /** Deterministic review move: sets the state layer, overlay and named camera pose. */
   const setShot = (name: string): boolean => {
-    const shot = probeMode ? PROBE_SHOT_BY_NAME.get(name) : SHOT_BY_NAME.get(name);
+    const shot = proofMode
+      ? PROOF_SHOT_BY_NAME.get(name)
+      : probeMode
+        ? PROBE_SHOT_BY_NAME.get(name)
+        : SHOT_BY_NAME.get(name);
     if (!shot) return false;
     const pose = VIEWS[shot.pose];
     if (!pose) return false;
-    if ('probe' in shot) {
+    if ('proof' in shot) {
+      setProof(shot.intent);
+    } else if ('probe' in shot) {
       setProbe(shot.variant, shot.decorated);
     } else {
       setComparison(shot.state === 'compare');
@@ -2044,7 +2232,11 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     return true;
   };
 
-  if (probeMode) {
+  if (proofMode) {
+    setComparison(false);
+    setOverlay(false);
+    setProof('initial');
+  } else if (probeMode) {
     setComparison(false);
     setOverlay(false);
     setProbe('initial', true);
@@ -2057,6 +2249,14 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
   stage.setFocus(rig.current.target, rig.current.distance);
 
   if (params.get('ui') !== '0') {
+    const proofActions = [
+      { label: 'Initial', run: () => setProof('initial') },
+      { label: 'Developed', run: () => setProof('developed') },
+      { label: 'Street', run: () => rig.flyTo(VIEWS.probeStreet!) },
+      { label: 'Close', run: () => rig.flyTo(VIEWS.proofClose!) },
+      { label: 'Entrance', run: () => rig.flyTo(VIEWS.probeEntrance!) },
+      { label: 'Roof', run: () => rig.flyTo(VIEWS.probeRoof!) },
+    ];
     const probeActions = [
       { label: 'Initial', run: () => setProbe('initial', probeState.decorated) },
       { label: 'Changed', run: () => setProbe('changed', probeState.decorated) },
@@ -2086,10 +2286,12 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     ];
     createDebugPanel(stage, {
       info: () =>
-        probeMode
-          ? `contract probe · ${probeState.variant} · ${probeState.decorated ? 'decorated' : 'undecorated'}`
-          : `opening + extension · ${comparisonOn ? 'four manual masses' : 'zero notes'}${overlayOn ? ' · lot overlay' : ''}`,
-      actions: probeMode ? probeActions : blockoutActions,
+        proofMode
+          ? `assembly proof · ${proofIntent} (review-only intent)`
+          : probeMode
+            ? `contract probe · ${probeState.variant} · ${probeState.decorated ? 'decorated' : 'undecorated'}`
+            : `opening + extension · ${comparisonOn ? 'four manual masses' : 'zero notes'}${overlayOn ? ' · lot overlay' : ''}`,
+      actions: proofMode ? proofActions : probeMode ? probeActions : blockoutActions,
     });
   }
 
@@ -2110,10 +2312,15 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     sites: allSites,
     views: VIEWS,
     shotMatrix: () =>
-      (probeMode ? PROBE_SHOT_MATRIX : SHOT_MATRIX).map((shot) => ({ ...shot, meta: { ...shot.meta } })),
+      (proofMode ? PROOF_SHOT_MATRIX : probeMode ? PROBE_SHOT_MATRIX : SHOT_MATRIX).map((shot) => ({
+        ...shot,
+        meta: { ...shot.meta },
+      })),
     comparison: () => comparison.data,
     probe: () => probeView?.fixture.data ?? null,
     probeState: () => ({ ...probeState }),
+    proof: () => proofView?.data ?? null,
+    proofIntent: () => proofIntent,
     cameraState,
     cameraPose: () => {
       const pos = stage.camera.getPosition();
@@ -2131,7 +2338,8 @@ export async function createCityBlockout(canvas: HTMLCanvasElement): Promise<{ d
     setComparison,
     setOverlay,
     setProbe,
-    occupiedSites: () => (comparisonOn ? [...comparisonKeys] : []),
+    setProof,
+    occupiedSites: () => (comparisonOn ? [...comparisonKeys] : proofView ? [proofView.data.site.siteKey] : []),
   };
 
   return { deviceType: stage.deviceType };
