@@ -3,8 +3,9 @@
  *
  * These read the `BuiltMesh[]` the integrator would render, not just the
  * authored tables: deterministic output, the active sky enclosure, separation
- * from routes/canal/outer fabric, muted material groups, roof variety, a
- * measured geometry budget and a plan-variation guard. No PlayCanvas device,
+ * from routes/canal/outer fabric, the shared material vocabulary with a sparse
+ * lit-window share, roof variety, a measured geometry budget and a
+ * plan-variation guard. No PlayCanvas device,
  * browser or screenshot is involved; visual acceptance still comes from the
  * integrated gameplay camera.
  */
@@ -188,15 +189,26 @@ describe('production skyline', () => {
     }
   });
 
-  it('uses only muted lit material groups, with no emissive skyline dots', () => {
+  it('uses only the shared grouped vocabulary, with lit windows as a minority', () => {
     const meshes = emit(PLAN);
     const materials = meshes.map((mesh) => mesh.material).sort();
-    expect(materials).toEqual(['paintedWood', 'plaster', 'roof', 'stone']);
-    expect(meshes.length).toBeLessThanOrEqual(4);
+    // windowGlow, glass and metal are existing outer-district buckets: the
+    // skyline adds facade rhythm and roof furniture without a new material family.
+    expect(materials).toEqual(['glass', 'metal', 'paintedWood', 'plaster', 'roof', 'stone', 'windowGlow']);
     expect(new Set(materials).size).toBe(materials.length);
-    for (const forbidden of ['windowGlow', 'glass', 'bulb', 'sign', 'bloom']) {
+    for (const forbidden of ['bulb', 'sign', 'bloom']) {
       expect(materials).not.toContain(forbidden);
     }
+
+    // Lit windows are deliberate, but sparse: about a third of the grid glows
+    // and the rest stays cool glass, so the far layer never reads as dots.
+    const windows = triangles(meshes).filter(
+      (triangle) => triangle.material === 'glass' || triangle.material === 'windowGlow',
+    );
+    expect(windows.length).toBeGreaterThan(0);
+    const litShare = windows.filter((triangle) => triangle.material === 'windowGlow').length / windows.length;
+    expect(litShare).toBeGreaterThan(0.2);
+    expect(litShare).toBeLessThan(0.5);
   });
 
   it('varies the roofline and stays subordinate to Nocity Tower', () => {
@@ -226,8 +238,11 @@ describe('production skyline', () => {
     const skylineTriangles = skyline.reduce((sum, mesh) => sum + mesh.indices.length / 3, 0);
     const outerTriangles = outer.reduce((sum, mesh) => sum + mesh.indices.length / 3, 0);
 
+    // Window rhythm and roof furniture keep this a ~2.8k-triangle layer: still
+    // a fraction of the near fabric, not a second city.
+    expect(skylineTriangles).toBeLessThan(4000);
     expect(skylineTriangles).toBeGreaterThan(500);
-    // The farther layer is silhouette-only: it must stay a small fraction of
+    // The farther layer is silhouette-led: it must stay a small fraction of
     // the already-bounded outer context, not a second city.
     expect(skylineTriangles).toBeLessThan(outerTriangles * 0.35);
   });

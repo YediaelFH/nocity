@@ -4,9 +4,11 @@
  * The inner district, the north backdrop and the outer context rows already
  * close the frame at two depths. This module adds one *farther* layer: quiet,
  * grouped masses behind that fabric and behind the raised railway, read as the
- * continuation of the city rather than a stage edge. It is deliberately
- * economical — flat body blocks, one trim band and a simple roof — because at
- * this distance silhouette and roof variety carry the read, not facade detail.
+ * continuation of the city rather than a stage edge. It stays economical — a
+ * flat body block, one trim band, a simple roof, one window rhythm on the
+ * district-facing face and a little rooftop furniture — because at this
+ * distance silhouette, stepped rooflines and a sparse lit-window cadence carry
+ * the read, not facade detail.
  *
  * Placement rules (all derived from the plan and the active sky enclosure):
  *
@@ -55,6 +57,34 @@ const CORNICE_DEPTH = 0.24;
 const CORNICE_HEIGHT = 0.16;
 /** Ridge inset for a hipped roof. */
 const HIP_INSET = 0.2;
+/** Flat-roof slab thickness, shared with the upper-tier cap. */
+const ROOF_SLAB = 0.24;
+/** Upper-tier setback and height on flat roofs. */
+const TIER_INSET = 1.2;
+const TIER_HEIGHT = 2.4;
+/**
+ * Ceiling for this layer's roof furniture. The tower crown is at 17 m, so
+ * 15.9 m keeps a strict margin below it and matches the composed guard.
+ */
+const SKYLINE_TOP_LIMIT = 15.9;
+/** Rooftop tank/stack and pitched-roof chimney sizes. */
+const TANK_SIZE: readonly [number, number, number] = [1.2, 1.4, 1.2];
+const STACK_SIZE: readonly [number, number, number] = [0.6, 1.6, 0.6];
+const CHIMNEY_SIZE: readonly [number, number, number] = [0.5, 1.0, 0.5];
+
+/**
+ * Window cadence and size, mirrored from the outer context frontage: a 2.8 m
+ * storey, a 1.8 m column pitch, a 1.0 m window and a small gap below the eave.
+ * Duplicated locally so this module stays independent of `context.ts`.
+ */
+const WINDOW_FLOOR = 2.8;
+const WINDOW_HEIGHT = 1.0;
+const WINDOW_EAVE_GAP = 0.6;
+const WINDOW_PITCH = 1.8;
+const WINDOW_MAX_ROWS = 32;
+const WINDOW_MIN_EAVE = 5.4;
+const WINDOW_MIN_FACE = 3.4;
+const WINDOW_PROUD = 0.02;
 
 type RoofKind = 'flat' | 'gable' | 'hip';
 
@@ -406,6 +436,142 @@ function emitPitchedRoof(builder: MeshBuilder, rect: Footprint, def: BlockDef, a
   }
 }
 
+/**
+ * Deterministic 32-bit integer hash in [0, 1), copied from the outer context
+ * so the skyline cadence matches that fabric's rhythm. Uses only `Math.imul`
+ * and bit shifts: stable across builds and platforms, no clock or RNG.
+ */
+function hash01(a: number, b: number, c: number): number {
+  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/** Seed from the footprint, not the authored index, so reordering never reshuffles. */
+function footprintSeed(rect: Footprint): number {
+  return Math.round(rect.x0 * 17 + rect.z0 * 31 + rect.x1 * 7 + rect.z1 * 13);
+}
+
+/**
+ * One compact window grid on the face toward the district.
+ *
+ * `rect.z1` faces the district for an x-run (`outward -1`); `rect.x0` does so
+ * for a z-run (`outward +1`). Rows climb to `eave - 0.6` on a 2.8 m cadence at
+ * a ~1.8 m pitch with a per-footprint offset. A deterministic hash lights
+ * 28–40% of them (`windowGlow`); the rest stay cool `glass` so the far layer
+ * reads as a city rather than a dotted wall. The logic mirrors the compact
+ * outer-context `emitWindows` and is duplicated here on purpose.
+ */
+function emitSkylineWindows(builder: MeshBuilder, rect: Footprint, axis: 'x' | 'z', eave: number): void {
+  const alongX = axis === 'x';
+  const face = (alongX ? rect.x1 - rect.x0 : rect.z1 - rect.z0);
+  if (eave < WINDOW_MIN_EAVE || face < WINDOW_MIN_FACE) return;
+
+  const seed = footprintSeed(rect);
+  const margin = 0.8 + hash01(seed, 2, 5) * 0.25;
+  const usable = face - margin * 2;
+  if (usable <= 0.6) return;
+  const columns = Math.max(1, Math.floor(usable / WINDOW_PITCH));
+  const spacing = usable / columns;
+  const windowWidth = Math.min(0.9, spacing * 0.55);
+  const rowOffset = hash01(seed, 1, 1) * 0.5;
+  const litThreshold = 0.28 + hash01(seed, 3, 7) * 0.12;
+
+  // Lay rows from the top down so the highest storey is always dressed.
+  const topY = eave - WINDOW_EAVE_GAP - WINDOW_HEIGHT - rowOffset;
+  const rows: number[] = [];
+  for (let row = 0; row < WINDOW_MAX_ROWS; row++) {
+    const y0 = topY - row * WINDOW_FLOOR;
+    if (y0 < 1) break;
+    rows.push(y0);
+  }
+
+  for (let r = 0; r < rows.length; r++) {
+    const y0 = rows[r]!;
+    const y1 = y0 + WINDOW_HEIGHT;
+    for (let c = 0; c < columns; c++) {
+      const along = margin + spacing * (c + 0.5);
+      const key: MaterialKey = hash01(seed, r + 1, c + 1) < litThreshold ? 'windowGlow' : 'glass';
+      if (alongX) {
+        const z = rect.z1 + WINDOW_PROUD;
+        const x = rect.x0 + along - windowWidth / 2;
+        builder.quad(key, [x, y0, z], [x + windowWidth, y0, z], [x + windowWidth, y1, z], [x, y1, z], [0, 0, 1]);
+      } else {
+        const x = rect.x0 - WINDOW_PROUD;
+        const z = rect.z0 + along - windowWidth / 2;
+        builder.quad(key, [x, y0, z], [x, y0, z + windowWidth], [x, y1, z + windowWidth], [x, y1, z], [-1, 0, 0]);
+      }
+    }
+  }
+}
+
+/**
+ * Flat-roof furniture: a setback upper tier on half the blocks, and one metal
+ * tank or vent stack in the inset band of every flat roof. Both are clamped so
+ * the layer never reaches the tower crown, and the inset band keeps the roof
+ * vessel clear of the tier volume.
+ */
+function emitFlatRoofDetails(builder: MeshBuilder, rect: Footprint, def: BlockDef, body: MaterialKey): void {
+  const seed = footprintSeed(rect);
+  const cx = (rect.x0 + rect.x1) / 2;
+  const cz = (rect.z0 + rect.z1) / 2;
+  const w = rect.x1 - rect.x0;
+  const d = rect.z1 - rect.z0;
+  const base = def.eave + ROOF_SLAB;
+
+  if (hash01(seed, 4, 1) < 0.5) {
+    const tw = w - TIER_INSET * 2;
+    const td = d - TIER_INSET * 2;
+    // Reserve the cap slab so the tier's own top stays under the limit.
+    const th = Math.min(TIER_HEIGHT, SKYLINE_TOP_LIMIT - base - ROOF_SLAB);
+    if (tw >= 1 && td >= 1 && th >= 0.6) {
+      emitGroundedBox(builder, body, [cx, base + th / 2, cz], [tw, th, td]);
+      emitGroundedBox(
+        builder,
+        'roof',
+        [cx, base + th + ROOF_SLAB / 2, cz],
+        [tw + ROOF_OVERHANG * 2, ROOF_SLAB, td + ROOF_OVERHANG * 2],
+      );
+    }
+  }
+
+  const [tw, th, td] = hash01(seed, 5, 2) < 0.55 ? TANK_SIZE : STACK_SIZE;
+  // Inset band is 1.2 m deep; a 1.2 m tank touches the tier face without
+  // intersecting it, and the smaller stack clears it outright.
+  if (w >= tw && d >= td) {
+    const height = Math.min(th, SKYLINE_TOP_LIMIT - base);
+    if (height >= 0.3) {
+      emitGroundedBox(
+        builder,
+        'metal',
+        [rect.x0 + tw / 2, base + height / 2, rect.z1 - td / 2],
+        [tw, height, td],
+      );
+    }
+  }
+}
+
+/** One stone chimney near one end of the ridge on 60% of pitched roofs. */
+function emitPitchedRoofDetails(builder: MeshBuilder, rect: Footprint, def: BlockDef, axis: 'x' | 'z'): void {
+  const seed = footprintSeed(rect);
+  if (hash01(seed, 6, 1) >= 0.6) return;
+
+  // Matches `emitPitchedRoof`: eave sits 0.06 m above the body and the ridge
+  // is floored at eave + 0.4, though the authored tables already exceed that.
+  const eave = def.eave + 0.06;
+  const ridge = Math.max(def.ridge, eave + 0.4);
+  const base = ridge - 0.2;
+  const [cw, ch, cd] = CHIMNEY_SIZE;
+  const height = Math.min(ch, SKYLINE_TOP_LIMIT - base);
+  if (height < 0.3) return;
+
+  const cx = axis === 'x' ? rect.x0 + (rect.x1 - rect.x0) * 0.26 : (rect.x0 + rect.x1) / 2;
+  const cz = axis === 'x' ? (rect.z0 + rect.z1) / 2 : rect.z0 + (rect.z1 - rect.z0) * 0.26;
+  emitGroundedBox(builder, 'stone', [cx, base + height / 2, cz], [cw, height, cd]);
+}
+
 function emitBlock(builder: MeshBuilder, block: ResolvedBlock): void {
   const { rect, def, axis } = block;
   const w = rect.x1 - rect.x0;
@@ -427,10 +593,14 @@ function emitBlock(builder: MeshBuilder, block: ResolvedBlock): void {
   );
 
   if (def.roof === 'flat') {
-    emitGroundedBox(builder, 'roof', [cx, def.eave + 0.12, cz], [w + ROOF_OVERHANG * 2, 0.24, d + ROOF_OVERHANG * 2]);
+    emitGroundedBox(builder, 'roof', [cx, def.eave + 0.12, cz], [w + ROOF_OVERHANG * 2, ROOF_SLAB, d + ROOF_OVERHANG * 2]);
+    emitFlatRoofDetails(builder, rect, def, body);
   } else {
     emitPitchedRoof(builder, rect, def, axis, def.roof === 'hip');
+    emitPitchedRoofDetails(builder, rect, def, axis);
   }
+
+  emitSkylineWindows(builder, rect, axis, def.eave);
 }
 
 // ---------------------------------------------------------------------------
