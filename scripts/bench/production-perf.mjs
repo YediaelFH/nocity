@@ -31,6 +31,8 @@
  *   node scripts/bench/production-perf.mjs --profile --only=production,c2
  *   node scripts/bench/production-perf.mjs --city2
  *   node scripts/bench/production-perf.mjs --city2 --pairs=3 --only=city2-street-warm
+ *   node scripts/bench/production-perf.mjs --city2-water
+ *   node scripts/bench/production-perf.mjs --city2-water --pairs=3 --only=city2-street-warm
  *   node scripts/bench/production-perf.mjs --url=http://127.0.0.1:5173/nocity/
  *
  * `--city2` is the opt-in Requirement 5.8 comparison: the shipped
@@ -44,7 +46,18 @@
  * capture harness (`scripts/bench/place-shots.mjs` is the template) as a
  * separate step.
  *
- * Each invocation is one batch under `sections[baseline | matrix | profile | city2]` of
+ * `--city2-water` is the opt-in water-reflection comparison on the same
+ * preview: the `&water=off` page (shipped material) versus the `&water=reflect`
+ * page, interleaved for `--pairs` pairs (default 3) on the four `city2-*`
+ * anchors. Both sides keep
+ * `?city2&source=production&light=...&device=webgl2`; only the `water` flag
+ * differs, so the same pose, preset and unowned render settings are required
+ * across a pair. The recorded `waterFlag` is the flag that was requested, and
+ * `url` is the exact query the run used. Each run records its own median/p95
+ * rAF frame time, draw calls and engine frame timings; the batch `water`
+ * section holds the paired deltas and a compact table is printed to stderr.
+ *
+ * Each invocation is one batch under `sections[baseline | matrix | profile | city2 | city2-water]` of
  * `<out>/perf.json`, so a killed process leaves partial evidence and earlier
  * batches survive. `--profile` switches to the profiler build and `?gpu`; its
  * absolute numbers are attribution only and are not comparable to release.
@@ -131,6 +144,19 @@ const TARGET45_PROBE_VARIANT = {
   probe: 'target45',
 };
 
+/**
+ * The `--city2-water` flag pair. Both sides are the shipped
+ * `?city2&source=production` preview; `?water=off` keeps the current water
+ * material and `?water=reflect` opts into the reflection. The flag is selected
+ * by the URL, never by an inspector mutation.
+ */
+const WATER_FLAGS = [
+  { id: 'water-off', label: 'water off (shipped material)', value: 'off' },
+  { id: 'water-reflect', label: 'water reflect', value: 'reflect' },
+];
+const WATER_OFF = WATER_FLAGS[0];
+const WATER_REFLECT = WATER_FLAGS[1];
+
 function usageError(message) {
   throw new Error(`${message}\n\n${usage()}`);
 }
@@ -142,8 +168,9 @@ function usage() {
     '  --matrix               also run the A/B switch combos',
     '  --probes               add the runtime light/shadow/target45 probes to the baseline run set',
     '  --pair                 interleaved A/B: baseline, probe-target45, baseline, probe-target45 per target',
-    '  --pairs=<n>            pairs for --pair (default 2) or --city2 (default 3)',
+    '  --pairs=<n>            pairs for --pair (default 2) or --city2/--city2-water (default 3)',
     '  --city2                opt-in: shipped vs URL preset=target45 on the City2 preview (street/overview, both lights)',
+    '  --city2-water          opt-in: &water=off vs &water=reflect on the City2 preview (street/overview, both lights)',
     '  --profile              profiler build + ?gpu (attribution only, not comparable to release)',
     '  --out=<dir>            evidence directory',
     '  --samples=<n>          kept rAF intervals per run (default 300)',
@@ -167,6 +194,7 @@ function parseArgs(argv) {
     pairs: 2,
     pairsExplicit: false,
     city2: false,
+    city2Water: false,
     profile: false,
     out: DEFAULT_OUT,
     samples: 300,
@@ -179,6 +207,7 @@ function parseArgs(argv) {
     else if (arg === '--probes') options.probes = true;
     else if (arg === '--pair') options.pair = true;
     else if (arg === '--city2') options.city2 = true;
+    else if (arg === '--city2-water') options.city2Water = true;
     else if (arg === '--profile') options.profile = true;
     else if (arg === '--headless') options.headless = true;
     else if (arg.startsWith('--only=')) {
@@ -216,8 +245,15 @@ function parseArgs(argv) {
   if (options.city2 && (options.pair || options.matrix || options.probes)) {
     usageError('--city2 is its own comparison; it cannot be combined with --pair, --matrix, or --probes');
   }
-  // The City2 comparison is three interleaved pairs unless --pairs is explicit.
-  if (options.city2 && !options.pairsExplicit) options.pairs = 3;
+  // The water comparison is a release-only URL A/B; anything else would make the
+  // two sides differ by more than the water flag.
+  if (options.city2Water && (options.city2 || options.pair || options.matrix || options.probes || options.profile)) {
+    usageError(
+      '--city2-water is its own comparison; it cannot be combined with --city2, --pair, --matrix, --probes, or --profile',
+    );
+  }
+  // The City2 comparisons are three interleaved pairs unless --pairs is explicit.
+  if ((options.city2 || options.city2Water) && !options.pairsExplicit) options.pairs = 3;
   return options;
 }
 
@@ -1012,6 +1048,19 @@ function withGpu(url) {
   return parsed.toString().replace(/(^|&)gpu=(?=&|$)/, '$1gpu');
 }
 
+/**
+ * Applies the `?water=` flag to a City2 preview URL. `URLSearchParams` rewrites
+ * the bare `?city2` as `city2=`, so the bare form is restored to keep the query
+ * exactly like the one a person would open.
+ */
+function withWaterFlag(url, value) {
+  const parsed = new URL(url);
+  const params = parsed.searchParams;
+  params.set('water', value);
+  parsed.search = params.toString().replace(/(^|&)city2=(?=&|$)/, '$1city2');
+  return parsed.toString();
+}
+
 const round2 = (value) => Number(value.toFixed(2));
 const round4 = (value) => Number(value.toFixed(4));
 
@@ -1031,25 +1080,36 @@ function roundSummary(summary) {
  * failure, so the caller can always write the partial evidence file.
  */
 async function runOne(context, plan, options, base) {
-  const { target, variant, repeat } = plan;
-  const id = [target.id, variant === null ? null : variant.id, `r${repeat}`].filter(Boolean).join('·');
-  const targetUrl = target.url(base, variant ?? undefined);
-  const url = options.profile ? withGpu(targetUrl) : targetUrl;
+  const { target, variant, repeat, water } = plan;
+  const id = [target.id, variant === null ? null : variant.id, water === undefined ? null : water.id, `r${repeat}`]
+    .filter(Boolean)
+    .join('·');
+  const baseUrl = target.url(base, variant ?? undefined);
+  const flaggedUrl = water === undefined ? baseUrl : withWaterFlag(baseUrl, water.value);
+  const url = options.profile ? withGpu(flaggedUrl) : flaggedUrl;
   const expectedBuild = options.profile ? 'profiler' : 'release';
   const entry = {
     id,
     target: target.id,
     suite: target.suite,
-    label: variant === null ? target.label : `${target.label} · ${variant.label}`,
+    label:
+      variant !== null
+        ? `${target.label} · ${variant.label}`
+        : water !== undefined
+          ? `${target.label} · ${water.label}`
+          : target.label,
     anchor: target.anchor,
     variant: variant === null ? null : variant.id,
     variantLabel: variant === null ? null : variant.label,
     variantPreset: variant?.preset ?? null,
+    water: water === undefined ? null : water.id,
+    waterFlag: water === undefined ? null : water.value,
     probe: plan.probe ?? null,
     pair: plan.pair ?? null,
     profile: options.profile,
     repeat,
     url,
+    urlQuery: new URL(url).search,
     status: 'failed',
     attempts: 0,
     warnings: [],
@@ -1182,6 +1242,23 @@ async function runOne(context, plan, options, base) {
 
 /** One schedule entry per page load, in execution order. */
 function buildSchedule(options) {
+  // `--city2-water` is its own comparison set: `&water=off` alternates with
+  // `&water=reflect` for the same target, so host drift hits both sides.
+  if (options.city2Water) {
+    const waterTargets = CITY2_TARGETS.filter(
+      (target) => options.only === null || options.only.includes('city2') || options.only.includes(target.id),
+    );
+    if (waterTargets.length === 0) throw new Error('--city2-water --only selected no city2 target');
+    const schedule = [];
+    for (const target of waterTargets) {
+      for (let pair = 1; pair <= options.pairs; pair++) {
+        schedule.push({ target, variant: null, water: WATER_OFF, repeat: pair, pair });
+        schedule.push({ target, variant: null, water: WATER_REFLECT, repeat: pair, pair });
+      }
+    }
+    return schedule;
+  }
+
   // `--city2` is its own comparison set. Each target alternates the unflagged
   // page with the URL-selected preset, so host drift hits both sides of a pair.
   if (options.city2) {
@@ -1462,8 +1539,8 @@ function summarizePairs(runs) {
   return { pairs, summary };
 }
 
-/** Per-target aggregate of the City2 pairs; shared by one batch and the merged file. */
-function summarizeCity2Pairs(pairs) {
+/** Per-target aggregate of a paired comparison (City2 preset and water flag); shared by one batch and the merged file. */
+function summarizePairedTargets(pairs) {
   const summary = {};
   for (const target of new Set(pairs.map((entry) => entry.target))) {
     const compared = pairs.filter((entry) => entry.target === target && entry.status === 'compared');
@@ -1566,7 +1643,7 @@ function summarizeCity2(runs) {
     });
   }
   if (pairs.length === 0) return null;
-  return { pairs, summary: summarizeCity2Pairs(pairs), problems };
+  return { pairs, summary: summarizePairedTargets(pairs), problems };
 }
 
 /** Merge every batch's City2 pairs; each entry names its batch. */
@@ -1578,7 +1655,145 @@ function mergeCity2(batches) {
     for (const entry of batch.city2.pairs ?? []) pairs.push({ ...entry, batchStartedAt: batch.startedAt });
     for (const entry of batch.city2.problems ?? []) problems.push({ ...entry, batchStartedAt: batch.startedAt });
   }
-  return pairs.length === 0 && problems.length === 0 ? null : { pairs, summary: summarizeCity2Pairs(pairs), problems };
+  return pairs.length === 0 && problems.length === 0
+    ? null
+    : { pairs, summary: summarizePairedTargets(pairs), problems };
+}
+
+/**
+ * `--city2-water` paired comparison: every `&water=reflect` run is matched with
+ * the `&water=off` run of the same target and pair index. The URL flag is the
+ * only intended difference, so the pair must render the same pose and keep the
+ * preview's unowned render settings identical; otherwise it is not compared.
+ */
+function summarizeWater(runs) {
+  const waterRuns = runs.filter((run) => run.water !== null && run.water !== undefined);
+  if (waterRuns.length === 0) return null;
+  const pairs = [];
+  const problems = [];
+  for (const reflect of waterRuns) {
+    if (reflect.waterFlag !== WATER_REFLECT.value) continue;
+    if (reflect.pair === null || reflect.pair === undefined) continue;
+    const baseline = waterRuns.find(
+      (run) => run.target === reflect.target && run.pair === reflect.pair && run.waterFlag === WATER_OFF.value,
+    );
+    const baselineState = baseline?.after?.city2 ?? null;
+    const reflectState = reflect.after?.city2 ?? null;
+    const baselineSettings = baselineState?.renderSettings ?? null;
+    const reflectSettings = reflectState?.renderSettings ?? null;
+    const baselinePose = baselineState?.cameraState ?? null;
+    const reflectPose = reflectState?.cameraState ?? null;
+    const poseMatch = sameCameraPose(baselinePose, reflectPose);
+    const sharedSettingsMatch =
+      sharedCity2Settings(baselineSettings) !== null &&
+      JSON.stringify(sharedCity2Settings(baselineSettings)) === JSON.stringify(sharedCity2Settings(reflectSettings));
+    const usable =
+      reflect.status === 'ok' &&
+      reflect.summary !== undefined &&
+      baseline !== undefined &&
+      baseline.status === 'ok' &&
+      baseline.summary !== undefined &&
+      poseMatch &&
+      sharedSettingsMatch;
+    const reason = usable
+      ? null
+      : (reflect.error ??
+        baseline?.error ??
+        (baseline === undefined
+          ? 'baseline run unavailable'
+          : !poseMatch
+            ? 'paired camera poses differ'
+            : !sharedSettingsMatch
+              ? 'unowned render settings differ across the pair'
+              : 'run failed before sampling'));
+    if (!usable) {
+      problems.push({ target: reflect.target, pair: reflect.pair, reason });
+    }
+    pairs.push({
+      target: reflect.target,
+      pair: reflect.pair,
+      status: usable ? 'compared' : 'not-compared',
+      baselineId: baseline?.id ?? null,
+      reflectId: reflect.id,
+      baselineWaterFlag: baseline?.waterFlag ?? null,
+      reflectWaterFlag: reflect.waterFlag,
+      baselineUrlQuery: baseline?.urlQuery ?? null,
+      reflectUrlQuery: reflect.urlQuery,
+      baselineMeanMs: baseline?.summary?.ms.mean ?? null,
+      reflectMeanMs: reflect.summary?.ms.mean ?? null,
+      deltaMs: usable ? round2(reflect.summary.ms.mean - baseline.summary.ms.mean) : null,
+      baselineMedianMs: baseline?.summary?.ms.median ?? null,
+      reflectMedianMs: reflect.summary?.ms.median ?? null,
+      deltaMedianMs: usable ? round2(reflect.summary.ms.median - baseline.summary.ms.median) : null,
+      baselineP95Ms: baseline?.summary?.ms.p95 ?? null,
+      reflectP95Ms: reflect.summary?.ms.p95 ?? null,
+      deltaP95Ms: usable ? round2(reflect.summary.ms.p95 - baseline.summary.ms.p95) : null,
+      baselineDrawCalls: baseline?.engine?.drawCalls?.total ?? null,
+      reflectDrawCalls: reflect.engine?.drawCalls?.total ?? null,
+      poseMatch,
+      sharedSettingsMatch,
+      baselineCameraState: baselinePose,
+      reflectCameraState: reflectPose,
+      baselineSettings,
+      reflectSettings,
+      baselineLoad: baseline?.loadBefore ?? null,
+      reflectLoad: reflect.loadBefore ?? null,
+      reason,
+    });
+  }
+  if (pairs.length === 0) return null;
+  return { pairs, summary: summarizePairedTargets(pairs), problems };
+}
+
+/** Merge every batch's water pairs; each entry names its batch. */
+function mergeWater(batches) {
+  const pairs = [];
+  const problems = [];
+  for (const batch of batches) {
+    if (batch.water === null || batch.water === undefined) continue;
+    for (const entry of batch.water.pairs ?? []) pairs.push({ ...entry, batchStartedAt: batch.startedAt });
+    for (const entry of batch.water.problems ?? []) problems.push({ ...entry, batchStartedAt: batch.startedAt });
+  }
+  return pairs.length === 0 && problems.length === 0
+    ? null
+    : { pairs, summary: summarizePairedTargets(pairs), problems };
+}
+
+/**
+ * Compact `--city2-water` table on stderr, so stdout stays the JSON document.
+ * `paired delta` is this run's median minus its paired run's median.
+ */
+function printWaterTable(batch) {
+  if (batch.water === null || batch.water === undefined) return;
+  const header = ['target', 'water', 'median ms', 'p95 ms', 'FPS', 'draws', 'paired delta ms'];
+  const rows = [header];
+  for (const run of batch.runs) {
+    if (run.water === null || run.water === undefined) continue;
+    const partner = batch.runs.find(
+      (other) =>
+        other !== run &&
+        other.water !== null &&
+        other.water !== run.water &&
+        other.target === run.target &&
+        other.pair === run.pair,
+    );
+    const measured = run.status === 'ok' && run.summary !== undefined;
+    const paired = measured && partner?.status === 'ok' && partner.summary !== undefined;
+    rows.push([
+      run.target,
+      run.waterFlag ?? 'unknown',
+      measured ? run.summary.ms.median.toFixed(2) : '—',
+      measured ? run.summary.ms.p95.toFixed(2) : '—',
+      measured ? run.summary.fps.median.toFixed(1) : '—',
+      run.engine?.drawCalls?.total ?? '—',
+      paired ? (run.summary.ms.median - partner.summary.ms.median).toFixed(2) : '—',
+    ]);
+  }
+  const widths = header.map((_, column) => Math.max(...rows.map((row) => String(row[column]).length)));
+  console.error('production-perf: --city2-water paired medians (paired delta = row minus its pair)');
+  for (const row of rows) {
+    console.error(`  ${row.map((cell, column) => String(cell).padEnd(widths[column])).join('  ')}`);
+  }
 }
 
 function computeResult(runs, errors) {
@@ -1703,8 +1918,18 @@ function buildMethod(options) {
       'unowned-settings mismatch fails the batch. Screenshots are outside this timed tool: use the separate ' +
       'Playwright capture step with the release server (place-shots.mjs is the template).';
   }
+  if (options.city2Water) {
+    method.city2Water =
+      '`--city2-water` compares `?city2&source=production&light=...&device=webgl2&water=off` with the same page ' +
+      'plus `&water=reflect`. The flag is selected by the URL, never by an inspector mutation. Each target runs ' +
+      `off, reflect, off, reflect ... for ${options.pairs} interleaved pairs; camera anchors are applied through ` +
+      '`window.nocityCity2.show(anchor)`. Every run records the exact `url`/`urlQuery` and the requested ' +
+      '`waterFlag`; the batch `water` section reports per-pair mean/median/p95 deltas (reflect minus off), draw ' +
+      'calls, and requires the same pose and the preview unowned render settings across a pair. The compact table ' +
+      'goes to stderr, so stdout stays the JSON document.';
+  }
   method.aggregate =
-    'Top-level runs/summary/probe/pair/city2 aggregate every batch in perf.json in startedAt order; ' +
+    'Top-level runs/summary/probe/pair/city2/water aggregate every batch in perf.json in startedAt order; ' +
     'the per-batch detail stays intact in sections[].batches[] and is never overwritten by a later invocation.';
   return method;
 }
@@ -1713,7 +1938,15 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   mkdirSync(options.out, { recursive: true });
   const outFile = join(options.out, 'perf.json');
-  const section = options.profile ? 'profile' : options.city2 ? 'city2' : options.matrix ? 'matrix' : 'baseline';
+  const section = options.profile
+    ? 'profile'
+    : options.city2Water
+      ? 'city2-water'
+      : options.city2
+        ? 'city2'
+        : options.matrix
+          ? 'matrix'
+          : 'baseline';
 
   const startedAt = new Date().toISOString();
   const host = await waitForQuietHost();
@@ -1736,6 +1969,7 @@ async function main() {
     probe: null,
     pair: null,
     city2: null,
+    water: null,
     result: null,
     errors: [],
   };
@@ -1752,6 +1986,7 @@ async function main() {
       pair: options.pair,
       pairs: options.pairs,
       city2: options.city2,
+      city2Water: options.city2Water,
       profile: options.profile,
       samples: options.samples,
       repeats: options.repeats,
@@ -1767,6 +2002,7 @@ async function main() {
     probe: null,
     pair: null,
     city2: null,
+    water: null,
     result: null,
     errors: [],
   };
@@ -1785,10 +2021,14 @@ async function main() {
     batch.probe = summarizeProbes(batch.runs);
     batch.pair = summarizePairs(batch.runs);
     batch.city2 = summarizeCity2(batch.runs);
-    // A City2 pair that did not keep the same pose or the unowned settings is a
-    // failed comparison, even when every individual run measured a valid frame.
-    batch.result =
-      batch.city2 !== null && batch.city2.problems.length > 0 ? 'invalid' : computeResult(batch.runs, batch.errors);
+    batch.water = summarizeWater(batch.runs);
+    // A comparison pair that did not keep the same pose or the unowned settings
+    // is a failed comparison, even when every individual run measured a valid frame.
+    const comparisonProblems = [
+      ...(batch.city2 === null ? [] : batch.city2.problems),
+      ...(batch.water === null ? [] : batch.water.problems),
+    ];
+    batch.result = comparisonProblems.length > 0 ? 'invalid' : computeResult(batch.runs, batch.errors);
 
     // The top level mirrors the whole file, not just this invocation: every
     // earlier batch keeps its runs (also in sections[].batches[]) and the
@@ -1804,6 +2044,7 @@ async function main() {
     report.probe = mergeProbes(batches);
     report.pair = mergePairs(batches);
     report.city2 = mergeCity2(batches);
+    report.water = mergeWater(batches);
     report.result = combineResults(batches);
     report.errors = batches.flatMap((entry) => entry.errors);
     writeFileSync(outFile, `${JSON.stringify(report, null, 2)}\n`);
@@ -1860,6 +2101,8 @@ async function main() {
     write();
   }
 
+  if (options.city2Water) printWaterTable(batch);
+
   console.log(
     JSON.stringify(
       {
@@ -1872,6 +2115,7 @@ async function main() {
         host: batch.load.hostBefore,
         runs: batch.summary.lines,
         city2: batch.city2,
+        water: batch.water,
         errors: batch.errors,
       },
       null,
