@@ -55,6 +55,14 @@ export interface ThoughtCaptureController {
    * initialization is not lost. Returns an unsubscribe function.
    */
   onCommitted(listener: (entry: Entry) => void): () => void;
+  /**
+   * Supplies a short, caller-owned confirmation for a committed Entry.
+   *
+   * The live route calls it from its post-storage listener with the actual
+   * place or growth. A visible confirmation for the same Entry is updated in
+   * place; the primary route never calls it and keeps the truthful fallback.
+   */
+  noteFeedback?(entryId: string, text: string): void;
 }
 
 /** Controllers by mounted root; re-mounting returns the original one. */
@@ -205,7 +213,8 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   const success = element('p', 'notes-success');
   success.setAttribute('role', 'status');
   success.hidden = true;
-  const successText = document.createTextNode('Thought saved. ');
+  const successText = element('span', 'notes-success-text');
+  successText.textContent = 'Your thought is saved in this browser. ';
   const openThoughtButton = element('button', 'notes-open-thought');
   openThoughtButton.type = 'button';
   openThoughtButton.dataset.action = 'open-thought';
@@ -350,6 +359,14 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   const drafts = new Map<string, string>();
   /** Unsaved follow-up errors by thread; shown only while that thread is open. */
   const draftErrors = new Map<string, string>();
+  /** Caller-supplied confirmations by committed Entry ID (live route only). */
+  const commitFeedback = new Map<string, string>();
+  let lastSaveId: string | null = null;
+  let lastContinuationId: string | null = null;
+
+  /** Truthful primary-page fallback: the note is local, not a city claim. */
+  const SAVE_FALLBACK = 'Your thought is saved in this browser.';
+  const CONTINUATION_FALLBACK = 'Your follow-up is saved in this browser.';
 
   function updateStarterButtons(): void {
     for (const button of starters.querySelectorAll<HTMLButtonElement>('[data-starter]')) {
@@ -680,6 +697,24 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     }
   }
 
+  /**
+   * Caller-supplied confirmation for one committed Entry. The live listener
+   * runs inside `publishCommitted`, before the submit handler displays success,
+   * so this normally sets the line it is about to show. A later call updates a
+   * still-visible confirmation for the same Entry in place.
+   */
+  function noteFeedback(entryId: string, text: string): void {
+    const message = text.trim();
+    if (message === '') return;
+    commitFeedback.set(entryId, message);
+    if (lastSaveId === entryId && !success.hidden) {
+      successText.textContent = `${message} `;
+    }
+    if (lastContinuationId === entryId && !continuationStatus.hidden) {
+      continuationStatus.textContent = message;
+    }
+  }
+
   function closeReader(): void {
     readerView.hidden = true;
     listView.hidden = false;
@@ -718,6 +753,8 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
       updateStarterButtons();
       closeComposer();
       openThoughtButton.dataset.thoughtId = entry.id;
+      lastSaveId = entry.id;
+      successText.textContent = `${commitFeedback.get(entry.id) ?? SAVE_FALLBACK} `;
       success.hidden = false;
       newButton.focus();
     } catch (error) {
@@ -774,7 +811,8 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
       }
       if (activeThread === entry.thread) {
         hideContinuationError();
-        continuationStatus.textContent = 'Follow-up saved.';
+        lastContinuationId = entry.id;
+        continuationStatus.textContent = commitFeedback.get(entry.id) ?? CONTINUATION_FALLBACK;
         continuationStatus.hidden = false;
       }
     } catch (error) {
@@ -861,7 +899,7 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
 
   void loadInitial();
 
-  const controller: ThoughtCaptureController = { openThought, onCommitted };
+  const controller: ThoughtCaptureController = { openThought, onCommitted, noteFeedback };
   controllers.set(root, controller);
   return controller;
 }

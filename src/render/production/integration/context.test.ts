@@ -21,6 +21,8 @@ const SOURCE = buildIntegratedPlacePlan();
 const COMPOSED = composeOuterDistrict(SOURCE);
 /** Draft train roof height over the deck: the railway builder's fixed stack. */
 const TRAIN_ROOF_OVER_DECK = 1.64;
+/** The scene's production opening anchor eye; a player-facing ordinary view. */
+const OPENING_EYE: Point3 = { x: 17, y: 11, z: 22 };
 /** The inner fields outer work must never touch. */
 const INNER_FIELDS = [
   'id',
@@ -105,6 +107,13 @@ function triangleRect(triangle: TrianglePlan): Rect {
   };
 }
 
+function triangleCentroid(triangle: TrianglePlan): { x: number; z: number } {
+  return {
+    x: (triangle.ax + triangle.bx + triangle.cx) / 3,
+    z: (triangle.az + triangle.bz + triangle.cz) / 3,
+  };
+}
+
 /** True when a triangle's whole horizontal extent lies inside `rect`. */
 function triangleInRect(triangle: TrianglePlan, rect: Rect): boolean {
   const bounds = triangleRect(triangle);
@@ -139,7 +148,7 @@ function approachRect(plan: PlacePlan): Rect {
   return { x0: x - 1.15, x1: x + 1.15, z0: z, z1: z + 10.7 };
 }
 
-function eyeFor(plan: PlacePlan, id: 'gameplay' | 'overview'): Point3 {
+function eyeFor(plan: PlacePlan, id: 'gameplay' | 'overview' | 'street'): Point3 {
   const anchor = plan.anchors[id];
   if (!anchor) throw new Error(`missing ${id} anchor`);
   return cameraPositionFor({
@@ -148,6 +157,18 @@ function eyeFor(plan: PlacePlan, id: 'gameplay' | 'overview'): Point3 {
     pitch: anchor.pitch,
     distance: anchor.distance,
   });
+}
+
+/** Inclusive point-in-box test with a small numeric tolerance. */
+function insideVolume(volume: { min: Point3; max: Point3 }, point: Point3, tolerance = 1e-6): boolean {
+  return (
+    point.x >= volume.min.x - tolerance &&
+    point.x <= volume.max.x + tolerance &&
+    point.y >= volume.min.y - tolerance &&
+    point.y <= volume.max.y + tolerance &&
+    point.z >= volume.min.z - tolerance &&
+    point.z <= volume.max.z + tolerance
+  );
 }
 
 /** Strict slab test; returns true when the segment enters a box before its end. */
@@ -446,14 +467,27 @@ describe('composeOuterDistrict', () => {
     expect(Math.max(...carriagewayXs)).toBeCloseTo(degenerate!.street.x1, 6);
   });
 
-  it('keeps outer fabric outside the inner district, sites and the canal sight line', () => {
-    const bounds = COMPOSED.plan.bounds;
+  it('keeps outer fabric clear of built masses, routes, sites and the canal', () => {
     const canal = canalExclusion(COMPOSED.plan);
-    for (const point of vertices(COMPOSED.meshes)) {
-      const insideBounds = point.x > bounds.x0 && point.x < bounds.x1 && point.z > bounds.z0 && point.z < bounds.z1;
-      expect(insideBounds).toBe(false);
+    const blocks = outerFootprints(COMPOSED.plan);
+    const masses: Rect[] = [...COMPOSED.plan.buildings, ...COMPOSED.plan.background].map((spec) => ({
+      x0: spec.x - spec.width / 2,
+      x1: spec.x + spec.width / 2,
+      z0: spec.z - spec.depth / 2,
+      z1: spec.z + spec.depth / 2,
+    }));
+
+    for (const block of blocks) {
+      // No outer block may enter an authored mass, a reserved site, a public
+      // room or a paving patch, so routes and street outlets stay open.
+      for (const mass of masses) expect(overlaps(block, mass)).toBe(false);
+      for (const site of COMPOSED.plan.sites) expect(overlaps(block, site)).toBe(false);
+      for (const space of COMPOSED.plan.publicSpaces) expect(overlaps(block, space)).toBe(false);
+      for (const patch of COMPOSED.plan.ground.patches) expect(overlaps(block, patch, 1e-6)).toBe(false);
+      expect(overlaps(block, canal)).toBe(false);
     }
 
+    // Emitted fabric also stays out of the water and the reserved note sites.
     for (const triangle of planTriangles(COMPOSED.meshes)) {
       const rect = triangleRect(triangle);
       expect(overlaps(rect, canal)).toBe(false);
@@ -461,6 +495,100 @@ describe('composeOuterDistrict', () => {
         expect(overlaps(rect, site)).toBe(false);
       }
     }
+  });
+
+  it('closes the east apron behind the built bank instead of the oversized bound', () => {
+    const blocks = outerFootprints(COMPOSED.plan);
+    const bank = COMPOSED.plan.background.filter((spec) => spec.id.startsWith('east-bank-fabric'));
+    expect(bank.length).toBeGreaterThan(0);
+    const edge = Math.max(...bank.map((spec) => spec.x + spec.width / 2));
+    const east = blocks.filter((block) => block.x0 >= edge - 1e-6);
+    expect(east.length).toBeGreaterThan(0);
+
+    // The nearest east row stands a narrow service gap behind the bank, not a
+    // block-sized setback from the oversized plan bound.
+    expect(Math.min(...east.map((block) => block.x0))).toBeLessThanOrEqual(edge + 2);
+    // No east front starts at the old x 54 / 66 lines.
+    expect(east.every((block) => block.x0 <= edge + 18)).toBe(true);
+    // The far east layer still reaches the back of the isolated east-city slab.
+    expect(Math.max(...east.map((block) => block.x1))).toBeGreaterThanOrEqual(52 - 1e-6);
+  });
+
+  it('adds a continuous south frontage that steps down east and leaves the camera sector open', () => {
+    const triangles = planTriangles(COMPOSED.meshes);
+    const inBand = triangles.filter((triangle) => {
+      const centre = triangleCentroid(triangle);
+      return centre.z >= 15.6 && centre.z <= 20.4;
+    });
+
+    // Continuous from the west bound to x 3.
+    for (let x = -45.9; x < 3; x += 2) {
+      const cell = inBand.filter((triangle) => {
+        const centre = triangleCentroid(triangle);
+        return centre.x >= x && centre.x < x + 2;
+      });
+      expect(cell.length).toBeGreaterThan(0);
+    }
+
+    // The camera sector x 6..24 stays clear.
+    expect(
+      inBand.some((triangle) => {
+        const centre = triangleCentroid(triangle);
+        return centre.x > 3.5 && centre.x < 24;
+      }),
+    ).toBe(false);
+
+    // No wall mass stands in front of the plaza/fountain: the authored south
+    // plaza runs z 8.8..15, and the frontage stays behind it.
+    const overPlaza = triangles.filter((triangle) => {
+      const centre = triangleCentroid(triangle);
+      return centre.x >= -46 && centre.x <= 3 && centre.z >= 8.8 && centre.z <= 15;
+    });
+    expect(overPlaza).toHaveLength(0);
+
+    // Roofline: highest in the west, stepping down toward x 3.
+    const wall = outerFootprints(COMPOSED.plan)
+      .filter((block) => block.x0 >= -46 && block.x1 <= 3 && block.z0 > 15 && block.z0 < 21)
+      .sort((a, b) => a.x0 - b.x0);
+    expect(wall).toHaveLength(8);
+    const tops = wall.map((block) => {
+      const inside = triangles.filter((triangle) => {
+        const centre = triangleCentroid(triangle);
+        return (
+          centre.x >= block.x0 &&
+          centre.x <= block.x1 &&
+          centre.z >= block.z0 - 0.4 &&
+          centre.z <= block.z1 + 0.4
+        );
+      });
+      expect(inside.length).toBeGreaterThan(0);
+      return Math.max(...inside.flatMap((triangle) => [triangle.ay, triangle.by, triangle.cy]));
+    });
+    for (let index = 1; index < tops.length; index++) {
+      expect(tops[index]!).toBeLessThanOrEqual(tops[index - 1]! + 1e-6);
+    }
+    expect(tops[0]! - tops[tops.length - 1]!).toBeGreaterThan(3);
+  });
+
+  it('dresses upper storeys with varied, mostly cool window rows', () => {
+    const triangles = planTriangles(COMPOSED.meshes);
+    const windows = triangles.filter(
+      (triangle) => triangle.material === 'glass' || triangle.material === 'windowGlow',
+    );
+    expect(windows.length).toBeGreaterThan(500);
+    const lit = windows.filter((triangle) => triangle.material === 'windowGlow').length;
+    const litFraction = lit / windows.length;
+    expect(litFraction).toBeGreaterThan(0.2);
+    expect(litFraction).toBeLessThan(0.5);
+
+    // The far rows are visibly dressed above the near-row roofline.
+    const high = windows.filter((triangle) => (triangle.ay + triangle.by + triangle.cy) / 3 > 9);
+    expect(high.length).toBeGreaterThan(40);
+
+    // Row offsets vary per mass: the lowest window on each face is not one
+    // repeated height.
+    const low = windows.map((triangle) => Math.min(triangle.ay, triangle.by, triangle.cy));
+    expect(new Set(low.map((y) => Math.round(y * 10))).size).toBeGreaterThan(4);
   });
 
   it('supports the elevated deck and keeps piers out of the tower approach and sites', () => {
@@ -511,5 +639,130 @@ describe('composeOuterDistrict', () => {
       const visible = trainPoints(COMPOSED.plan).filter((point) => visibleFrom(eye, point, boxes));
       expect(visible.length).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it('requests a fresh, deterministic rendered continuation on both rail ends', () => {
+    type Approaches = { west: number; east: number };
+    const read = (plan: PlacePlan): Approaches => {
+      const raw = (plan.railway as PlacePlan['railway'] & { approaches?: Partial<Approaches> }).approaches;
+      return { west: raw?.west ?? 0, east: raw?.east ?? 0 };
+    };
+    const first = composeOuterDistrict(SOURCE);
+    const second = composeOuterDistrict(SOURCE);
+    const firstApproaches = read(first.plan);
+    const secondApproaches = read(second.plan);
+
+    expect(firstApproaches.west).toBeGreaterThan(0);
+    expect(firstApproaches.east).toBeGreaterThan(0);
+    expect(firstApproaches).toEqual(secondApproaches);
+    // The continuation object is freshly owned on every call, like the points.
+    expect((first.plan.railway as PlacePlan['railway'] & { approaches?: Approaches }).approaches).not.toBe(
+      (second.plan.railway as PlacePlan['railway'] & { approaches?: Approaches }).approaches,
+    );
+  });
+
+  it('extends the composed deck past both plan ends and grounds it in abutments', () => {
+    type Approaches = { west: number; east: number };
+    const rail = COMPOSED.plan.railway;
+    const approaches = (rail as PlacePlan['railway'] & { approaches?: Partial<Approaches> }).approaches;
+    const west = approaches?.west ?? 0;
+    const east = approaches?.east ?? 0;
+    expect(west).toBeGreaterThan(0);
+    expect(east).toBeGreaterThan(0);
+
+    const start = rail.points[0]!;
+    const end = rail.points[rail.points.length - 1]!;
+    const meshes = buildRailwayMeshes(COMPOSED.plan);
+    const all = vertices(meshes);
+    const minX = Math.min(...all.map((point) => point.x));
+    const maxX = Math.max(...all.map((point) => point.x));
+    expect(minX).toBeLessThanOrEqual(start.x - west + 1e-6);
+    expect(maxX).toBeGreaterThanOrEqual(end.x + east - 1e-6);
+
+    // The pale riding plate is one continuous surface over the whole run, so
+    // the deck no longer reads as a short platform between the pinned nodes.
+    const triangles = planTriangles(meshes);
+    const xs = (triangle: TrianglePlan): number[] => [triangle.ax, triangle.bx, triangle.cx];
+    const ys = (triangle: TrianglePlan): number[] => [triangle.ay, triangle.by, triangle.cy];
+    const deckTop = triangles.filter(
+      (triangle) => triangle.material === 'stone' && ys(triangle).every((y) => Math.abs(y - rail.deckY) < 1e-6),
+    );
+    expect(deckTop.length).toBeGreaterThan(0);
+    expect(Math.min(...deckTop.flatMap(xs))).toBeCloseTo(start.x - west, 6);
+    expect(Math.max(...deckTop.flatMap(xs))).toBeCloseTo(end.x + east, 6);
+
+    // Each rendered end is swallowed by a stone abutment standing on the ground
+    // and rising above the deck top.
+    const stone = vertices(meshes.filter((mesh) => mesh.material === 'stone'));
+    for (const [endX, outward] of [
+      [minX, 1],
+      [maxX, -1],
+    ] as const) {
+      const near = stone.filter((point) => (point.x - endX) * outward >= -1e-6 && (point.x - endX) * outward <= 1.3);
+      expect(near.length).toBeGreaterThan(0);
+      expect(Math.min(...near.map((point) => point.y))).toBeCloseTo(0, 6);
+      expect(Math.max(...near.map((point) => point.y))).toBeGreaterThan(rail.deckY);
+    }
+  });
+
+  it('keeps both deck ends out of sight from the ordinary anchors', () => {
+    type Approaches = { west: number; east: number };
+    const rail = COMPOSED.plan.railway;
+    const approaches = (rail as PlacePlan['railway'] & { approaches?: Partial<Approaches> }).approaches;
+    const start = rail.points[0]!;
+    const end = rail.points[rail.points.length - 1]!;
+    const westEnd = start.x - (approaches?.west ?? 0);
+    const eastEnd = end.x + (approaches?.east ?? 0);
+    const boxes = occluders(COMPOSED.plan);
+    const eyes = [
+      eyeFor(COMPOSED.plan, 'gameplay'),
+      eyeFor(COMPOSED.plan, 'overview'),
+      eyeFor(COMPOSED.plan, 'street'),
+      OPENING_EYE,
+    ];
+
+    // The deck end cross-section spans the plate underside to the abutment cap.
+    for (const x of [westEnd, eastEnd]) {
+      for (const y of [rail.deckY - 0.38, rail.deckY, rail.deckY + 0.4, rail.deckY + 0.85]) {
+        for (const eye of eyes) {
+          expect(visibleFrom(eye, { x, y, z: start.z }, boxes)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('encloses every extended rail solid and terminates it within budget', () => {
+    const meshes = buildRailwayMeshes(COMPOSED.plan);
+    const volumes = railwayProtection(COMPOSED.plan);
+    const all = vertices(meshes);
+
+    // Every rail-solid vertex is inside at least one protection volume after
+    // the continuation, approach piers and abutments are added.
+    for (const point of all) {
+      expect(volumes.some((volume) => insideVolume(volume, point))).toBe(true);
+    }
+
+    const deck = volumes.find((volume) => volume.id === 'railway-deck');
+    expect(deck).toBeDefined();
+    if (deck) {
+      expect(deck.max.x - deck.min.x).toBeGreaterThan(20);
+      expect(deck.min.y).toBeCloseTo(COMPOSED.plan.railway.deckY - 0.38, 6);
+    }
+    for (const side of ['west', 'east'] as const) {
+      const abutment = volumes.find((volume) => volume.id === `railway-abutment-${side}`);
+      expect(abutment).toBeDefined();
+      if (!abutment) continue;
+      expect(abutment.min.y).toBeCloseTo(0, 6);
+      expect(abutment.max.y).toBeGreaterThan(COMPOSED.plan.railway.deckY);
+    }
+
+    // First pass stays within the replaced-context budget: a few hundred
+    // triangles, the same six material groups, and no more draw groups.
+    const triangles = meshes.reduce((sum, mesh) => sum + mesh.indices.length / 3, 0);
+    expect(triangles).toBeLessThanOrEqual(3276);
+    expect(meshes.length).toBeLessThanOrEqual(6);
+    const materials = meshes.map((mesh) => mesh.material);
+    expect(new Set(materials).size).toBe(materials.length);
+    expect(materials.length).toBeLessThanOrEqual(6);
   });
 });

@@ -4,11 +4,12 @@
  * The preset data is pure; `applyProductionPreset` writes only the useful knobs
  * through the public Stage surface so a preview flag cannot touch scene data.
  *
- * The three presets are the measured state of the production scene on the
- * acceptance device (Intel HD 520, 1366 × 768, WebGL2) and the design-aligned
- * proposal derived from the phase-2 profile in
- * `/home/rikuu/nocity-morning-review/production/perf/perf.json`. They describe
- * knobs that already exist; nothing here changes the runtime.
+ * The presets are the measured state of the production scene on the acceptance
+ * device (Intel HD 520, 1366 × 768, WebGL2), the design-aligned proposal derived
+ * from the phase-2 profile in
+ * `/home/rikuu/nocity-morning-review/production/perf/perf.json`, and one
+ * evaluation-only combination used to judge the suspected causes. They describe
+ * knobs that already exist; nothing here changes the runtime default.
  *
  * Measured GPU deltas (profiler build, `sections.profile`, profile matrix,
  * street baseline GPU frame 21.58 ms): all lights off −5.25 ms, fog off
@@ -48,11 +49,60 @@ export interface ProductionPreset {
     readonly resolution: number;
   };
   readonly batching: { readonly enabled: boolean };
+  /**
+   * Optional horizon-matched fog evaluated only by the preview preset. The
+   * authored sRGB horizon is carried beside the linear fog tint so a test can
+   * prove the two stay equal.
+   */
+  readonly horizonFog?: HorizonFog;
   /** Measured GPU frame delta range (ms, negative is faster) and where it came from. */
   readonly expected: {
     readonly gpuMsDelta: readonly [number, number];
     readonly source: string;
   };
+}
+
+export type RgbTriplet = readonly [number, number, number];
+
+/** The fog response one light state asks for, plus the sky value it must match. */
+export interface HorizonFogMatch {
+  /** Authored sRGB sky color at the horizon. */
+  readonly horizon: RgbTriplet;
+  /** Linear tint written to the volumetric fog pass. */
+  readonly tint: RgbTriplet;
+  /** Ambient in-scatter strength, kept at the environment value. */
+  readonly ambientIntensity: number;
+}
+
+export interface HorizonFog {
+  readonly warm: HorizonFogMatch;
+  readonly neutral: HorizonFogMatch;
+}
+
+/**
+ * The production sky horizon per light state.
+ *
+ * Warm is the authored production gradient's y=0 stop (`sky.ts`); neutral is
+ * the C2 backdrop's first gradient stop, which the shared neutral enclosure
+ * samples at its base. The preview fog matches this value instead of the
+ * environment's fog tint, so distant fabric fades into the sky it is drawn in
+ * front of.
+ */
+export const PRODUCTION_SKY_HORIZON = {
+  warm: [204, 160, 150],
+  neutral: [234, 226, 206],
+} as const satisfies Record<'warm' | 'neutral', RgbTriplet>;
+
+const srgbToLinearChannel = (value: number): number =>
+  value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+
+/** Converts an authored 0–255 sRGB triplet to the linear values the fog pass uses. */
+export function srgbToLinear(rgb: RgbTriplet): RgbTriplet {
+  return [srgbToLinearChannel(rgb[0] / 255), srgbToLinearChannel(rgb[1] / 255), srgbToLinearChannel(rgb[2] / 255)];
+}
+
+function horizonFogMatch(horizon: RgbTriplet): HorizonFogMatch {
+  return { horizon, tint: srgbToLinear(horizon), ambientIntensity: 0.1 };
 }
 
 /**
@@ -133,6 +183,52 @@ export const target45Preset: ProductionPreset = {
 };
 
 /**
+ * The id of the evaluation-only production preset.
+ *
+ * Exported so the production water response can key off the exact same value
+ * without duplicating a string literal. The preset is never the shipped
+ * default; it exists to measure the suspected SSAO, fog/light and water causes
+ * against the shipped rendering at matched cameras.
+ */
+export const PRODUCTION_EVALUATION_PRESET_ID = 'production45';
+
+/**
+ * Evaluation-only combination: `target45` render gating plus an evaluation
+ * water response in `integration/water.ts`.
+ *
+ * The render knobs are exactly `target45` (8 lights, fog 0.35/8 spot-only, no
+ * SSAO, TAA 0.75, bloom, shadows 2048), so the comparison isolates the shipped
+ * preset against the measured 45 fps proposal. The water response is keyed by
+ * this preset id in `water.ts`: it lowers the emissive floor and the horizontal
+ * band contrast so the canal stops reading as corrugated. It is not a separate
+ * renderer, and it adds no draw call.
+ */
+export const production45Preset: ProductionPreset = {
+  id: PRODUCTION_EVALUATION_PRESET_ID,
+  label: 'Production 45 fps evaluation (target45 + horizon fog + water response)',
+  summary:
+    '8 lights, fog 0.35/8 spot-only, horizon-matched fog, no SSAO, TAA 0.75, bloom, shadows 2048, dark-water response.',
+  realLights: target45Preset.realLights,
+  volumetricFog: { ...target45Preset.volumetricFog },
+  ssao: { ...target45Preset.ssao },
+  taa: { ...target45Preset.taa },
+  bloom: { ...target45Preset.bloom },
+  sunShadows: { ...target45Preset.sunShadows },
+  batching: { ...target45Preset.batching },
+  horizonFog: {
+    warm: horizonFogMatch(PRODUCTION_SKY_HORIZON.warm),
+    neutral: horizonFogMatch(PRODUCTION_SKY_HORIZON.neutral),
+  },
+  expected: {
+    gpuMsDelta: target45Preset.expected.gpuMsDelta,
+    source:
+      'Same measured render-gating range as target45 (perf.json sections.profile, 2026-12-04). ' +
+      'The evaluation water response changes one 128² emissive map and its intensity, not geometry, ' +
+      'draw calls, or pass count, so it adds no measurable GPU delta.',
+  },
+};
+
+/**
  * `target45` plus one reserve knob: TAA render scale 0.75 → 0.6.
  *
  * Not a default. The research measured ≈1.8 ms for this change
@@ -158,13 +254,17 @@ export const leanReservePreset: ProductionPreset = {
   },
 };
 
-/** Preview presets a route may select by id. Only `target45` is wired today. */
-export const productionPresets = Object.freeze({ target45: target45Preset });
+/** Preview presets a route may select by id. Production45 is evaluation-only. */
+export const productionPresets = Object.freeze({
+  target45: target45Preset,
+  [PRODUCTION_EVALUATION_PRESET_ID]: production45Preset,
+});
 
 export type ProductionPresetId = keyof typeof productionPresets;
 
 /**
- * The reversible preview flag: `?city2&source=production&preset=target45`.
+ * The reversible preview flag: `?city2&source=production&preset=target45`
+ * (or `preset=production45` for the evaluation-only combination).
  *
  * Returns `null` for every other source, an unknown id, or no id, so the C2
  * slice, the `place` before-state, the primary page, and unflagged production
@@ -189,6 +289,8 @@ export interface AppliedPresetSettings {
     readonly localSpotLights: boolean;
   };
   readonly ssao: { readonly type: 'lighting' | 'none'; readonly scale: number };
+  /** Horizon-matched fog applied by this evaluation preset, or `null` when omitted. */
+  readonly horizonFog: HorizonFogMatch | null;
 }
 
 /** Runtime render state, read from the public Stage surface for verification. */
@@ -199,6 +301,14 @@ export interface ProductionRenderSettings {
   readonly taa: { readonly enabled: boolean; readonly renderScale: number; readonly sharpness: number };
   readonly bloom: { readonly enabled: boolean; readonly intensity: number };
   readonly sunShadows: { readonly enabled: boolean };
+}
+
+/** The minimal `Color` surface the fog response reads and writes; `Color` satisfies it. */
+export interface ColorSink {
+  r: number;
+  g: number;
+  b: number;
+  set(r: number, g: number, b: number): void;
 }
 
 /**
@@ -217,6 +327,10 @@ export interface ProductionRenderTarget {
       steps: number;
       localOmniLights: boolean;
       localSpotLights: boolean;
+      /** Present on the real Stage; the horizon-fog response writes these. */
+      readonly tint?: ColorSink;
+      readonly ambientColor?: ColorSink;
+      ambientIntensity?: number;
     };
     readonly ssao: { type: string; scale: number };
     readonly taa: { enabled: boolean };
@@ -225,10 +339,17 @@ export interface ProductionRenderTarget {
     update(): void;
   };
   readonly sun: { readonly light: { castShadows: boolean } | null | undefined };
+  /** Present on the real Stage; the preset reads only the active time state. */
+  readonly env?: { readonly time: string };
+  /** Present on the real Stage; re-asserts the fog after a Stage environment rewrite. */
+  onUpdate?(listener: (dt: number) => void): void;
 }
 
 /** The runtime knobs `applyProductionPreset` owns, derived from the preset. */
-export function appliedPresetSettings(preset: ProductionPreset): AppliedPresetSettings {
+export function appliedPresetSettings(
+  preset: ProductionPreset,
+  time: string | undefined = 'dusk',
+): AppliedPresetSettings {
   return {
     id: preset.id,
     realLights: preset.realLights,
@@ -241,7 +362,15 @@ export function appliedPresetSettings(preset: ProductionPreset): AppliedPresetSe
       localSpotLights: true,
     },
     ssao: { type: preset.ssao.type, scale: preset.ssao.scale },
+    horizonFog: preset.horizonFog === undefined ? null : horizonFogForTime(preset.horizonFog, time),
   };
+}
+
+/** The horizon-fog values for the active Stage time; morning/night stay unmatched. */
+function horizonFogForTime(fog: HorizonFog, time: string | undefined): HorizonFogMatch | null {
+  if (time === 'dusk') return fog.warm;
+  if (time === 'midday') return fog.neutral;
+  return null;
 }
 
 /**
@@ -253,7 +382,7 @@ export function appliedPresetSettings(preset: ProductionPreset): AppliedPresetSe
  * either duplicate Stage ownership or drift the unflagged look.
  */
 export function applyProductionPreset(target: ProductionRenderTarget, preset: ProductionPreset): AppliedPresetSettings {
-  const applied = appliedPresetSettings(preset);
+  const applied = appliedPresetSettings(preset, target.env?.time);
   target.lamps.setBudget(applied.realLights);
   const fog = target.frame.volumetricFog;
   fog.enabled = applied.volumetricFog.enabled;
@@ -261,6 +390,43 @@ export function applyProductionPreset(target: ProductionRenderTarget, preset: Pr
   fog.steps = applied.volumetricFog.steps;
   fog.localOmniLights = applied.volumetricFog.localOmniLights;
   fog.localSpotLights = applied.volumetricFog.localSpotLights;
+  const applyHorizonFog = (match: HorizonFogMatch): void => {
+    let changed = false;
+    const tint = fog.tint;
+    if (
+      tint !== undefined &&
+      (Math.abs(tint.r - match.tint[0]) > 1e-4 ||
+        Math.abs(tint.g - match.tint[1]) > 1e-4 ||
+        Math.abs(tint.b - match.tint[2]) > 1e-4)
+    ) {
+      tint.set(...match.tint);
+      changed = true;
+    }
+    const ambient = fog.ambientColor;
+    if (
+      ambient !== undefined &&
+      (Math.abs(ambient.r - match.tint[0]) > 1e-4 ||
+        Math.abs(ambient.g - match.tint[1]) > 1e-4 ||
+        Math.abs(ambient.b - match.tint[2]) > 1e-4)
+    ) {
+      ambient.set(...match.tint);
+      changed = true;
+    }
+    if (fog.ambientIntensity !== undefined && Math.abs(fog.ambientIntensity - match.ambientIntensity) > 1e-4) {
+      fog.ambientIntensity = match.ambientIntensity;
+      changed = true;
+    }
+    // The frame copies effect values into their passes only on `update()`.
+    if (changed) target.frame.update();
+  };
+  const horizonFog = applied.horizonFog;
+  if (horizonFog !== null) {
+    applyHorizonFog(horizonFog);
+    // Stage rewrites the fog tint from its environment on the first frame (and
+    // on any later environment change), so the evaluation response re-asserts
+    // itself exactly like the production grading offset does.
+    target.onUpdate?.(() => applyHorizonFog(horizonFog));
+  }
   target.frame.ssao.type = applied.ssao.type;
   target.frame.ssao.scale = applied.ssao.scale;
   target.frame.update();
@@ -322,6 +488,7 @@ const KNOBS: ReadonlyArray<{
   { knob: 'sunShadows.enabled', value: (preset) => preset.sunShadows.enabled },
   { knob: 'sunShadows.resolution', value: (preset) => preset.sunShadows.resolution },
   { knob: 'batching.enabled', value: (preset) => preset.batching.enabled },
+  { knob: 'horizonFog', value: (preset) => (preset.horizonFog === undefined ? 'none' : 'matched') },
 ];
 
 /** Changed knobs from `from` to `to`, in the stable order above. */

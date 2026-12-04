@@ -18,7 +18,10 @@
  *   along the primary street's south edge) using only the shared C2 material
  *   keys. Geometry stays inside the plan bounds, clear of water, sites,
  *   crossings and the tower approach, and leaves a 1.6 m circulation strip in
- *   front of every frontage face and between the market stalls.
+ *   front of every frontage face and between the market stalls. In the composed
+ *   plan a low planted edge closes the reserved café terrace's lane side,
+ *   outside the café site, so the strip reads as a furnished room without ever
+ *   blocking a grown café.
  * - The same builder adds the plaza's low planted edge (two hedge runs along
  *   z 14.35..14.75 with a fountain-approach gap and a canal-walk opening) and
  *   three low planting beds between the market row and the fountain, so the
@@ -501,6 +504,20 @@ function chalkboardParts(x: number, z: number): Part[] {
   ];
 }
 
+/**
+ * Two stacked service crates and a small painted-wood water crock at the café
+ * terrace's street corner. They are the human-scale clutter of a working
+ * terrace, not a sign, and stay below the table top so the furniture reads
+ * first.
+ */
+function cafeCrateParts(x: number, z: number): Part[] {
+  return [
+    { key: 'timber', x, z, w: 0.46, d: 0.4, h: 0.26, y: 0 },
+    { key: 'timber', x: x - 0.02, z: z - 0.02, w: 0.4, d: 0.34, h: 0.24, y: 0.26 },
+    { key: 'paintedWood', x: x + 0.04, z: z + 0.02, w: 0.24, d: 0.22, h: 0.2, y: 0.5 },
+  ];
+}
+
 function picnicTableParts(x: number, z: number): Part[] {
   return [
     { key: 'timber', x, z, w: 1.5, d: 0.7, h: 0.06, y: 0.68 },
@@ -978,8 +995,10 @@ const INNER_PLAZA_EDGE_CLUSTERS: readonly ClusterSource[] = INNER_PLAZA_HEDGE_RU
  * comparison plans; the composed table below carries the inner-district
  * market and pocket layout.
  *
- * - the café's east frontage gets a slim table, two slim chairs, a blank board
- *   and two planters, leaving the entrance approach on the west side open;
+ * - the café's east frontage gets a slim table, two slim chairs, a blank board,
+ *   two planters and a crate stack, leaving the entrance approach on the west
+ *   side open; the composed plan adds a low planted edge along the reserved
+ *   terrace's lane side;
  * - the corner-pocket fountain gets a bench row facing the water and planters
  *   on the room's south edge;
  * - the promenade gets a bench facing the canal and a planter beside the
@@ -1005,6 +1024,7 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
       ...chalkboardParts(0.45, 0.1),
       ...planterParts(-1.3, -0.55, 0.9),
       ...planterParts(-1.35, 0.55, 0.75),
+      ...cafeCrateParts(1.0, -0.3),
     ],
   },
   {
@@ -1103,7 +1123,21 @@ const INNER_CLUSTER_TABLE: readonly ClusterSource[] = [
       ...chalkboardParts(0.45, 0.1),
       ...planterParts(-1.3, -0.55, 0.9),
       ...planterParts(-1.35, 0.55, 0.75),
+      ...cafeCrateParts(1.0, -0.3),
     ],
+  },
+  {
+    // A low planted edge in the 0.7 m sliver between the reserved terrace and
+    // the side lane. It stands outside the café site (x > 3.50) and outside the
+    // 1.6 m frontage band, so a grown café never intersects it and the frontage
+    // walk stays clear. It turns the bare strip beside the café into a room.
+    id: 'dressing-cafe-terrace-edge',
+    reason: 'cafe-terrace',
+    x: 3.72,
+    z: -2.15,
+    // Local +x runs north: the run closes the terrace's lane side.
+    yaw: 90,
+    parts: hedgeRunParts(4.5),
   },
   {
     id: 'dressing-fountain-pocket',

@@ -9,11 +9,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { builtMeshProblems } from '../contract';
+import { PRODUCTION_SKY_HORIZON } from '../performance/presets';
 import {
   SKY_ENCLOSURE,
   WARM_SKY_TEXTURE_HEIGHT,
   WARM_SKY_TEXTURE_WIDTH,
   buildBackdropEnclosure,
+  productionSkyHorizon,
   usesProductionWarmBackdrop,
   warmSkyRgbAtHeight,
   warmSkyRgbAtV,
@@ -120,6 +122,12 @@ describe('production warm gradient', () => {
     const zenith = warmSkyRgbAtHeight(85);
     expect(zenith[2]).toBeGreaterThan(zenith[0] + 30);
     expect(zenith[0]).toBeLessThan(horizon[0]);
+  });
+
+  it('exposes the exact horizon the preview fog must match', () => {
+    expect(productionSkyHorizon('warm')).toEqual(warmSkyRgbAtHeight(0));
+    expect(productionSkyHorizon('neutral')).toEqual(PRODUCTION_SKY_HORIZON.neutral);
+    expect(productionSkyHorizon('warm')).toEqual(PRODUCTION_SKY_HORIZON.warm);
   });
 
   it('is continuous in height, with no step at the fog/horizon boundary', () => {

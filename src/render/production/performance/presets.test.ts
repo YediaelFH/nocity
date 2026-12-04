@@ -1,7 +1,20 @@
 // Production perf: measured quality presets
 import { describe, expect, it } from 'vitest';
 import { PRODUCTION_BUDGET } from '../perf';
-import { diffPreset, leanReservePreset, shippedProductionPreset, summarizePreset, target45Preset } from './presets';
+import {
+  PRODUCTION_EVALUATION_PRESET_ID,
+  PRODUCTION_SKY_HORIZON,
+  diffPreset,
+  leanReservePreset,
+  previewPresetFor,
+  production45Preset,
+  productionPresets,
+  shippedProductionPreset,
+  srgbToLinear,
+  summarizePreset,
+  target45Preset,
+} from './presets';
+import { productionSkyHorizon, warmSkyRgbAtHeight } from '../integration/sky';
 
 describe('target45Preset', () => {
   it('keeps the visual-contract items: TAA 0.75, bloom, sun shadows', () => {
@@ -26,6 +39,50 @@ describe('target45Preset', () => {
       localOmniLights: false,
     });
     expect(target45Preset.ssao.type).toBe('none');
+  });
+});
+
+describe('production45Preset', () => {
+  it('keeps the target45 render gating and adds only the horizon fog response', () => {
+    expect(diffPreset(target45Preset, production45Preset)).toEqual([
+      { knob: 'horizonFog', from: 'none', to: 'matched' },
+    ]);
+    expect(production45Preset.id).toBe(PRODUCTION_EVALUATION_PRESET_ID);
+    expect(production45Preset.id).toBe('production45');
+  });
+
+  it('matches each light state fog to the authored sky horizon', () => {
+    const fog = production45Preset.horizonFog;
+    expect(fog).toBeDefined();
+    if (fog === undefined) return;
+    expect(fog.warm.horizon).toEqual(warmSkyRgbAtHeight(0));
+    expect(fog.warm.horizon).toEqual(PRODUCTION_SKY_HORIZON.warm);
+    expect(fog.neutral.horizon).toEqual(productionSkyHorizon('neutral'));
+    expect(fog.warm.tint).toEqual(srgbToLinear(PRODUCTION_SKY_HORIZON.warm));
+    expect(fog.neutral.tint).toEqual(srgbToLinear(PRODUCTION_SKY_HORIZON.neutral));
+    // Linear conversion darkens the authored byte values, never brightens them.
+    const warmTint = fog.warm.tint;
+    const neutralTint = fog.neutral.tint;
+    for (let channel = 0; channel < 3; channel++) {
+      expect(warmTint[channel]).toBeLessThanOrEqual((PRODUCTION_SKY_HORIZON.warm[channel] ?? 0) / 255);
+      expect(neutralTint[channel]).toBeLessThanOrEqual((PRODUCTION_SKY_HORIZON.neutral[channel] ?? 0) / 255);
+    }
+  });
+
+  it('is selectable only through the production preview and is not a default', () => {
+    expect(productionPresets[PRODUCTION_EVALUATION_PRESET_ID]).toBe(production45Preset);
+    expect(previewPresetFor('production', 'production45')).toBe(production45Preset);
+    for (const source of ['auto', 'place', 'c2']) {
+      expect(previewPresetFor(source, 'production45')).toBeNull();
+    }
+    expect(Object.hasOwn(productionPresets, 'shipped')).toBe(false);
+    expect(Object.hasOwn(productionPresets, 'leanReserve')).toBe(false);
+  });
+
+  it('summarizes the same render gating under its own id', () => {
+    expect(summarizePreset(production45Preset)).toBe(
+      'production45: 8 lights, fog 0.35/8 spot-only, no SSAO, TAA 0.75, bloom, shadows 2048',
+    );
   });
 });
 

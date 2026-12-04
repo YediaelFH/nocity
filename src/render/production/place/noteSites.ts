@@ -9,11 +9,13 @@
  *
  * Growth uses only the existing `GROWTH` hooks from `../contract`. The café may
  * extend one bay east and the apartment may gain two storeys; every other
- * promoted frontage keeps its authored footprint.
+ * promoted frontage keeps its authored footprint. Each grown footprint is
+ * clamped to, and then asserted against, the authored site rect, so the site
+ * rect — not a comment — is the hard envelope.
  */
 import { fnv1a32 } from '../../../core/hash';
-import { GROWTH } from '../contract';
-import type { BuildingSpec, PlacePlan } from '../contract';
+import { BAY_WIDTH, GROWTH } from '../contract';
+import type { BuildingSpec, PlacePlan, SiteSpec } from '../contract';
 
 /** What kind of existing mass a note site claims. */
 export type NoteSiteKind = 'cafe' | 'apartment' | 'frontage';
@@ -69,16 +71,68 @@ export interface NotePlacement {
 /**
  * Growth caps chosen for the real footprints.
  *
- * Café: the east edge starts at x 3.5 and `right-neighbour` starts at x 7, so
- * one 2.8 m bay lands at 6.3 and a second would reach 9.1 through the neighbour.
- * Apartment: two storeys take the 11.4 m ridge to exactly the pinned 17 m
- * landmark crown, so a taller note would break the reviewed skyline.
+ * Café: the authored mass now spans x -3.5..0.7 and the site rect is the full
+ * x -3.5..3.5 growth envelope, so the 2.8 m strip x 0.7..3.5 is a reserved
+ * terrace. One 2.8 m bay fills it exactly, leaving the site and the side lane
+ * (x 4.2..6.8) alone; a second bay would leave the site and reach the
+ * `right-neighbour`. Apartment: two storeys take the 11.4 m ridge to exactly the
+ * pinned 17 m landmark crown, so a taller note would break the reviewed skyline.
+ *
+ * These caps are exported for the growth-envelope property: its stage counts
+ * and the documented-cap test derive from them instead of hard-coding 1 and 2.
  */
-const CAFE_BAY_CAP = 1;
-const APARTMENT_STOREY_CAP = 2;
+export const CAFE_BAY_CAP = 1;
+export const APARTMENT_STOREY_CAP = 2;
+
+/** Tolerance for whole-bay arithmetic against authored site edges. */
+const SITE_EPS = 1e-6;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/** Axis-aligned footprint rect of a mass; the same convention as the plan. */
+function footprintRect(spec: BuildingSpec): { x0: number; z0: number; x1: number; z1: number } {
+  return {
+    x0: spec.x - spec.width / 2,
+    z0: spec.z - spec.depth / 2,
+    x1: spec.x + spec.width / 2,
+    z1: spec.z + spec.depth / 2,
+  };
+}
+
+/**
+ * Whole bays that keep a frontage footprint inside its authored site rect.
+ *
+ * Growth pins the edge opposite `grow`, so the available run is measured from
+ * that pinned edge to the matching site edge. The design cap still applies; this
+ * is the structural hard limit behind it. If the base mass already exceeds the
+ * site, the clamp returns 0 and `assertInsideSite` fails loudly instead of
+ * clipping geometry.
+ */
+function baysInsideSite(mass: BuildingSpec, site: SiteSpec, bays: number): number {
+  if (bays <= 0) return 0;
+  const direction = mass.grow === 'west' ? -1 : 1;
+  const pinned = direction > 0 ? mass.x - mass.width / 2 : mass.x + mass.width / 2;
+  const limit = direction > 0 ? site.x1 : site.x0;
+  const available = (limit - pinned) * direction - mass.width;
+  return clamp(Math.floor(available / BAY_WIDTH + SITE_EPS), 0, bays);
+}
+
+/** Loud site-envelope check: growth may fill the site, never leave it. */
+function assertInsideSite(spec: BuildingSpec, site: SiteSpec): void {
+  const rect = footprintRect(spec);
+  const inside =
+    rect.x0 >= site.x0 - SITE_EPS &&
+    rect.x1 <= site.x1 + SITE_EPS &&
+    rect.z0 >= site.z0 - SITE_EPS &&
+    rect.z1 <= site.z1 + SITE_EPS;
+  if (!inside) {
+    throw new Error(
+      `noteBuildingSpec: "${spec.id}" footprint [${rect.x0}, ${rect.z0}, ${rect.x1}, ${rect.z1}] ` +
+        `exceeds site "${site.key}" [${site.x0}, ${site.z0}, ${site.x1}, ${site.z1}]`,
+    );
+  }
 }
 
 function growthFor(kind: NoteSiteKind, floors: number): { bays: number; storeys: number } {
@@ -139,13 +193,22 @@ function copyMass(mass: BuildingSpec): BuildingSpec {
  * `plan.background`, then deep-copied. The result keeps the template's own
  * footprint, style, roof, height, ridge, floors, features and setback, takes its
  * id from the thread and its palette/accent from the seed, and drops `site`
- * (a note replaces a mass instead of claiming a reserved site). Growth is
- * applied last through the contract hook.
+ * (a note replaces a mass instead of claiming a reserved site).
+ *
+ * Growth is applied last through the contract hook, and the site rect found by
+ * `placement.siteKey` is the hard envelope: frontage bays are clamped to whole
+ * bays that fit inside it, then the grown footprint is asserted inside it. The
+ * café therefore fills its reserved 2.8 m terrace strip with one bay and stops
+ * exactly at the site edge instead of reaching the side lane.
  */
 export function noteBuildingSpec(plan: PlacePlan, placement: NotePlacement): BuildingSpec {
   const mass = [...plan.buildings, ...plan.background].find((spec) => spec.id === placement.massId);
   if (mass === undefined) {
     throw new Error(`noteBuildingSpec: no plan mass with id "${placement.massId}"`);
+  }
+  const site = plan.sites.find((candidate) => candidate.key === placement.siteKey);
+  if (site === undefined) {
+    throw new Error(`noteBuildingSpec: no plan site with key "${placement.siteKey}"`);
   }
 
   const spec = copyMass(mass);
@@ -161,10 +224,15 @@ export function noteBuildingSpec(plan: PlacePlan, placement: NotePlacement): Bui
 
   if (placement.kind === 'cafe') {
     spec.grow = 'east';
-    return GROWTH.extendFrontage(spec, placement.bays);
+    const grown = GROWTH.extendFrontage(spec, baysInsideSite(spec, site, placement.bays));
+    assertInsideSite(grown, site);
+    return grown;
   }
   if (placement.kind === 'apartment') {
-    return GROWTH.addStoreys(spec, placement.storeys);
+    const grown = GROWTH.addStoreys(spec, placement.storeys);
+    assertInsideSite(grown, site);
+    return grown;
   }
+  assertInsideSite(spec, site);
   return spec;
 }

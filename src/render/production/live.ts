@@ -47,6 +47,55 @@ export interface LiveSnapshot {
   unreadable: number;
 }
 
+type CommitmentOutcome = 'added' | 'updated' | 'unchanged' | 'failed' | 'unplaced';
+
+interface CommitmentResult {
+  outcome: CommitmentOutcome;
+  placement: NotePlacement | null;
+}
+
+interface CommitmentFeedback {
+  text: string;
+  /** A real scene change happened, so acknowledge the building and replace the status line. */
+  acknowledge: boolean;
+}
+
+/** The place name used by the status line and the note-panel confirmation. */
+function placeName(kind: NotePlacement['kind']): string {
+  if (kind === 'cafe') return 'café';
+  if (kind === 'apartment') return 'apartment';
+  return 'street frontage';
+}
+
+/** What changed for an updated form, in the same vocabulary as the site. */
+function growthName(kind: NotePlacement['kind']): string {
+  if (kind === 'cafe') return 'café frontage widened';
+  if (kind === 'apartment') return 'apartment raised';
+  return `${placeName(kind)} updated`;
+}
+
+/**
+ * Human confirmation for one committed entry, or null when the commit made no
+ * city change worth naming. A Save names the placed form; an updated
+ * continuation names the growth; a capped continuation still confirms the save
+ * in the panel but does not claim the scene changed.
+ */
+function commitmentFeedback(entry: Entry, result: CommitmentResult): CommitmentFeedback | null {
+  const placement = result.placement;
+  if (placement === null) return null;
+  if (entry.event === 'start') {
+    if (result.outcome !== 'added') return null;
+    return { text: `Saved · ${placeName(placement.kind)} placed`, acknowledge: true };
+  }
+  if (result.outcome === 'updated') {
+    return { text: `Follow-up added · ${growthName(placement.kind)}`, acknowledge: true };
+  }
+  if (result.outcome === 'unchanged') {
+    return { text: `Follow-up added · ${placeName(placement.kind)} saved`, acknowledge: false };
+  }
+  return null;
+}
+
 /**
  * Reads the live projection snapshot without opening a write transaction.
  *
@@ -108,10 +157,17 @@ export async function createProductionLivePage(
     options.onStatus(line);
   };
 
-  /** Recompute placements, add new threads, and evolve only bound stages. */
-  const applyPlacements = (): void => {
+  /**
+   * Recompute placements, add new threads, and evolve only bound stages.
+   *
+   * With `focusThread`, returns what happened to that one thread so the caller
+   * can acknowledge a real city change and report a specific status line.
+   */
+  const applyPlacements = (focusThread?: string): CommitmentResult | null => {
     const scene = handle;
-    if (scene === null) return;
+    if (scene === null) return null;
+    const isFocus = (threadId: string): boolean => focusThread === threadId;
+    let focus: CommitmentResult | null = null;
     const merged = mergeCommittedEntries(baselineEntries, buffered);
     const live = placementsForEntries(merged);
     unplaced = live.unplaced;
@@ -125,14 +181,17 @@ export async function createProductionLivePage(
         if (scene.addNote(placement)) {
           bound.set(placement.threadId, placement);
           next.push(placement);
+          if (isFocus(placement.threadId)) focus = { outcome: 'added', placement };
         } else {
           failedAdds += 1;
+          if (isFocus(placement.threadId)) focus = { outcome: 'failed', placement: null };
         }
         continue;
       }
       if (!stageChanged(previous, placement)) {
         // Capped or no-growth follow-up: saved history, same building.
         next.push(previous);
+        if (isFocus(placement.threadId)) focus = { outcome: 'unchanged', placement: previous };
         continue;
       }
       const result = scene.updateNote(placement);
@@ -140,21 +199,43 @@ export async function createProductionLivePage(
         bound.set(placement.threadId, placement);
         failedUpdates.delete(placement.threadId);
         next.push(placement);
+        if (isFocus(placement.threadId)) {
+          focus = { outcome: result === 'updated' ? 'updated' : 'unchanged', placement };
+        }
       } else {
         if (result === 'failed') failedUpdates.add(placement.threadId);
         // The visible stage did not change; do not publish the planned one.
         next.push(previous);
+        if (isFocus(placement.threadId)) focus = { outcome: 'failed', placement: previous };
       }
     }
     currentPlacements = next;
     report();
+    if (focusThread !== undefined && focus === null) {
+      // No site, or an already-attempted placement: keep the saved history.
+      focus = { outcome: 'unplaced', placement: null };
+    }
+    return focus;
   };
 
   // Register before the first await so a Save during loading is retained. The
   // controller replays entries committed before this listener too.
   options.thoughts.onCommitted((entry) => {
     buffered = mergeCommittedEntries(buffered, [entry]);
-    if (sceneReady) applyPlacements();
+    if (!sceneReady) return;
+    const scene = handle;
+    if (scene === null) return;
+    const result = applyPlacements(entry.thread);
+    if (result === null) return;
+    const feedback = commitmentFeedback(entry, result);
+    if (feedback === null) return;
+    // The panel may already have shown its fallback; supply the site-aware
+    // line before the caller displays its own confirmation when possible.
+    options.thoughts.noteFeedback?.(entry.id, feedback.text);
+    if (feedback.acknowledge) {
+      scene.acknowledgeNote(entry.thread);
+      options.onStatus?.(feedback.text);
+    }
   });
 
   try {

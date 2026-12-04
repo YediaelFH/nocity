@@ -167,6 +167,54 @@ describe('facadeKit mass and openings', () => {
     }
   });
 
+  it('gives inhabited side walls a ground opening and a second upper window', () => {
+    const sideGlass = (builder: RecordingBuilder, d: DerivedBuilding, sx: number, upper: boolean) => {
+      const halfWidth = d.footprint.width / 2;
+      const zc = -d.footprint.depth / 2;
+      const groundTop = GROUND + d.groundFloorHeight;
+      return builder.calls.filter(
+        (call) =>
+          call.method === 'quadUv' &&
+          call.key === 'glass' &&
+          call.points.every((point) => Math.abs(point[0] - sx * halfWidth) < 0.12) &&
+          call.points.every((point) => Math.abs(point[2] - zc) <= d.footprint.depth / 2) &&
+          call.points.every((point) => (upper ? point[1] > groundTop : point[1] < groundTop)),
+      );
+    };
+
+    const cafeSpecValue = cafeSpec();
+    const cafe = build(cafeSpecValue);
+    for (const sx of [-1, 1]) {
+      // One preserved centred window per upper floor plus the new second one.
+      expect(sideGlass(cafe.builder, cafe.d, sx, true)).toHaveLength(2 * (cafe.d.floors - 1));
+      expect(sideGlass(cafe.builder, cafe.d, sx, false)).toHaveLength(1);
+    }
+
+    const warehouseSpecValue = grammarSpec('warehouse', []);
+    const warehouse = build(warehouseSpecValue);
+    for (const sx of [-1, 1]) {
+      // Utility styles keep one upper window and a solid service door.
+      expect(sideGlass(warehouse.builder, warehouse.d, sx, true)).toHaveLength(warehouse.d.floors - 1);
+      expect(sideGlass(warehouse.builder, warehouse.d, sx, false)).toHaveLength(0);
+    }
+
+    // The extra openings stay inside the shared derived envelope.
+    for (const [spec, built] of [
+      [cafeSpecValue, cafe],
+      [warehouseSpecValue, warehouse],
+    ] as const) {
+      const envelope = specEnvelope(spec);
+      for (const [x, y, z] of built.builder.vertices()) {
+        expect(x).toBeGreaterThanOrEqual(envelope.min[0] - 0.02);
+        expect(x).toBeLessThanOrEqual(envelope.max[0] + 0.02);
+        expect(y).toBeGreaterThanOrEqual(envelope.min[1] + GROUND - 0.02);
+        expect(y).toBeLessThanOrEqual(envelope.max[1] + GROUND + 0.02);
+        expect(z).toBeGreaterThanOrEqual(envelope.min[2] - 0.02);
+        expect(z).toBeLessThanOrEqual(envelope.max[2] + 0.02);
+      }
+    }
+  });
+
   it('makes the awning sag accelerate toward the hem (convex, not linear)', () => {
     const { builder } = build(cafeSpec());
     const samples: { u: number; t: number; y: number }[] = [];

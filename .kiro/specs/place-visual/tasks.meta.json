@@ -1,0 +1,65 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "5.27 Prepare promotion of the production live route to the default root": [
+      {
+        "executionId": "f7cac60e-ba5a-42d4-96e1-390baf3880f1",
+        "chatSessionId": "sess_96f33f85-d40b-4142-a956-8af6520bc757",
+        "timestamp": 1796397304762
+      },
+      {
+        "executionId": "f7cac60e-ba5a-42d4-96e1-390baf3880f1",
+        "chatSessionId": "sess_96f33f85-d40b-4142-a956-8af6520bc757",
+        "timestamp": 1796397307348
+      }
+    ],
+    "5.29 Reserve the café terrace and enforce the growth envelope": [
+      {
+        "executionId": "3f94b28b-014f-4119-a79e-ea34b232ab26",
+        "chatSessionId": "sess_48dd500a-1577-4c95-bf52-1edea7b25f73",
+        "timestamp": 1796397448100
+      },
+      {
+        "executionId": "3f94b28b-014f-4119-a79e-ea34b232ab26",
+        "chatSessionId": "sess_48dd500a-1577-4c95-bf52-1edea7b25f73",
+        "timestamp": 1796397450475
+      }
+    ],
+    "5.32 Evaluate production rendering settings at matched cameras": [
+      {
+        "executionId": "3f94b28b-014f-4119-a79e-ea34b232ab26",
+        "chatSessionId": "sess_48dd500a-1577-4c95-bf52-1edea7b25f73",
+        "timestamp": 1796397454418
+      },
+      {
+        "executionId": "3f94b28b-014f-4119-a79e-ea34b232ab26",
+        "chatSessionId": "sess_48dd500a-1577-4c95-bf52-1edea7b25f73",
+        "timestamp": 1796397456319
+      }
+    ],
+    "5.33 Acknowledge note creation and growth in the city and panel": [
+      {
+        "executionId": "3f94b28b-014f-4119-a79e-ea34b232ab26",
+        "chatSessionId": "sess_48dd500a-1577-4c95-bf52-1edea7b25f73",
+        "timestamp": 1796397458591
+      },
+      {
+        "executionId": "3f94b28b-014f-4119-a79e-ea34b232ab26",
+        "chatSessionId": "sess_48dd500a-1577-4c95-bf52-1edea7b25f73",
+        "timestamp": 1796397461064
+      }
+    ],
+    "5.28 Prove live and fixed preview composition parity": [
+      {
+        "executionId": "7c9e05f6-4443-46f4-b94a-c9ba52db3797",
+        "chatSessionId": "verification-only-5.28",
+        "timestamp": 1796397548773
+      },
+      {
+        "executionId": "7c9e05f6-4443-46f4-b94a-c9ba52db3797",
+        "chatSessionId": "verification-only-5.28",
+        "timestamp": 1796397548774
+      }
+    ]
+  }
+}

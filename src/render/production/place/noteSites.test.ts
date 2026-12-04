@@ -82,8 +82,15 @@ describe('NOTE_SITE_ORDER', () => {
         const massRect = rectOf(mass);
         expect(site!.x0).toBeCloseTo(massRect.x0, 6);
         expect(site!.z0).toBeCloseTo(massRect.z0, 6);
-        expect(site!.x1).toBeCloseTo(massRect.x1, 6);
         expect(site!.z1).toBeCloseTo(massRect.z1, 6);
+        if (definition.kind === 'cafe') {
+          // The café site keeps the full growth envelope: the built mass plus a
+          // reserved 2.8 m east terrace for exactly one whole bay.
+          expect(site!.x1).toBeCloseTo(massRect.x1 + 2.8, 6);
+          expect(massRect.x1).toBeCloseTo(0.7, 6);
+        } else {
+          expect(site!.x1).toBeCloseTo(massRect.x1, 6);
+        }
       }
     }
   });
@@ -213,9 +220,14 @@ describe('noteBuildingSpec', () => {
     expect(grown.id).toBe('cafe-thread');
     expect(grown.grow).toBe('east');
     expect(grown.width).toBeCloseTo(template.width + placement.bays * BAY_WIDTH, 6);
-    // West edge pinned, east edge grown; the neighbour's west face is x 7.
+    // West edge pinned, east edge grown exactly to the site's east edge; the
+    // reserved terrace is filled and the side lane west edge (x 4.2) is untouched.
     expect(grown.x - grown.width / 2).toBeCloseTo(template.x - template.width / 2, 6);
-    expect(grown.x + grown.width / 2).toBeLessThanOrEqual(7);
+    const cafeSite = plan.sites.find((site) => site.key === 'production:cafe')!;
+    expect(grown.x + grown.width / 2).toBeCloseTo(cafeSite.x1, 6);
+    expect(grown.x + grown.width / 2).toBeLessThanOrEqual(cafeSite.x1 + 1e-6);
+    expect(cafeSite.x1).toBeLessThanOrEqual(4.2 - 0.25);
+    expect(grown.entrance).toEqual(template.entrance);
     expect(grown.z).toBe(template.z);
     expect(grown.depth).toBe(template.depth);
     expect(grown.height).toBe(template.height);
@@ -226,6 +238,35 @@ describe('noteBuildingSpec', () => {
     expect(grown.style).toBe(template.style);
     expect(grown.roof).toBe(template.roof);
     expect(grown.site).toBeUndefined();
+  });
+
+  it('clamps café growth to the reserved terrace inside its site rect', () => {
+    const plan = buildPlacePlan();
+    const placement = assignNoteSites([{ threadId: 'terrace-thread', title: 'Terrace', floors: 6 }]).placements[0]!;
+    expect(placement.bays).toBe(1);
+
+    // A caller asking for more bays than the cap allows still stops at the site
+    // edge: the site rect is the hard envelope, then the cap is the design limit.
+    const forced = { ...placement, bays: 3 };
+    const grown = noteBuildingSpec(plan, forced);
+    const site = plan.sites.find((candidate) => candidate.key === 'production:cafe')!;
+    const rect = rectOf(grown);
+    expect(rect.x1).toBeCloseTo(site.x1, 6);
+    expect(rect.x0).toBeCloseTo(site.x0, 6);
+    expect(rect.x1).toBeLessThanOrEqual(site.x1 + EPS);
+    expect(grown.width).toBeCloseTo(4.2 + BAY_WIDTH, 6);
+  });
+
+  it('fails loudly instead of clipping a footprint that cannot fit its site', () => {
+    const plan = buildPlacePlan();
+    const placement = assignNoteSites([{ threadId: 'overflow-thread', title: 'Overflow', floors: 2 }]).placements[0]!;
+    const shrunk: PlacePlan = {
+      ...plan,
+      sites: plan.sites.map((site) =>
+        site.key === 'production:cafe' ? { ...site, x1: 0.6 } : site,
+      ),
+    };
+    expect(() => noteBuildingSpec(shrunk, placement)).toThrow(/exceeds site "production:cafe"/);
   });
 
   it('grows an apartment in place by storeys without moving its footprint', () => {

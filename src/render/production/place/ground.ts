@@ -8,9 +8,14 @@
  * Material rules:
  * - street / lane / courtyard / crossing  -> `stone` (dark setts)
  * - sidewalk / plaza / promenade / towpath -> `paving` (light paving)
- * - kerbs -> `stone`; drainage lines -> `metal`
+ * - drainage lines -> `metal`
  * No wood/soil/cloth/plant/trim materials and no per-tile alternation, so a
  * patch never reads as a checkerboard.
+ *
+ * Kerbs are built by `buildProductionKerbs`, not by `buildProductionGround`.
+ * They carry the `stone` mesh key like any other geometry, but the integration
+ * binds that group to its own mid-tone surface: the dark sett clone against
+ * light paving reads as a black seam at gameplay distance, not as a kerb.
  */
 import { MeshBuilder, bakeMeshes } from '../buildings/kit';
 import { PLATE } from '../../layout';
@@ -37,8 +42,24 @@ export const GROUND_MATERIAL: Readonly<Record<PlacePavingKind, MaterialKey>> = {
   towpath: 'paving',
 };
 
+/**
+ * Mesh key for kerb geometry. The integration binds the kerb mesh group to a
+ * mid-tone stone surface between the setts and the footway paving, so this key
+ * never resolves to the dark sett clone.
+ */
 export const GROUND_KERB_MATERIAL: MaterialKey = 'stone';
 export const GROUND_DRAIN_MATERIAL: MaterialKey = 'metal';
+
+/** Top of the public-space paving slab; court edge bands sit on it. */
+const PUBLIC_SPACE_TOP = PLATE + 0.006;
+
+/**
+ * Integrated-plan frontage passages whose paving kind does not imply a kerb
+ * (the café terrace is a plaza). They still get long-edge kerbs so the slot
+ * reads as a paved passage with a floor edge rather than a void; the street
+ * mouth stays flush with the footway.
+ */
+const PASSAGE_KERB_IDS: ReadonlySet<string> = new Set(['cafe-terrace']);
 
 export function groundMaterialFor(kind: PlacePavingKind): MaterialKey {
   return GROUND_MATERIAL[kind];
@@ -154,6 +175,8 @@ function addKerbs(b: MeshBuilder, plan: PlacePlan): void {
       kerbEdge(b, rect, 'west', PLATE + 0.04, crossings);
     } else if (patch.kind === 'towpath') {
       kerbEdge(b, rect, 'west', PLATE + 0.04, crossings);
+    } else if (PASSAGE_KERB_IDS.has(patch.id)) {
+      for (const edge of longEdges(rect)) kerbEdge(b, rect, edge, PLATE, crossings);
     }
   }
 }
@@ -179,22 +202,100 @@ function addDrains(b: MeshBuilder): void {
 function addPublicSpaces(b: MeshBuilder, plan: PlacePlan): void {
   for (const space of plan.publicSpaces) {
     const rect: Rect = space;
-    const top = PLATE + 0.006;
-    box(b, 'paving', rect, 0, top);
-    if (space.kind === 'court') {
-      const edge = 0.14;
-      const edgeTop = top + 0.014;
-      box(b, GROUND_KERB_MATERIAL, { x0: rect.x0, z0: rect.z0, x1: rect.x1, z1: rect.z0 + edge }, top, edgeTop);
-      box(b, GROUND_KERB_MATERIAL, { x0: rect.x0, z0: rect.z1 - edge, x1: rect.x1, z1: rect.z1 }, top, edgeTop);
-      box(b, GROUND_KERB_MATERIAL, { x0: rect.x0, z0: rect.z0, x1: rect.x0 + edge, z1: rect.z1 }, top, edgeTop);
-      box(b, GROUND_KERB_MATERIAL, { x0: rect.x1 - edge, z0: rect.z0, x1: rect.x1, z1: rect.z1 }, top, edgeTop);
-    }
+    box(b, 'paving', rect, 0, PUBLIC_SPACE_TOP);
   }
 }
 
 /**
- * Build all paving, kerbs and drains in world space, grouped by C2 material.
- * The integration owns the base plate; this function never emits one.
+ * The low stone edge ring around a court room. It sits on the court paving, so
+ * it belongs with the kerb group rather than with the paving slabs.
+ */
+function addCourtEdges(b: MeshBuilder, plan: PlacePlan): void {
+  const edge = 0.14;
+  const edgeTop = PUBLIC_SPACE_TOP + 0.014;
+  for (const space of plan.publicSpaces) {
+    if (space.kind !== 'court') continue;
+    const rect: Rect = space;
+    box(
+      b,
+      GROUND_KERB_MATERIAL,
+      { x0: rect.x0, z0: rect.z0, x1: rect.x1, z1: rect.z0 + edge },
+      PUBLIC_SPACE_TOP,
+      edgeTop,
+    );
+    box(
+      b,
+      GROUND_KERB_MATERIAL,
+      { x0: rect.x0, z0: rect.z1 - edge, x1: rect.x1, z1: rect.z1 },
+      PUBLIC_SPACE_TOP,
+      edgeTop,
+    );
+    box(
+      b,
+      GROUND_KERB_MATERIAL,
+      { x0: rect.x0, z0: rect.z0, x1: rect.x0 + edge, z1: rect.z1 },
+      PUBLIC_SPACE_TOP,
+      edgeTop,
+    );
+    box(
+      b,
+      GROUND_KERB_MATERIAL,
+      { x0: rect.x1 - edge, z0: rect.z0, x1: rect.x1, z1: rect.z1 },
+      PUBLIC_SPACE_TOP,
+      edgeTop,
+    );
+  }
+}
+
+/**
+ * The café's reserved 2.8 m strip is a future building footprint, so it gets a
+ * designed terrace read from paving only: two flush border bands on the open
+ * north (z = site.z0) and east (x = site.x1) edges, plus a matching inset
+ * course. Everything is 0.02 m proud, in the same `paving` material group, and
+ * inside the site rect; a grown café bay simply covers it. No prop or solid
+ * edge is created, so the growth envelope and entrance path are untouched.
+ */
+function addCafeTerraceBorder(b: MeshBuilder, plan: PlacePlan): void {
+  const patch = plan.ground.patches.find((entry) => entry.id === 'cafe-terrace');
+  const site = plan.sites.find((entry) => entry.key === 'production:cafe');
+  if (!patch || !site) return;
+  const top = PLATE + 0.02;
+  const thick = top - PLATE;
+  const width = 0.16;
+  const inset = 0.45;
+  const north = (z: number): void => {
+    b.box(
+      'paving',
+      [(patch.x0 + site.x1) / 2, (PLATE + top) / 2, z + width / 2],
+      [site.x1 - patch.x0, thick, width],
+    );
+  };
+  const east = (x: number): void => {
+    b.box('paving', [x - width / 2, (PLATE + top) / 2, (site.z0 + site.z1) / 2], [width, thick, site.z1 - site.z0]);
+  };
+  north(site.z0);
+  east(site.x1);
+  north(site.z0 + inset);
+  east(site.x1 - inset);
+}
+
+/**
+ * All kerb geometry as its own mesh group: street/lane/court edges cut at
+ * crossings, the promenade and towpath quay edges, the café passage edges, and
+ * the court room edge rings. `buildProductionGround` never emits kerbs, so an
+ * edge carries one strip and the integration binds it once.
+ */
+export function buildProductionKerbs(plan: PlacePlan): BuiltMesh[] {
+  const builder = new MeshBuilder();
+  addKerbs(builder, plan);
+  addCourtEdges(builder, plan);
+  return bakeMeshes(builder, { x: 0, z: 0, yaw: 0 });
+}
+
+/**
+ * Build all paving and drains in world space, grouped by C2 material. Kerbs are
+ * a separate group (`buildProductionKerbs`); the integration owns the base
+ * plate; this function never emits one.
  */
 export function buildProductionGround(plan: PlacePlan): BuiltMesh[] {
   const builder = new MeshBuilder();
@@ -210,9 +311,10 @@ export function buildProductionGround(plan: PlacePlan): BuiltMesh[] {
     box(builder, GROUND_MATERIAL[patch.kind], patch, 0, top);
   }
 
-  // Public rooms are paved even when they sit over a street patch. The mews
-  // court gets a stone edge; the service court stays a stone `ground.patch`.
+  // Public rooms are paved even when they sit over a street patch. The service
+  // court stays a stone `ground.patch`; the court edge ring is a kerb.
   addPublicSpaces(builder, plan);
+  addCafeTerraceBorder(builder, plan);
 
   // Streets declared separately from ground patches, deduped by footprint.
   for (const street of plan.streets) {
@@ -223,7 +325,6 @@ export function buildProductionGround(plan: PlacePlan): BuiltMesh[] {
     covered.add(footprintKey(street));
   }
 
-  addKerbs(builder, plan);
   addDrains(builder);
 
   return bakeMeshes(builder, { x: 0, z: 0, yaw: 0 });

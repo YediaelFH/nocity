@@ -78,6 +78,29 @@ describe('BACKGROUND_SPECS', () => {
       }
     }
   });
+
+  it('steps the near layer below the far layer so the rows read as depth', () => {
+    const byId = new Map(BACKGROUND_SPECS.map((spec) => [spec.id, spec]));
+    const heightsOf = (layer: { ids: readonly string[] }): number[] =>
+      layer.ids.map((id) => {
+        const spec = byId.get(id);
+        if (spec === undefined) throw new Error(`missing fabric spec ${id}`);
+        return spec.height;
+      });
+    const near = heightsOf(FABRIC_LAYERS[0]!);
+    const far = heightsOf(FABRIC_LAYERS[1]!);
+
+    // The near row is fully below the far row: the far roofs stay visible.
+    expect(Math.max(...near)).toBeLessThan(Math.min(...far));
+    for (const heights of [near, far]) {
+      expect(new Set(heights).size).toBeGreaterThanOrEqual(3);
+      expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThanOrEqual(0.8);
+    }
+    for (const layer of FABRIC_LAYERS) {
+      const roofs = new Set(layer.ids.map((id) => byId.get(id)?.roof));
+      expect(roofs.size).toBeGreaterThanOrEqual(3);
+    }
+  });
 });
 
 describe('placeBackgroundRow', () => {

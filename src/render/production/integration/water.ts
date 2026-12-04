@@ -22,9 +22,30 @@ import type { GraphicsDevice, Mat4, Texture } from 'playcanvas';
 import { mulberry32 } from '../../../core/prng';
 import { canvasTexture } from '../../pixelTextures';
 import type { SliceLight } from '../../slice/c2/contract';
+import { PRODUCTION_EVALUATION_PRESET_ID } from '../performance/presets';
 
 /** The resolved plan sources that can reach the scene. */
 export type WaterSource = 'production' | 'place' | 'c2';
+
+/**
+ * Which water response the surface uses.
+ *
+ * `shipped` is the authored production material. `evaluation` is selected only
+ * by the `production45` preview preset and is not a default: it lowers the
+ * horizontal band contrast and the emissive intensity that made the canal read
+ * as corrugated in the matched-pose review.
+ */
+export type WaterResponse = 'shipped' | 'evaluation';
+
+/** Pure preset-id mapping, so the evaluation response is testable without a URL. */
+export function waterResponseForPreset(presetId: string | null | undefined): WaterResponse {
+  return presetId === PRODUCTION_EVALUATION_PRESET_ID ? 'evaluation' : 'shipped';
+}
+
+/** Reads the preview preset from a `location.search` string. */
+export function waterResponseFromSearch(search: string): WaterResponse {
+  return waterResponseForPreset(new URLSearchParams(search).get('preset'));
+}
 
 /**
  * Whether the scene should bind the production water material.
@@ -81,19 +102,29 @@ function blend(data: Uint8ClampedArray<ArrayBuffer>, x: number, y: number, color
  * horizontal glints are then blended in, which is what lets the surface read as
  * catching lamp or window light. Row 0 is the top of the authored image.
  */
-export function waterTexturePixels(): Uint8ClampedArray<ArrayBuffer> {
+export function waterTexturePixels(response: WaterResponse = 'shipped'): Uint8ClampedArray<ArrayBuffer> {
+  const evaluation = response === 'evaluation';
   const rng = mulberry32(0x5ea1);
   const size = WATER_TEXTURE_SIZE;
   const data = new Uint8ClampedArray(new ArrayBuffer(size * size * 4));
   const tau = Math.PI * 2;
+  // The evaluation map keeps the same mean but flattens the authored horizontal
+  // bands and breaks them with a stronger cross-swell and grain. At the canal's
+  // overview distance those bands were the corrugation, not the specular term.
+  const bandAmplitude = evaluation ? BAND_AMPLITUDE * 0.35 : BAND_AMPLITUDE;
+  const bandAmplitudeFine = evaluation ? BAND_AMPLITUDE_FINE * 0.35 : BAND_AMPLITUDE_FINE;
+  const crossAmplitude = evaluation ? CROSS_AMPLITUDE * 1.3 : CROSS_AMPLITUDE;
+  const sheenAmplitude = evaluation ? SHEEN_AMPLITUDE * 1.2 : SHEEN_AMPLITUDE;
+  const grainAmplitude = evaluation ? GRAIN_AMPLITUDE * 1.4 : GRAIN_AMPLITUDE;
   for (let y = 0; y < size; y++) {
     const unit = y / size;
-    const band = Math.sin(unit * tau * 5) * BAND_AMPLITUDE + Math.sin(unit * tau * 11 + 1.3) * BAND_AMPLITUDE_FINE;
+    const band =
+      Math.sin(unit * tau * 5) * bandAmplitude + Math.sin(unit * tau * 11 + 1.3) * bandAmplitudeFine;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const cross = Math.sin(u * tau * 3 + unit * tau * 2) * CROSS_AMPLITUDE;
-      const sheen = Math.sin(u * tau * 7 + 0.6) * SHEEN_AMPLITUDE;
-      const grain = (rng() - 0.5) * GRAIN_AMPLITUDE;
+      const cross = Math.sin(u * tau * 3 + unit * tau * 2) * crossAmplitude;
+      const sheen = Math.sin(u * tau * 7 + 0.6) * sheenAmplitude;
+      const grain = (rng() - 0.5) * grainAmplitude;
       const value = band + cross + sheen + grain;
       const index = (y * size + x) * 4;
       data[index] = clampByte(RIPPLE_BASE[0] + value * 0.55);
@@ -105,11 +136,12 @@ export function waterTexturePixels(): Uint8ClampedArray<ArrayBuffer> {
 
   // A few soft crest lines: still teal, slightly brighter, so the surface has
   // ripple structure even where no direct specular highlight falls on it.
-  for (let i = 0; i < 6; i++) {
+  const crests = evaluation ? 4 : 6;
+  for (let i = 0; i < crests; i++) {
     const y0 = Math.floor(rng() * size);
     const x0 = Math.floor(rng() * size);
     const length = 14 + Math.floor(rng() * 26);
-    const amount = 0.14 + rng() * 0.12;
+    const amount = (0.14 + rng() * 0.12) * (evaluation ? 0.7 : 1);
     for (let s = 0; s < length; s++) {
       blend(data, (x0 + s) % size, y0, [92, 126, 136], amount);
     }
@@ -118,14 +150,17 @@ export function waterTexturePixels(): Uint8ClampedArray<ArrayBuffer> {
   // Warmer glint streaks: short horizontal smears with a slow wobble, like
   // lamp/window reflections on moving water. They stay sparse (a few percent
   // of the tile) so only the brightest lamp/window catches sparkle, while the
-  // emissive floor still carries the surface between them.
-  for (let i = 0; i < 8; i++) {
+  // emissive floor still carries the surface between them. The evaluation map
+  // halves their count and softens them further, so they read as occasional
+  // catches instead of a repeated bright row.
+  const glints = evaluation ? 4 : 8;
+  for (let i = 0; i < glints; i++) {
     const y0 = Math.floor(rng() * size);
     const x0 = Math.floor(rng() * size);
     const length = 16 + Math.floor(rng() * 34);
     const tone = rng();
     const color: Rgb = [205 + tone * 50, 175 + tone * 45, 125 + tone * 35];
-    const amount = 0.55 + rng() * 0.3;
+    const amount = (0.55 + rng() * 0.3) * (evaluation ? 0.7 : 1);
     const thickness = rng() < 0.4 ? 2 : 1;
     const phase = rng() * tau;
     for (let s = 0; s < length; s++) {
@@ -140,13 +175,17 @@ export function waterTexturePixels(): Uint8ClampedArray<ArrayBuffer> {
   return data;
 }
 
-function waterCanvas(): HTMLCanvasElement {
+function waterCanvas(response: WaterResponse): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = WATER_TEXTURE_SIZE;
   canvas.height = WATER_TEXTURE_SIZE;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('2D canvas is not available');
-  context.putImageData(new ImageData(waterTexturePixels(), WATER_TEXTURE_SIZE, WATER_TEXTURE_SIZE), 0, 0);
+  context.putImageData(
+    new ImageData(waterTexturePixels(response), WATER_TEXTURE_SIZE, WATER_TEXTURE_SIZE),
+    0,
+    0,
+  );
   return canvas;
 }
 
@@ -207,18 +246,24 @@ export interface ProductionWaterSpec {
  * emissive map is lifted so its mean and darkest band hold a floor: the surface
  * must never fall back to a black trench at gameplay distance.
  */
-export function productionWaterSpec(light: SliceLight): ProductionWaterSpec {
+export function productionWaterSpec(light: SliceLight, response: WaterResponse = 'shipped'): ProductionWaterSpec {
   const warm = light === 'warm';
+  const evaluation = response === 'evaluation';
   return {
-    albedo: [0.1, 0.17, 0.2],
-    emissive: warm ? [1, 0.94, 0.86] : [0.88, 0.94, 1],
-    emissiveIntensity: warm ? 1.05 : 0.8,
-    gloss: 0.72,
-    metalness: 0.18,
+    // The evaluation response is dark natural water: the albedo carries almost
+    // no self-colour, the emissive map sits at or below 0.2, and the higher gloss
+    // lets warm lamps and windows provide the local catches instead of a glow.
+    albedo: evaluation ? [0.035, 0.045, 0.05] : [0.1, 0.17, 0.2],
+    emissive: evaluation ? (warm ? [1, 0.88, 0.72] : [0.82, 0.9, 1]) : warm ? [1, 0.94, 0.86] : [0.88, 0.94, 1],
+    emissiveIntensity: evaluation ? (warm ? 0.18 : 0.14) : warm ? 1.05 : 0.8,
+    gloss: evaluation ? 0.86 : 0.72,
+    metalness: evaluation ? 0.22 : 0.18,
     useMetalness: true,
     useLighting: true,
     useFog: true,
-    tiling: 0.4,
+    // A larger world-space tile makes the authored pattern repeat less often
+    // along the canal; the evaluation preset is the only caller.
+    tiling: evaluation ? 0.26 : 0.4,
   };
 }
 
@@ -230,9 +275,14 @@ export function productionWaterSpec(light: SliceLight): ProductionWaterSpec {
  * mutated. Fog stays on so the surface fades with the rest of the canal.
  */
 export function createProductionWaterMaterial(device: GraphicsDevice, light: SliceLight): StandardMaterial {
-  const spec = productionWaterSpec(light);
+  // The evaluation response is selected by the preview preset id only. The
+  // comparison sources never call this factory, and the unflagged route keeps
+  // the shipped spec byte-for-byte.
+  const response: WaterResponse =
+    typeof window === 'undefined' ? 'shipped' : waterResponseFromSearch(window.location.search);
+  const spec = productionWaterSpec(light, response);
   const plan = waterTexturePlan();
-  const texture = canvasTexture(device, waterCanvas(), plan.name, {
+  const texture = canvasTexture(device, waterCanvas(response), plan.name, {
     repeat: plan.repeat,
     smooth: plan.smooth,
   });

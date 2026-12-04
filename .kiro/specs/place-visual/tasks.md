@@ -174,17 +174,55 @@ Tasks 1–4 record the original round-two approach. Its checkpoint was rejected;
     - **Validates: Requirements 1.5, 4.6**
     - _Requirements: 1.5, 4.5, 4.6, 5.6_
   - [ ] 5.22 Compose the café street, market edge and inland plaza as connected rooms
-    - Use `src/render/production/place/district.ts`, `src/render/production/place/ground.ts`, `src/render/production/integration/designGround.ts`, `src/render/production/integration/dressing.ts` and their focused tests only as needed. Move the pocket focus and furniture out of the primary route and organize the glazed frontage, sidewalk, market and plaza-to-canal connection by function. Reuse or remove existing dressing before adding any. Keep the prior baseline plan, reserved sites, both crossings, landmarks, the pinned railway and the named matched poses.
-    - Verify determinism, continuous routes, room bounds, clear entrances and crossings, and the dressing budget. Review the existing overview and street poses in both lights after integration, not a tighter crop.
+    - Author the inner district in `src/render/production/place/district.ts`, `src/render/production/place/ground.ts`, `src/render/production/integration/designGround.ts`, `src/render/production/integration/dressing.ts` and their focused tests as needed. Keep the through-route clear of the pocket focus and furniture. Organize the glazed frontage, sidewalk, market and plaza-to-canal connection by function. Reuse the existing vocabulary; reserve tower, rail, surrounding fabric, integration and view controls for their owners. Keep note-site binding, grown-form access, crossings and matched poses intact.
+    - Verify determinism, continuous routes, room bounds, clear entrances and crossings, and the dressing budget. Export existing overview and street poses in both lights as soon as the inner candidate is stable.
     - _Requirements: 1.1, 1.3, 2.1, 2.3, 2.6, 2.7, 5.6, 5.9_
-  - [ ] 5.23 Carry the street into the outer city and open a north-rail sightline
-    - Use `src/render/production/scene.ts` and focused `src/render/production/integration/context.ts` and `src/render/production/integration/context.test.ts` for a bounded production-only replacement of the repetitive outer context. Carry street and sidewalk cues into staggered fabric; keep the tower distinguishable and clear the skyline from a connected north approach without a new renderer, train motion or more context draw groups than the replaced path.
-    - Preserve the pinned rail location and protection, note sites, existing matched poses and comparison path. Verify geometry budget and continuity at the join. A new review-only approach, if needed, must remain a normal clearance-resolved camera state.
+  - [ ] 5.23 Compose the outer city and railway around ordinary player sightlines
+    - Author a pure outer composition in `src/render/production/integration/context.ts` and `src/render/production/integration/context.test.ts`, returning the plan and grouped context meshes described in the design. Keep the inner district fields intact; use staggered fabric, credible street outlets and a supported railway behind the frontage. A reversible rail or ambient change may be necessary for legibility. Keep the train static and protect entrances, note sites and canal approaches.
+    - Verify geometry budget, continuity at the join and valid rail protection inputs. Do not wire `scene.ts`, copy the high-detail building kit into all outer blocks, or tune for just one view.
     - _Requirements: 1.1, 1.2, 1.4, 1.6, 1.7, 4.5, 5.6, 5.9_
-  - [ ] 5.24 Capture the live route and one stored continuation
-    - In a clean browser context using the actual production preview and local Markdown store, assert UI Save, new canvas geometry, canvas selection of the same thread, dismiss and reselect the reader, and persisted identity/site after reload. Insert a valid continuation into the same store for proof only and compare the initial and changed rendered mesh after a reload at a matched pose, with unchanged anchors and a reader that still opens that thread.
-    - Keep browser automation and raw evidence outside the repository. Report store provenance, actual backend, assertions and notebook/city readability; distinguish a stored follow-up from a user-facing growth control, and report primary-route evidence separately.
-    - _Requirements: 3.6, 5.2, 5.3, 5.6, 5.10_
-  - [ ] 5.25 Checkpoint: judge the composition correction and live evidence
-    - Review the smallest integrated neutral/warm comparison against the approved references using the saved 17:15 set as the before state. Include matched overview, street and canal poses plus the connected rail approach. Run checks once for the assembled candidate, retain actual poses and runtime costs, and record separate product, visual and performance outcomes. Keep Kiro verification for an accepted boundary.
+  - [ ] 5.24 Integrate both compositions through the existing production scene
+    - In `src/render/production/scene.ts`, apply the outer composition before production clearance and rendering. Keep the comparison path untouched, use the actual tower and railway clearance, and preserve existing matched evidence poses even if the production opening changes. Do not change the live note update contract in this task.
+    - _Requirements: 1.6, 1.7, 4.5, 5.3, 5.6, 5.9_
+  - [ ] 5.25 Expose guarded neighborhood views on the live preview
+    - In `src/render/production/live.ts` and a focused `src/render/production/views.ts` with optional `src/render/production/views.css`, expose ordinary player controls for the opening and named connected views. Reuse the existing guarded scene anchors and retain existing note/canvas selection. This control can be authored independently before layout integration because the anchor IDs and scene handle are already available. Leave primary and comparison paths unchanged. Coordinate ownership with the continuation live integration; do not write the same file concurrently.
+    - Verify the offered named anchors and view-state behavior in `src/render/production/views.test.ts`; use the real view controls for the integrated browser checkpoint rather than a diagnostic camera call.
+    - _Requirements: 1.7, 5.3, 5.6_
+  - [ ] 5.26 Checkpoint: judge the composition correction and live evidence
+    - Compare integrated neutral/warm gameplay views against the references and the saved 17:15 before state. Include the opening and nearby player-accessible views, not a rail-only pose, and compare existing matched poses. Export bounded checkpoints as they stabilize, retain actual poses and runtime costs, and record separate product, visual and performance outcomes. Keep Kiro verification for an accepted boundary.
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 2.7, 4.6, 5.3, 5.5, 5.6, 5.10_
+  - [x] 5.27 Prepare promotion of the production live route to the default root
+    - Extract the entry-point query precedence into a pure `src/routing.ts` resolver with table-driven tests, and add a `?legacy` per-visit escape hatch. Keep one named switch, `PRODUCTION_ROOT_ENABLED`, that routes the bare root through the same page and lifecycle as `?city2&live`. While the switch is off, the default root output, DOM, and status text stay unchanged; flipping the switch requires a verified candidate and explicit owner acceptance.
+    - Verify precedence for gallery, bench, blockout, place, legacy, city2, city2-live and the root; do not change a renderer, geometry, material, note-store or growth path.
+    - _Requirements: 5.3, 5.6_
+  - [x] 5.28 Prove live and fixed preview composition parity
+    - Compare `?city2` with `?city2&live` at the gameplay, overview, street, plaza and opening anchors in neutral and warm, with the live note UI masked and TAA off, in one release-build WebGL 2 snapshot. Report per-anchor image difference, draw calls and triangles, and confirm with one saved café note and one committed continuation that the same entity, site and growth render before and after reload and the reader still opens that thread.
+    - Differences outside the placed building's projected bounds, or a composition difference at zero notes, are a defect to fix in `src/render/production/live.ts`. Stale review frames are not evidence either way.
+    - **Property 6: Live note placement is append-only and one note per site**
+    - **Validates: Requirements 1.7, 5.2, 5.3, 5.6, 5.10**
+    - _Requirements: 5.2, 5.3, 5.6, 5.10_
+  - [x] 5.29 Reserve the café terrace and enforce the growth envelope
+    - Narrow the authored café mass to 4.2 m in `src/render/production/place/district.ts`, keep its site rect, lane, facing, id and explicit entrance, and furnish the reserved 2.8 m strip as a terrace at zero growth. In `src/render/production/place/noteSites.ts`, clamp frontage growth to whole bays that fit the site and assert the grown footprint inside it. Do not let a note consume the side lane or the neighbour.
+    - **Property 8: Growth stages stay inside their site envelope and clear of neighbours, routes and entrances**
+    - **Validates: Requirements 1.3, 2.1, 2.2, 2.7, 5.9**
+    - _Requirements: 1.1, 1.3, 2.1, 2.2, 2.7, 5.9_
+  - [ ] 5.30 Make the elevated railway read as continuous infrastructure
+    - Extend the deck beyond the visible frame or terminate it with believable portals and abutments in `src/render/production/integration/railway.ts` and `integration/context.ts`, improve the static train silhouette and structural grounding, and keep the protection volumes enclosing the actual rail solids. The railway must read from normal player-accessible views, not a dedicated pose.
+    - Verify determinism, protection containment, street outlets, the static train, and a geometry budget no higher than the replaced context for the first pass. Do not move the inner district, canal, note sites or camera anchors.
+    - _Requirements: 1.4, 1.6, 1.7, 4.5_
+  - [ ] 5.31 Cohere the inner-district street wall and background depth
+    - Make the primary street frontage read as one designed street wall in `src/render/production/place/district.ts`, `place/ground.ts`, `integration/designGround.ts`, `integration/dressing.ts` and `buildings/background.ts`: consistent plinth, cornice and parapet lines, deliberate frontage widths and setbacks, no blank wall facing the primary street, and gaps that read as lanes, courts or passages. Replace the flat background slab read with bounded depth layers within the existing budget.
+    - Keep the eight note-site rects and mass ids, the café terrace envelope, the tower, canal, crossings, routes, anchors and street outlets intact. No new renderer, material family or texture generation.
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 2.1, 3.1, 3.2_
+  - [x] 5.32 Evaluate production rendering settings at matched cameras
+    - Evaluate a production-specific rendering configuration behind the existing preview-preset mechanism: SSAO off, the cheaper fog budget, and an improved water response. Compare matched neutral and warm views with and without it, measure release-build frame time, and diagnose specifically whether SSAO contributes to the black seams and crush instead of retuning lighting globally.
+    - Do not adopt a new default, change scene data, review poses or the unflagged configuration without the measured comparison and owner review.
+    - _Requirements: 4.2, 4.3, 4.4, 4.5, 5.7, 5.8_
+  - [x] 5.33 Acknowledge note creation and growth in the city and panel
+    - Add a bounded one-shot acknowledgement when a note is added or rebuilt in `src/render/production/scene.ts` and trigger it from `src/render/production/live.ts`, plus a truthful confirmation in `src/ui/thoughtCapture.ts`. The cue fades within about 1.5 s, does not move or change the building, does not move the camera, and leaves the settled frame identical to today.
+    - Verify the cue is a no-op for unplaced or disposed notes, does not run while hidden, and that a settled frame matches the baseline pixel-for-pixel. Keep the primary-route panel wording truthful.
+    - _Requirements: 5.1, 5.2, 5.3_
+  - [ ] 5.34 Checkpoint: capture the integrated candidate and judge it
+    - Capture one clean committed snapshot in release build with matched neutral and warm views at the player-accessible anchors, the café and apartment growth states, and the railway/street-wall/background changes. Record actual poses, draw calls and triangles, and keep the parity pair as the before state. Judge product, visual and performance outcomes separately; visual acceptance stays with the owner and an independent image-capable reviewer.
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.7, 2.7, 4.2, 4.5, 5.3, 5.5, 5.6_
+

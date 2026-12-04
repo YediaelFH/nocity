@@ -16,7 +16,13 @@
  *
  * Protection splits the rendered solids: one raised volume for the deck/train
  * whose bottom is the deck underside (never a ground-to-roof block over the
- * pedestrian gap) and one ground-standing volume per pier.
+ * pedestrian gap) and one ground-standing volume per pier or abutment.
+ *
+ * Continuation. A plan may ask for the rendered deck to continue past either
+ * path end (`approaches`), so an elevated line leaves the frame instead of
+ * stopping as a short platform. The extension reuses the same long deck span,
+ * carries piers on the same cadence where the ground is clear, and ends in a
+ * grounded stone abutment. Plans without `approaches` render exactly as before.
  *
  * Pure `BuiltMesh[]` / `ProtectedVolume[]`: no PlayCanvas, no randomness, no
  * clock.
@@ -24,7 +30,39 @@
 import type { ProtectedVolume } from '../../cameraClearance';
 import { bakeMeshes, MeshBuilder } from '../buildings/kit';
 import type { Vec3 } from '../buildings/contract';
-import type { BuiltMesh, MaterialKey, PlacePlan } from '../contract';
+import type { BuiltMesh, MaterialKey, PlacePlan, PlaceRailwayPlan } from '../contract';
+
+/**
+ * Optional rendered continuation past each path end, in metres.
+ *
+ * This is a local widening of the shared `PlaceRailwayPlan` shape consumed by
+ * this builder: the composition adds it to the ambient railway only. It is not
+ * part of the persisted plan vocabulary, so all other consumers still see the
+ * pinned fields.
+ */
+export interface RailwayApproaches {
+  /** Rendered deck extension west of the first path point. */
+  west: number;
+  /** Rendered deck extension east of the last path point. */
+  east: number;
+}
+
+/** The ambient railway plan with the optional rendered-continuation request. */
+export type RailwayPlanWithApproaches = PlaceRailwayPlan & {
+  approaches?: Partial<RailwayApproaches>;
+};
+
+/** A pier emitted on the continuation, outside the pinned path stations. */
+export interface RailwayApproachStation {
+  side: 'west' | 'east';
+  /** Cadence step from the corresponding path end. */
+  step: number;
+  x: number;
+  z: number;
+  /** Unit path tangent at the station. */
+  tx: number;
+  tz: number;
+}
 
 /** Deck slab thickness; the deck top is the plan's `deckY`. */
 const DECK_THICKNESS = 0.38;
@@ -37,6 +75,18 @@ const DECK_GIRDER_HEIGHT = 0.12;
 const DECK_STONE_HEIGHT = DECK_THICKNESS - DECK_GIRDER_HEIGHT;
 /** Small end extension so the end piers sit inside the rendered deck band. */
 const DECK_END_EXTENSION = 0.3;
+
+/** Grounded stone abutment that swallows each rendered deck end. */
+const ABUTMENT_LENGTH = 0.9;
+const ABUTMENT_HALF_DEPTH_EXTRA = 0.55;
+/** Rises above the deck top so the end reads as a portal/embankment face. */
+const ABUTMENT_RISE = 0.85;
+const ABUTMENT_CAP_HEIGHT = 0.12;
+const ABUTMENT_CAP_OVERHANG = 0.08;
+/** Keeps a continuation pier clear of its abutment. */
+const ABUTMENT_PIER_CLEARANCE = 0.85;
+/** Extra clearance from pedestrian/street surfaces and the canal corridor. */
+const APPROACH_PIER_MARGIN = 0.35;
 
 /** Pier column/half-cap along the path, the 0.25 m clearance figure in the plan. */
 const PIER_HALF_WIDTH = 0.25;
@@ -91,6 +141,24 @@ const TRAIN_END_WINDOW_BOTTOM = 0.3;
 const TRAIN_END_WINDOW_HEIGHT = 0.42;
 /** Window planes sit a hair proud of the body so they never z-fight. */
 const TRAIN_WINDOW_PROUD = 0.011;
+
+/**
+ * Locomotive cues on the leading carriage: a low metal nose protruding ahead of
+ * the body, a larger wrap windscreen and a roof that overhangs the cab. They
+ * keep the train roof at the pinned stack height while breaking the two
+ * identical boxes into a recognisable cab and passenger car.
+ */
+const LOCO_NOSE_LENGTH = 0.34;
+const LOCO_NOSE_HEIGHT = 0.46;
+const LOCO_NOSE_HALF_WIDTH = 0.6;
+const LOCO_WINDSCREEN_HALF = 0.58;
+const LOCO_WINDSCREEN_BOTTOM = 0.5;
+const LOCO_WINDSCREEN_TOP = 1.12;
+const LOCO_ROOF_OVERHANG = 0.15;
+const LOCO_ROOF_EXTRA_LENGTH = 0.1;
+/** Dark door panel that splits the locomotive side window band. */
+const LOCO_DOOR_WIDTH = 0.42;
+const LOCO_DOOR_FROM_FRONT = 1.05;
 
 const EPS = 1e-9;
 const DEGENERATE = 1e-9;
@@ -204,10 +272,27 @@ function segments(points: readonly PathPoint[]): Segment[] {
 }
 
 /**
- * The deck/rail/parapet extents: the plan polyline extended by a small abutment
- * at both ends so the end piers stay inside the rendered deck band.
+ * The rendered continuation past each path end. `approaches` is optional plan
+ * data added by the outer composition; absent or non-finite values keep the
+ * small pinned end extension so the before-state geometry is unchanged.
  */
-function deckSegments(points: readonly PathPoint[]): Segment[] {
+function approachesOf(plan: PlacePlan): RailwayApproaches {
+  const raw = (plan.railway as RailwayPlanWithApproaches).approaches;
+  const read = (value: number | undefined): number =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+  return { west: read(raw?.west), east: read(raw?.east) };
+}
+
+/** Rendered deck extension at one end; never less than the pinned small lip. */
+function endExtension(requested: number): number {
+  return Math.max(DECK_END_EXTENSION, requested);
+}
+
+/**
+ * The deck/rail/parapet extents: the plan polyline extended so the end piers
+ * stay inside the rendered deck band, and by any requested continuation.
+ */
+function deckSegments(points: readonly PathPoint[], approaches: RailwayApproaches): Segment[] {
   if (points.length < 2) return [];
   const first = points[0]!;
   const second = points[1]!;
@@ -215,18 +300,65 @@ function deckSegments(points: readonly PathPoint[]): Segment[] {
   const penultimate = points[points.length - 2]!;
   const startDirection = unit(second.x - first.x, second.z - first.z);
   const endDirection = unit(last.x - penultimate.x, last.z - penultimate.z);
+  const startExtension = endExtension(approaches.west);
+  const endExtensionLength = endExtension(approaches.east);
   const extended: PathPoint[] = [
     {
-      x: first.x - startDirection.x * DECK_END_EXTENSION,
-      z: first.z - startDirection.z * DECK_END_EXTENSION,
+      x: first.x - startDirection.x * startExtension,
+      z: first.z - startDirection.z * startExtension,
     },
     ...points.slice(1, -1).map((point) => ({ x: point.x, z: point.z })),
     {
-      x: last.x + endDirection.x * DECK_END_EXTENSION,
-      z: last.z + endDirection.z * DECK_END_EXTENSION,
+      x: last.x + endDirection.x * endExtensionLength,
+      z: last.z + endDirection.z * endExtensionLength,
     },
   ];
   return segments(extended);
+}
+
+/** Axis-aligned plan rectangle used by the pier clearance checks. */
+interface PlanRect {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
+function rectsOverlap(a: PlanRect, b: PlanRect, margin = 0): boolean {
+  return a.x0 < b.x1 + margin && a.x1 > b.x0 - margin && a.z0 < b.z1 + margin && a.z1 > b.z0 - margin;
+}
+
+/** Conservative canal envelope: water, banks and the towpath corridor. */
+function canalEnvelope(plan: PlacePlan): PlanRect | null {
+  const points = plan.canal.points;
+  if (points.length === 0) return null;
+  const half = Math.max(...plan.canal.widths, 0) / 2;
+  const edge = half + Math.max(0, plan.canal.bankWidth) + APPROACH_PIER_MARGIN;
+  return {
+    x0: Math.min(...points.map((point) => point.x)) - edge,
+    x1: Math.max(...points.map((point) => point.x)) + edge,
+    z0: Math.min(...points.map((point) => point.z)) - 1,
+    z1: Math.max(...points.map((point) => point.z)) + 1,
+  };
+}
+
+/**
+ * A continuation pier may only stand on open ground: not in a pedestrian or
+ * street patch, a reserved site, or the canal corridor.
+ */
+function approachPierClear(plan: PlacePlan, x: number, z: number, tx: number, tz: number): boolean {
+  const dx = Math.abs(tx) * PIER_HALF_WIDTH + Math.abs(tz) * PIER_CAP_HALF_DEPTH;
+  const dz = Math.abs(tz) * PIER_HALF_WIDTH + Math.abs(tx) * PIER_CAP_HALF_DEPTH;
+  const footprint: PlanRect = { x0: x - dx, x1: x + dx, z0: z - dz, z1: z + dz };
+  for (const patch of plan.ground.patches) {
+    if (rectsOverlap(footprint, patch, APPROACH_PIER_MARGIN)) return false;
+  }
+  for (const site of plan.sites) {
+    if (rectsOverlap(footprint, site, APPROACH_PIER_MARGIN)) return false;
+  }
+  const canal = canalEnvelope(plan);
+  if (canal && rectsOverlap(footprint, canal, APPROACH_PIER_MARGIN)) return false;
+  return true;
 }
 
 /** The nominal pier cadence from the path start, in arc-length order. */
@@ -253,6 +385,56 @@ export function railwayPierStations(plan: PlacePlan): RailwayPierStation[] {
       tz: sample.tz,
     });
   }
+  return out;
+}
+
+/**
+ * Continuation piers on the same global cadence grid as the pinned stations,
+ * skipping any footprint that would land in a street, sidewalk, site or the
+ * canal corridor. Empty when the plan does not request a continuation.
+ */
+export function railwayApproachPierStations(plan: PlacePlan): RailwayApproachStation[] {
+  const points = plan.railway.points;
+  const cadence = plan.railway.pierEvery;
+  if (points.length < 2 || !(cadence > 0)) return [];
+  const approaches = approachesOf(plan);
+  if (!(approaches.west > 0) && !(approaches.east > 0)) return [];
+  const total = pathLength(points);
+  if (!(total > DEGENERATE)) return [];
+  const first = points[0]!;
+  const second = points[1]!;
+  const last = points[points.length - 1]!;
+  const penultimate = points[points.length - 2]!;
+  const start = unit(second.x - first.x, second.z - first.z);
+  const end = unit(last.x - penultimate.x, last.z - penultimate.z);
+  const out: RailwayApproachStation[] = [];
+
+  if (approaches.west > 0) {
+    const limit = -approaches.west + ABUTMENT_PIER_CLEARANCE;
+    for (let step = 1; step < MAX_PIERS; step++) {
+      const distance = -step * cadence;
+      if (distance < limit) break;
+      const x = first.x + start.x * distance;
+      const z = first.z + start.z * distance;
+      if (!approachPierClear(plan, x, z, start.x, start.z)) continue;
+      out.push({ side: 'west', step, x, z, tx: start.x, tz: start.z });
+    }
+  }
+
+  if (approaches.east > 0) {
+    const limit = total + approaches.east - ABUTMENT_PIER_CLEARANCE;
+    const firstIndex = railwayPierStations(plan).length;
+    for (let index = firstIndex; index < MAX_PIERS; index++) {
+      const distance = index * cadence;
+      if (distance > limit) break;
+      const over = distance - total;
+      const x = last.x + end.x * over;
+      const z = last.z + end.z * over;
+      if (!approachPierClear(plan, x, z, end.x, end.z)) continue;
+      out.push({ side: 'east', step: index - firstIndex + 1, x, z, tx: end.x, tz: end.z });
+    }
+  }
+
   return out;
 }
 
@@ -362,31 +544,57 @@ function emitDeckAndRails(builder: MeshBuilder, plan: PlacePlan, spans: readonly
   }
 }
 
+function emitPier(builder: MeshBuilder, capBottom: number, x: number, z: number, tx: number, tz: number): void {
+  const right: Vec3 = [tx, 0, tz];
+  const normal: Vec3 = [-tz, 0, tx];
+  // Cap spreads across the deck and meets the slab underside exactly.
+  builder.orientedBox(
+    'stone',
+    [x, capBottom + PIER_CAP_HEIGHT / 2, z],
+    [PIER_HALF_WIDTH * 2, PIER_CAP_HEIGHT, PIER_CAP_HALF_DEPTH * 2],
+    right,
+    [0, 1, 0],
+    normal,
+  );
+  // Column reaches the ground plane and carries the cap.
+  builder.orientedBox(
+    'stone',
+    [x, capBottom / 2, z],
+    [PIER_HALF_WIDTH * 2, capBottom, PIER_HALF_DEPTH * 2],
+    right,
+    [0, 1, 0],
+    normal,
+  );
+}
+
 function emitPiers(builder: MeshBuilder, plan: PlacePlan, stations: readonly RailwayPierStation[]): void {
-  const bottom = deckBottom(plan);
-  const capBottom = bottom - PIER_CAP_HEIGHT;
-  for (const station of stations) {
-    const right: Vec3 = [station.tx, 0, station.tz];
-    const normal: Vec3 = [-station.tz, 0, station.tx];
-    // Cap spreads across the deck and meets the slab underside exactly.
-    builder.orientedBox(
-      'stone',
-      [station.x, capBottom + PIER_CAP_HEIGHT / 2, station.z],
-      [PIER_HALF_WIDTH * 2, PIER_CAP_HEIGHT, PIER_CAP_HALF_DEPTH * 2],
-      right,
-      [0, 1, 0],
-      normal,
-    );
-    // Column reaches the ground plane and carries the cap.
-    builder.orientedBox(
-      'stone',
-      [station.x, capBottom / 2, station.z],
-      [PIER_HALF_WIDTH * 2, capBottom, PIER_HALF_DEPTH * 2],
-      right,
-      [0, 1, 0],
-      normal,
-    );
+  const capBottom = deckBottom(plan) - PIER_CAP_HEIGHT;
+  for (const station of stations) emitPier(builder, capBottom, station.x, station.z, station.tx, station.tz);
+  for (const station of railwayApproachPierStations(plan)) {
+    emitPier(builder, capBottom, station.x, station.z, station.tx, station.tz);
   }
+}
+
+/**
+ * A grounded stone abutment that the deck/rails run into, capped with a coping.
+ * Its top rises above the parapet so a player reads the end as a portal or
+ * embankment face rather than an open slab cross-section.
+ */
+function emitAbutment(builder: MeshBuilder, plan: PlacePlan, x: number, z: number, tx: number, tz: number): void {
+  const right: Vec3 = [tx, 0, tz];
+  const normal: Vec3 = [-tz, 0, tx];
+  const deckY = plan.railway.deckY;
+  const halfDepth = plan.railway.width / 2 + ABUTMENT_HALF_DEPTH_EXTRA;
+  const top = deckY + ABUTMENT_RISE;
+  builder.orientedBox('stone', [x, top / 2, z], [ABUTMENT_LENGTH, top, halfDepth * 2], right, [0, 1, 0], normal);
+  builder.orientedBox(
+    'stone',
+    [x, top + ABUTMENT_CAP_HEIGHT / 2, z],
+    [ABUTMENT_LENGTH + ABUTMENT_CAP_OVERHANG * 2, ABUTMENT_CAP_HEIGHT, halfDepth * 2 + ABUTMENT_CAP_OVERHANG * 2],
+    right,
+    [0, 1, 0],
+    normal,
+  );
 }
 
 function emitTrain(builder: MeshBuilder, plan: PlacePlan): void {
@@ -416,13 +624,13 @@ function emitTrain(builder: MeshBuilder, plan: PlacePlan): void {
   // Lit window band on both long sides of each carriage.
   const windowY0 = bodyBottom + TRAIN_WINDOW_BOTTOM;
   const windowY1 = windowY0 + TRAIN_WINDOW_HEIGHT;
-  const endWindowY0 = bodyBottom + TRAIN_END_WINDOW_BOTTOM;
-  const endWindowY1 = endWindowY0 + TRAIN_END_WINDOW_HEIGHT;
 
   for (const carriage of [-1, 1] as const) {
     const carriageU = carriage * carriageCentre;
     const u0 = carriageU - carriageHalf;
     const u1 = carriageU + carriageHalf;
+    /** The leading carriage is the cab/locomotive; the trailing one a saloon. */
+    const loco = carriage === -1;
 
     // Underframe rails and a lighter body shell split into two carriages.
     builder.orientedBox(
@@ -463,6 +671,8 @@ function emitTrain(builder: MeshBuilder, plan: PlacePlan): void {
       [0, -1, 0],
     );
 
+    // Continuous saloon band on both long sides. The locomotive sticks a dark
+    // door panel over it, splitting the band into cab and saloon glazing.
     for (const side of [-1, 1] as const) {
       const lateral = side * (halfWidth + TRAIN_WINDOW_PROUD);
       const expected: Vec3 = [normal[0] * side, 0, normal[2] * side];
@@ -475,12 +685,42 @@ function emitTrain(builder: MeshBuilder, plan: PlacePlan): void {
         at(u0 + TRAIN_WINDOW_MARGIN, windowY1, lateral),
         expected,
       );
+      if (!loco) continue;
+      const doorU = u0 + LOCO_DOOR_FROM_FRONT;
+      const doorLateral = side * (halfWidth + TRAIN_WINDOW_PROUD + 0.004);
+      facingQuad(
+        builder,
+        'paintedWood',
+        at(doorU - LOCO_DOOR_WIDTH / 2, bodyBottom + 0.05, doorLateral),
+        at(doorU + LOCO_DOOR_WIDTH / 2, bodyBottom + 0.05, doorLateral),
+        at(doorU + LOCO_DOOR_WIDTH / 2, bodyTop - 0.05, doorLateral),
+        at(doorU - LOCO_DOOR_WIDTH / 2, bodyTop - 0.05, doorLateral),
+        expected,
+      );
     }
 
-    // Each carriage end carries a dark door panel and a lit end window.
+    // Locomotive cab: a low metal nose ahead of the leading body end.
+    if (loco) {
+      const noseU = u0 - LOCO_NOSE_LENGTH / 2 + 0.03;
+      builder.orientedBox(
+        'metal',
+        at(noseU, bodyBottom + LOCO_NOSE_HEIGHT / 2, 0),
+        [LOCO_NOSE_LENGTH, LOCO_NOSE_HEIGHT, LOCO_NOSE_HALF_WIDTH * 2],
+        right,
+        [0, 1, 0],
+        normal,
+      );
+    }
+
+    // Each carriage end carries a dark door panel and a lit end window. The
+    // locomotive's leading end gets the larger wrap windscreen.
     for (const end of [-1, 1] as const) {
       const faceU = end > 0 ? u1 : u0;
       const expected: Vec3 = [right[0] * end, 0, right[2] * end];
+      const cabEnd = loco && end === -1;
+      const winHalf = cabEnd ? LOCO_WINDSCREEN_HALF : TRAIN_END_WINDOW_HALF;
+      const winBottom = bodyBottom + (cabEnd ? LOCO_WINDSCREEN_BOTTOM : TRAIN_END_WINDOW_BOTTOM);
+      const winTop = bodyBottom + (cabEnd ? LOCO_WINDSCREEN_TOP : TRAIN_END_WINDOW_BOTTOM + TRAIN_END_WINDOW_HEIGHT);
       const panel = (l0: number, l1: number, y0: number, y1: number): void =>
         builder.quad(
           'paintedWood',
@@ -493,24 +733,27 @@ function emitTrain(builder: MeshBuilder, plan: PlacePlan): void {
       facingQuad(
         builder,
         'windowGlow',
-        at(faceU, endWindowY0, -TRAIN_END_WINDOW_HALF),
-        at(faceU, endWindowY0, TRAIN_END_WINDOW_HALF),
-        at(faceU, endWindowY1, TRAIN_END_WINDOW_HALF),
-        at(faceU, endWindowY1, -TRAIN_END_WINDOW_HALF),
+        at(faceU, winBottom, -winHalf),
+        at(faceU, winBottom, winHalf),
+        at(faceU, winTop, winHalf),
+        at(faceU, winTop, -winHalf),
         expected,
       );
       // Painted door panels fill the end face around the lit window.
-      panel(-halfWidth, halfWidth, bodyBottom, endWindowY0);
-      panel(-halfWidth, halfWidth, endWindowY1, bodyTop);
-      panel(-halfWidth, -TRAIN_END_WINDOW_HALF, endWindowY0, endWindowY1);
-      panel(TRAIN_END_WINDOW_HALF, halfWidth, endWindowY0, endWindowY1);
+      panel(-halfWidth, halfWidth, bodyBottom, winBottom);
+      panel(-halfWidth, halfWidth, winTop, bodyTop);
+      panel(-halfWidth, -winHalf, winBottom, winTop);
+      panel(winHalf, halfWidth, winBottom, winTop);
     }
 
-    // Dark roof slab over each carriage, inset from the body ends.
+    // Dark roof slab. The locomotive roof overhangs the cab; the passenger
+    // roof stays inset from both body ends.
+    const roofLength = loco ? TRAIN_CARRIAGE_LENGTH + LOCO_ROOF_EXTRA_LENGTH : TRAIN_CARRIAGE_LENGTH - 0.2;
+    const roofU = loco ? u0 - LOCO_ROOF_OVERHANG + roofLength / 2 : carriageU;
     builder.orientedBox(
       'roof',
-      at(carriageU, bodyTop + TRAIN_ROOF_HEIGHT / 2, 0),
-      [TRAIN_CARRIAGE_LENGTH - 0.2, TRAIN_ROOF_HEIGHT, TRAIN_ROOF_HALF_WIDTH * 2],
+      at(roofU, bodyTop + TRAIN_ROOF_HEIGHT / 2, 0),
+      [roofLength, TRAIN_ROOF_HEIGHT, TRAIN_ROOF_HALF_WIDTH * 2],
       right,
       [0, 1, 0],
       normal,
@@ -527,13 +770,22 @@ export function buildRailwayMeshes(plan: PlacePlan): BuiltMesh[] {
   const railway = plan.railway;
   if (railway.points.length < 2) return [];
   if (!(railway.width > 0) || !Number.isFinite(railway.deckY)) return [];
-  const spans = deckSegments(railway.points);
+  const approaches = approachesOf(plan);
+  const spans = deckSegments(railway.points, approaches);
   if (spans.length === 0) return [];
 
   const builder = new MeshBuilder();
   emitDeckAndRails(builder, plan, spans);
   emitPiers(builder, plan, railwayPierStations(plan));
   emitTrain(builder, plan);
+  for (const side of ['west', 'east'] as const) {
+    if (!(approaches[side] > 0)) continue;
+    const span = side === 'west' ? spans[0] : spans[spans.length - 1];
+    if (!span) continue;
+    const x = side === 'west' ? span.ax : span.bx;
+    const z = side === 'west' ? span.az : span.bz;
+    emitAbutment(builder, plan, x, z, span.tx, span.tz);
+  }
   return bakeMeshes(builder, { x: 0, z: 0, yaw: 0 });
 }
 
@@ -574,7 +826,8 @@ export function railwayProtection(plan: PlacePlan): ProtectedVolume[] {
   const railway = plan.railway;
   if (railway.points.length < 2) return [];
   if (!(railway.width > 0) || !Number.isFinite(railway.deckY)) return [];
-  const spans = deckSegments(railway.points);
+  const approaches = approachesOf(plan);
+  const spans = deckSegments(railway.points, approaches);
   if (spans.length === 0) return [];
 
   const bounds = deckPlanBounds(spans, railway.width);
@@ -589,13 +842,42 @@ export function railwayProtection(plan: PlacePlan): ProtectedVolume[] {
     },
   ];
 
-  for (const station of railwayPierStations(plan)) {
-    const dx = Math.abs(station.tx) * PIER_HALF_WIDTH + Math.abs(station.tz) * PIER_CAP_HALF_DEPTH;
-    const dz = Math.abs(station.tz) * PIER_HALF_WIDTH + Math.abs(station.tx) * PIER_CAP_HALF_DEPTH;
+  const pushPier = (id: string, x: number, z: number, tx: number, tz: number): void => {
+    const dx = Math.abs(tx) * PIER_HALF_WIDTH + Math.abs(tz) * PIER_CAP_HALF_DEPTH;
+    const dz = Math.abs(tz) * PIER_HALF_WIDTH + Math.abs(tx) * PIER_CAP_HALF_DEPTH;
     volumes.push({
-      id: `railway-pier-${station.index}`,
-      min: { x: station.x - dx, y: 0, z: station.z - dz },
-      max: { x: station.x + dx, y: bottom, z: station.z + dz },
+      id,
+      min: { x: x - dx, y: 0, z: z - dz },
+      max: { x: x + dx, y: bottom, z: z + dz },
+    });
+  };
+
+  for (const station of railwayPierStations(plan)) {
+    pushPier(`railway-pier-${station.index}`, station.x, station.z, station.tx, station.tz);
+  }
+  for (const station of railwayApproachPierStations(plan)) {
+    pushPier(`railway-pier-${station.side}-${station.step}`, station.x, station.z, station.tx, station.tz);
+  }
+
+  // Grounded abutments occupy their own full-height volume at each continuation
+  // end; their tops sit above the deck underside, so they are not folded into
+  // the raised deck volume.
+  for (const side of ['west', 'east'] as const) {
+    if (!(approaches[side] > 0)) continue;
+    const span = side === 'west' ? spans[0] : spans[spans.length - 1];
+    if (!span) continue;
+    const x = side === 'west' ? span.ax : span.bx;
+    const z = side === 'west' ? span.az : span.bz;
+    const dx =
+      Math.abs(span.tx) * (ABUTMENT_LENGTH / 2 + ABUTMENT_CAP_OVERHANG) +
+      Math.abs(span.tz) * (railway.width / 2 + ABUTMENT_HALF_DEPTH_EXTRA + ABUTMENT_CAP_OVERHANG);
+    const dz =
+      Math.abs(span.tz) * (ABUTMENT_LENGTH / 2 + ABUTMENT_CAP_OVERHANG) +
+      Math.abs(span.tx) * (railway.width / 2 + ABUTMENT_HALF_DEPTH_EXTRA + ABUTMENT_CAP_OVERHANG);
+    volumes.push({
+      id: `railway-abutment-${side}`,
+      min: { x: x - dx, y: 0, z: z - dz },
+      max: { x: x + dx, y: railway.deckY + ABUTMENT_RISE + ABUTMENT_CAP_HEIGHT, z: z + dz },
     });
   }
   return volumes;

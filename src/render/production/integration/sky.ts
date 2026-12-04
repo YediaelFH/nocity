@@ -21,6 +21,7 @@ import { CULLFACE_NONE, Color, StandardMaterial } from 'playcanvas';
 import type { GraphicsDevice } from 'playcanvas';
 import type { SliceLight } from '../../slice/c2/contract';
 import { canvasTexture } from '../../pixelTextures';
+import { PRODUCTION_SKY_HORIZON } from '../performance/presets';
 import { bakeMeshes, MeshBuilder } from '../buildings/kit';
 import type { BuiltMesh } from '../contract';
 
@@ -71,6 +72,11 @@ export function usesProductionWarmBackdrop(light: SliceLight, source: BackdropSo
 
 type Rgb255 = readonly [number, number, number];
 
+/** The authored sky color the preview fog matches, per light state. */
+export function productionSkyHorizon(light: 'warm' | 'neutral'): Rgb255 {
+  return PRODUCTION_SKY_HORIZON[light];
+}
+
 interface WarmSkyStop {
   /** Height in world units, matching `SKY_ENCLOSURE`. */
   readonly height: number;
@@ -89,7 +95,7 @@ interface WarmSkyStop {
  */
 const WARM_SKY_STOPS: readonly WarmSkyStop[] = [
   { height: -20, rgb: [176, 146, 148] },
-  { height: 0, rgb: [204, 160, 150] },
+  { height: 0, rgb: PRODUCTION_SKY_HORIZON.warm },
   { height: 4, rgb: [220, 174, 152] },
   { height: 8, rgb: [200, 160, 154] },
   { height: 13, rgb: [158, 140, 158] },

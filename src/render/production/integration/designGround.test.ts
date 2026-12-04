@@ -4,19 +4,23 @@
  * and unchanged ground when only props/vegetation change.
  * Pure: no PlayCanvas, no DOM.
  */
+import { Color, StandardMaterial } from 'playcanvas';
 import { describe, expect, it } from 'vitest';
-import { builtMeshProblems } from '../contract';
 import type { MaterialKey, PublicSpaceSpec } from '../contract';
+import type { SliceMaterials } from '../../slice/cAssets';
+import { builtMeshProblems } from '../contract';
 import { buildIntegratedPlacePlan, buildPlacePlan } from '../place/district';
 import { DESIGN_KEYS, buildDesignGround } from './designGround';
+import { designSurface, groundSurfaceFor } from './materials';
 
+const PLATE = 0.12;
 const ALLOWED: ReadonlySet<MaterialKey> = new Set(DESIGN_KEYS);
 const FOUNTAIN_GROUPS = ['ground-fountain-stone', 'ground-fountain-water'] as const;
 const LEGACY_GROUPS = [
   'ground-curb',
   'ground-fountain-stone',
   'ground-fountain-water',
-  'ground-street-curb',
+  'ground-kerb',
   'ground-room',
   'ground-warm-strip',
   'ground-garden-path',
@@ -25,11 +29,73 @@ const LEGACY_GROUPS = [
 const INNER_GROUPS = [
   'ground-fountain-stone',
   'ground-fountain-water',
-  'ground-street-curb',
+  'ground-kerb',
   'ground-warm-strip',
   'ground-garden-path',
   'ground-cool-band',
 ] as const;
+
+const MATERIAL_KEYS: readonly MaterialKey[] = [
+  'plaster',
+  'stone',
+  'paving',
+  'asphalt',
+  'tactile',
+  'paintedWood',
+  'timber',
+  'roof',
+  'metal',
+  'chairMetal',
+  'cloth',
+  'glass',
+  'interior',
+  'windowGlow',
+  'bulb',
+  'sign',
+  'bark',
+  'canopy',
+  'canopyLight',
+  'canopyDeep',
+  'blossom',
+  'flowerWhite',
+  'soil',
+  'water',
+  'backdrop',
+];
+
+/** A device-free material family, mirroring the scene's neutral source tint. */
+function neutralMaterials(): SliceMaterials {
+  const materials = {} as SliceMaterials;
+  for (const key of MATERIAL_KEYS) materials[key] = new StandardMaterial();
+  materials.paving.diffuse = new Color(0.6, 0.58, 0.55);
+  return materials;
+}
+
+/** Highest triangle vertex at a plan point; 0 when nothing covers it. */
+function maxHeightAt(meshes: readonly { positions: number[]; indices: number[] }[], x: number, z: number): number {
+  let top = 0;
+  for (const mesh of meshes) {
+    for (let i = 0; i < mesh.indices.length; i += 3) {
+      const ia = mesh.indices[i]! * 3;
+      const ib = mesh.indices[i + 1]! * 3;
+      const ic = mesh.indices[i + 2]! * 3;
+      const ax = mesh.positions[ia]!;
+      const az = mesh.positions[ia + 2]!;
+      const bx = mesh.positions[ib]!;
+      const bz = mesh.positions[ib + 2]!;
+      const cx = mesh.positions[ic]!;
+      const cz = mesh.positions[ic + 2]!;
+      const d1 = (x - bx) * (az - bz) - (ax - bx) * (z - bz);
+      const d2 = (x - cx) * (bz - cz) - (bx - cx) * (z - cz);
+      const d3 = (x - ax) * (cz - az) - (cx - ax) * (z - az);
+      const negative = d1 < -1e-7 || d2 < -1e-7 || d3 < -1e-7;
+      const positive = d1 > 1e-7 || d2 > 1e-7 || d3 > 1e-7;
+      if (negative && positive) continue;
+      top = Math.max(top, mesh.positions[ia + 1]!, mesh.positions[ib + 1]!, mesh.positions[ic + 1]!);
+    }
+  }
+  return top;
+}
 
 function withoutRoom(publicSpaces: readonly PublicSpaceSpec[], id: string): PublicSpaceSpec[] {
   return publicSpaces
@@ -39,6 +105,29 @@ function withoutRoom(publicSpaces: readonly PublicSpaceSpec[], id: string): Publ
 
 function fountainGroups(plan: ReturnType<typeof buildPlacePlan>) {
   return buildDesignGround(plan).filter((group) => (FOUNTAIN_GROUPS as readonly string[]).includes(group.name));
+}
+
+function covers(meshes: readonly { positions: number[]; indices: number[] }[], x: number, z: number): boolean {
+  for (const mesh of meshes) {
+    for (let i = 0; i < mesh.indices.length; i += 3) {
+      const ia = mesh.indices[i]! * 3;
+      const ib = mesh.indices[i + 1]! * 3;
+      const ic = mesh.indices[i + 2]! * 3;
+      const ax = mesh.positions[ia]!;
+      const az = mesh.positions[ia + 2]!;
+      const bx = mesh.positions[ib]!;
+      const bz = mesh.positions[ib + 2]!;
+      const cx = mesh.positions[ic]!;
+      const cz = mesh.positions[ic + 2]!;
+      const d1 = (x - bx) * (az - bz) - (ax - bx) * (z - bz);
+      const d2 = (x - cx) * (bz - cz) - (bx - cx) * (z - cz);
+      const d3 = (x - ax) * (cz - az) - (cx - ax) * (z - az);
+      const negative = d1 < -1e-7 || d2 < -1e-7 || d3 < -1e-7;
+      const positive = d1 > 1e-7 || d2 > 1e-7 || d3 > 1e-7;
+      if (!(negative && positive)) return true;
+    }
+  }
+  return false;
 }
 
 describe('buildDesignGround', () => {
@@ -63,6 +152,19 @@ describe('buildDesignGround', () => {
     expect(inner.map((group) => group.name)).not.toContain('ground-room');
   });
 
+  it('gives every new frontage passage warm bands on both long edges', () => {
+    const plan = buildIntegratedPlacePlan();
+    const warm = buildDesignGround(plan).find((group) => group.name === 'ground-warm-strip');
+    expect(warm).toBeDefined();
+    const ids = ['west-seam-passage', 'apartment-passage', 'cafe-terrace', 'promenade-court'];
+    for (const id of ids) {
+      const rect = plan.ground.patches.find((patch) => patch.id === id)!;
+      const z = (rect.z0 + rect.z1) / 2;
+      expect(covers(warm!.meshes, rect.x0 + 0.3, z), `${id} west band`).toBe(true);
+      expect(covers(warm!.meshes, rect.x1 - 0.3, z), `${id} east band`).toBe(true);
+    }
+  });
+
   it('is byte-stable across two builds of the same plan', () => {
     expect(buildDesignGround(buildPlacePlan())).toEqual(buildDesignGround(buildPlacePlan()));
     expect(buildDesignGround(buildIntegratedPlacePlan())).toEqual(buildDesignGround(buildIntegratedPlacePlan()));
@@ -84,6 +186,45 @@ describe('buildDesignGround', () => {
           }
         }
       }
+    }
+  });
+
+  it('binds the one kerb strip to a mid-tone between the setts and the light paving', () => {
+    const materials = neutralMaterials();
+    const groups = buildDesignGround(buildIntegratedPlacePlan());
+    const kerbGroup = groups.find((group) => group.name === 'ground-kerb');
+    expect(kerbGroup).toBeDefined();
+    expect(kerbGroup!.meshes.length).toBeGreaterThan(0);
+    expect(kerbGroup!.surface).toBe('warmJoints');
+
+    // Explicit albedo ordering: dark setts < kerb < light footway paving, in
+    // every channel, so the kerb cannot read as a black seam or vanish.
+    const sett = groundSurfaceFor(materials)('stone').diffuse;
+    const kerb = designSurface('warmJoints', materials).diffuse;
+    const paving = groundSurfaceFor(materials)('paving').diffuse;
+    for (const channel of ['r', 'g', 'b'] as const) {
+      expect(kerb[channel]).toBeGreaterThan(sett[channel]);
+      expect(kerb[channel]).toBeLessThan(paving[channel]);
+    }
+  });
+
+  it('keeps exactly one kerb strip at a street edge', () => {
+    for (const plan of [buildPlacePlan(), buildIntegratedPlacePlan()]) {
+      const groups = buildDesignGround(plan);
+      const kerbGroups = groups.filter((group) => group.name.includes('kerb') && group.name !== 'ground-curb');
+      expect(kerbGroups.map((group) => group.name)).toEqual(['ground-kerb']);
+      expect(groups.map((group) => group.name)).not.toContain('ground-street-curb');
+
+      const street = plan.streets.find((entry) => entry.id === 'street-primary-street');
+      expect(street).toBeDefined();
+      const x = 0;
+      const z = street!.z0 + 0.07;
+      // One strip at the footway height; no second rim stacked above it.
+      expect(maxHeightAt(kerbGroups[0]!.meshes, x, z)).toBeCloseTo(PLATE, 6);
+      const otherTop = Math.max(
+        ...groups.filter((group) => group.name !== 'ground-kerb').map((group) => maxHeightAt(group.meshes, x, z)),
+      );
+      expect(otherTop).toBe(0);
     }
   });
 
@@ -144,7 +285,7 @@ describe('buildDesignGround', () => {
     const baselineGroups = buildDesignGround(filteredBaseline);
     expect(baselineGroups.map((group) => group.name)).toEqual([
       'ground-curb',
-      'ground-street-curb',
+      'ground-kerb',
       'ground-room',
       'ground-warm-strip',
       'ground-garden-path',
@@ -156,7 +297,7 @@ describe('buildDesignGround', () => {
     const filteredComposed = { ...composed, publicSpaces: withoutRoom(composed.publicSpaces, 'corner-pocket') };
     const composedGroups = buildDesignGround(filteredComposed);
     expect(composedGroups.map((group) => group.name)).toEqual([
-      'ground-street-curb',
+      'ground-kerb',
       'ground-warm-strip',
       'ground-garden-path',
       'ground-cool-band',

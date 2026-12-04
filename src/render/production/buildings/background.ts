@@ -1,8 +1,8 @@
 /**
  * Surrounding-fabric data for the production architecture.
  *
- * Eight muted masses in two depth layers behind the reviewed frontage, in the
- * same local row space as `neighbours.ts`:
+ * Eight muted masses in two stepped depth layers behind the reviewed frontage,
+ * in the same local row space as `neighbours.ts`:
  *
  * - `x` is the footprint centre, running east as the running sum of widths
  *   within each layer (the first building is centred at `width / 2`);
@@ -11,6 +11,13 @@
  *   so `z` is not yet a world footprint centre; `placeBackgroundRow` resolves
  *   it;
  * - `facing = 2` (south) keeps the layers oriented with the neighbour row.
+ *
+ * The near layer is deliberately lower (6.0..7.1 m eaves) than the far layer
+ * (8.4..10.8 m), so the two rows read as depth instead of one pale slab wall:
+ * a low varied roofline in front, taller roofs and a staggered rear plane
+ * behind. Between them the two layers use gable, flat, hip, mansard, sawtooth
+ * and terrace roofs, four eave heights and steeper/shallower ridges, so no two
+ * adjacent masses share a silhouette.
  *
  * Fabric is intentionally quieter than the frontage: muted palettes only
  * (2, 3, 4, 5), minimal features and no awnings, so it closes the frame
@@ -26,8 +33,8 @@ export const BACKGROUND_SPECS: readonly BuildingSpec[] = [
     z: -11,
     width: 8.4,
     depth: 7.5,
-    height: 6.8,
-    ridge: 7.8,
+    height: 6.2,
+    ridge: 6.9,
     floors: 2,
     facing: 2,
     style: 'townhouse',
@@ -43,8 +50,8 @@ export const BACKGROUND_SPECS: readonly BuildingSpec[] = [
     z: -20,
     width: 10.2,
     depth: 8.5,
-    height: 9.6,
-    ridge: 10.8,
+    height: 8.4,
+    ridge: 9.2,
     floors: 3,
     facing: 2,
     style: 'warehouse',
@@ -60,9 +67,9 @@ export const BACKGROUND_SPECS: readonly BuildingSpec[] = [
     z: -11,
     width: 7.2,
     depth: 6.5,
-    height: 7.9,
-    ridge: 8.6,
-    floors: 3,
+    height: 7.1,
+    ridge: 7.8,
+    floors: 2,
     facing: 2,
     style: 'garden-house',
     roof: 'flat',
@@ -77,8 +84,8 @@ export const BACKGROUND_SPECS: readonly BuildingSpec[] = [
     z: -20,
     width: 12,
     depth: 9,
-    height: 11.4,
-    ridge: 12.6,
+    height: 9.6,
+    ridge: 10.8,
     floors: 3,
     facing: 2,
     style: 'townhouse',
@@ -94,12 +101,12 @@ export const BACKGROUND_SPECS: readonly BuildingSpec[] = [
     z: -11,
     width: 13.2,
     depth: 10,
-    height: 10.8,
-    ridge: 11.9,
-    floors: 3,
+    height: 6.4,
+    ridge: 9.5,
+    floors: 2,
     facing: 2,
     style: 'workshop',
-    roof: 'sawtooth',
+    roof: 'hip',
     palette: 3,
     accent: 4,
     features: [],
@@ -111,12 +118,12 @@ export const BACKGROUND_SPECS: readonly BuildingSpec[] = [
     z: -20,
     width: 9,
     depth: 7,
-    height: 8.2,
-    ridge: 9.2,
-    floors: 2,
+    height: 8.8,
+    ridge: 9.6,
+    floors: 3,
     facing: 2,
-    style: 'townhouse',
-    roof: 'gable',
+    style: 'workshop',
+    roof: 'sawtooth',
     palette: 2,
     accent: 4,
     features: [],
@@ -128,8 +135,8 @@ export const BACKGROUND_SPECS: readonly BuildingSpec[] = [
     z: -11,
     width: 6.6,
     depth: 6.2,
-    height: 7,
-    ridge: 7.9,
+    height: 6.0,
+    ridge: 6.7,
     floors: 2,
     facing: 2,
     style: 'garden-house',
@@ -145,8 +152,8 @@ export const BACKGROUND_SPECS: readonly BuildingSpec[] = [
     z: -20,
     width: 11.4,
     depth: 11,
-    height: 12.2,
-    ridge: 13.4,
+    height: 10.8,
+    ridge: 12.0,
     floors: 3,
     facing: 2,
     style: 'arcade',
@@ -158,7 +165,7 @@ export const BACKGROUND_SPECS: readonly BuildingSpec[] = [
   },
 ];
 
-/** The two backdrop layers, so a composition can budget them separately. */
+/** The two stepped fabric layers, so a composition can budget them separately. */
 export const FABRIC_LAYERS: readonly { z: number; ids: readonly string[] }[] = [
   {
     z: -11,

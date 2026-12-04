@@ -278,14 +278,27 @@ describe('buildPlacePlan', () => {
       const mass = matches[0]!;
       expect(site!.x0).toBeCloseTo(mass.x - mass.width / 2, 6);
       expect(site!.z0).toBeCloseTo(mass.z - mass.depth / 2, 6);
-      expect(site!.x1).toBeCloseTo(mass.x + mass.width / 2, 6);
       expect(site!.z1).toBeCloseTo(mass.z + mass.depth / 2, 6);
+      if (definition.kind === 'cafe') {
+        // The café site is its mass rect plus the reserved 2.8 m east terrace,
+        // so the mass sits at the west edge and one whole bay still fits inside.
+        expect(mass.width).toBeCloseTo(4.2, 6);
+        expect(site!.x1).toBeCloseTo(mass.x + mass.width / 2 + 2.8, 6);
+        expect(site!.x1 - (mass.x + mass.width / 2)).toBeCloseTo(2.8, 6);
+      } else {
+        expect(site!.x1).toBeCloseTo(mass.x + mass.width / 2, 6);
+      }
     }
 
-    // The café plot is untouched; the apartment repair now covers its building
-    // and the anchor it is framed from did not move.
+    // The café site rect is untouched by the narrowing; only its built mass
+    // moved inside the rect (x 0.7..3.5 is the reserved growth terrace).
     const cafe = plan.sites.find((site) => site.key === 'production:cafe')!;
     expect([cafe.x0, cafe.z0, cafe.x1, cafe.z1]).toEqual([-3.5, -4.5, 3.5, 0]);
+    const cafeMass = masses.find((mass) => mass.id === 'cafe')!;
+    expect(cafeMass.x - cafeMass.width / 2).toBeCloseTo(-3.5, 6);
+    expect(cafeMass.x + cafeMass.width / 2).toBeCloseTo(0.7, 6);
+    expect(cafeMass.z - cafeMass.depth / 2).toBeCloseTo(-4.5, 6);
+    expect(cafeMass.z + cafeMass.depth / 2).toBeCloseTo(0, 6);
     const apartmentSite = plan.sites.find((site) => site.key === 'production:apartment')!;
     expect([apartmentSite.x0, apartmentSite.z0, apartmentSite.x1, apartmentSite.z1]).toEqual([-36.4, -6, -30.2, -0.1]);
     expect(plan.anchors.apartment!.target[0]).toBe(-33.3);
@@ -625,7 +638,52 @@ describe('buildIntegratedPlacePlan', () => {
     expect(garden.z0).toBeCloseTo(south.z1, 9);
   });
 
-  // Feature: place-visual, Property 1: Composition is deterministic and placement-preserving
+  it('paves the four frontage gaps as passages and a café terrace, baseline untouched', () => {
+    const baseline = buildPlacePlan();
+    const plan = buildIntegratedPlacePlan();
+    const patch = (source: PlacePlan, id: string) => source.ground.patches.find((entry) => entry.id === id);
+
+    const expected = {
+      'west-seam-passage': { kind: 'lane', x0: -37.4, z0: -6, x1: -36.4, z1: 0 },
+      'apartment-passage': { kind: 'lane', x0: -30.2, z0: -6, x1: -29, z1: 0 },
+      'cafe-terrace': { kind: 'plaza', x0: 0.7, z0: -4.5, x1: 4.2, z1: 0 },
+      'promenade-court': { kind: 'lane', x0: 13.5, z0: -6, x1: 15.65, z1: 0 },
+    } as const;
+
+    for (const [id, rect] of Object.entries(expected)) {
+      // The rendered baseline is the before-state: none of the gap paving may
+      // leak into it.
+      expect(patch(baseline, id)).toBeUndefined();
+      expect(patch(plan, id)).toMatchObject(rect);
+      expect(plan.streets.filter((street) => street.id === `street-${id}`)).toHaveLength(1);
+    }
+
+    // The café contract is unchanged: site, built mass, lane and entrance stay
+    // exactly where the growth envelope pinned them.
+    const site = plan.sites.find((entry) => entry.key === 'production:cafe')!;
+    expect([site.x0, site.z0, site.x1, site.z1]).toEqual([-3.5, -4.5, 3.5, 0]);
+    const cafe = plan.buildings.find((entry) => entry.id === 'cafe')!;
+    expect(cafe.x - cafe.width / 2).toBeCloseTo(-3.5, 9);
+    expect(cafe.x + cafe.width / 2).toBeCloseTo(0.7, 9);
+    expect(patch(plan, 'side-lane')).toMatchObject({ x0: 4.2, x1: 6.8, z1: 0 });
+    expect(cafe.entrance).toEqual({ x: -1.5, z: -0.35 });
+
+    // Every new patch opens onto the north footway and is in the same paved
+    // component as the primary street.
+    const component = mainComponent(plan);
+    for (const id of Object.keys(expected)) {
+      expect(patch(plan, id)!.z1).toBeCloseTo(0, 9);
+      expect(component.has(id)).toBe(true);
+    }
+
+    // The café's front seating stays on the sidewalk side (z > 0); nothing is
+    // moved into the reserved growth strip.
+    const cafeSeating = plan.props.filter((prop) => prop.id.startsWith('cafe-'));
+    expect(cafeSeating.length).toBeGreaterThan(0);
+    for (const prop of cafeSeating) expect(prop.z).toBeGreaterThan(0);
+  });
+
+
   it('is deterministic and placement-preserving for any repeated build count', () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 16 }), (repeats) => {

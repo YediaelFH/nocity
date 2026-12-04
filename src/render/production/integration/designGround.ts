@@ -1,17 +1,21 @@
 /**
  * Scene-level ground design on top of `production/place/ground.ts`.
  *
- * The composition builder owns the paving/kerb/drain meshes. This module adds
- * the designed rooms and street definition the district needs to read. The
- * rendered baseline keeps its raised public-space discs with a stone kerb ring,
- * curb lines along every declared street, and two paving overlay bands. The
- * composed preview plan opts into a plan-local treatment: no room discs, one
- * paving-seated pocket fountain, and kerbs only on long lane edges.
+ * The composition builder owns the paving/drain meshes and the one kerb strip
+ * per edge (`buildProductionKerbs`). This module binds that strip to the
+ * `warmJoints` mid-tone surface — a stone band between the dark setts and the
+ * light footway paving, so the road edge reads as a kerb instead of a black
+ * seam — and adds the designed rooms and street definition the district needs.
+ * There is deliberately no second, raised curb ring: one builder, one strip per
+ * edge. The rendered baseline keeps its raised public-space discs with a stone
+ * room ring and two paving overlay bands. The composed preview plan opts into a
+ * plan-local treatment: no room discs and one paving-seated pocket fountain.
  * Pure: `BuiltMesh[]` out, no PlayCanvas and no DOM.
  */
 import { bakeMeshes, MeshBuilder } from '../buildings/kit';
 import type { BuiltMesh, MaterialKey, PlacePlan } from '../contract';
 import { isInnerDistrictPlan } from '../place/district';
+import { buildProductionKerbs } from '../place/ground';
 
 export interface DesignGroundGroup {
   name: string;
@@ -31,7 +35,21 @@ const OVERLAY_Y = PLATE + 0.012;
  */
 const FOUNTAIN_ROOM = 'corner-pocket';
 
+/**
+ * Integrated-plan frontage passages. Each gets a warm stone band along both
+ * long edges so the slot reads as frontage with a floor edge rather than a
+ * bare void. Only these new streets change; the baseline and the existing
+ * inner lanes keep their previous warm strip.
+ */
+const PASSAGE_STREET_IDS: ReadonlySet<string> = new Set([
+  'street-west-seam-passage',
+  'street-apartment-passage',
+  'street-cafe-terrace',
+  'street-promenade-court',
+]);
+
 type Point = readonly [number, number, number];
+type Rect = { x0: number; z0: number; x1: number; z1: number };
 
 function bake(builder: MeshBuilder): BuiltMesh[] {
   return bakeMeshes(builder, { x: 0, z: 0, yaw: 0 });
@@ -233,26 +251,17 @@ function innerRooms(plan: PlacePlan): {
   };
 }
 
-/** Curb lines along every declared street boundary, and warm frontage strips. */
-function legacyStreets(plan: PlacePlan): { curb: BuiltMesh[]; warm: BuiltMesh[] } {
-  const curb = new MeshBuilder();
+/**
+ * Warm frontage strips along every declared street boundary.
+ *
+ * The kerb itself is not re-emitted here: `buildProductionKerbs` owns the one
+ * strip per edge, and a second raised curb ring on top of it is what read as a
+ * black seam against the light paving.
+ */
+function legacyStreets(plan: PlacePlan): BuiltMesh[] {
   const warm = new MeshBuilder();
   for (const street of plan.streets) {
-    const width = 0.12;
-    const height = 0.09;
-    const midY = PLATE + height / 2;
     const rect = { x0: street.x0, z0: street.z0, x1: street.x1, z1: street.z1 };
-    const edge = (x0: number, z0: number, x1: number, z1: number): void => {
-      curb.box(
-        'stone',
-        [(x0 + x1) / 2, midY, (z0 + z1) / 2],
-        [Math.max(0.02, x1 - x0), height, Math.max(0.02, z1 - z0)],
-      );
-    };
-    edge(rect.x0, rect.z0, rect.x1, rect.z0 + width);
-    edge(rect.x0, rect.z1 - width, rect.x1, rect.z1);
-    edge(rect.x0, rect.z0, rect.x0 + width, rect.z1);
-    edge(rect.x1 - width, rect.z0, rect.x1, rect.z1);
 
     // A warm stone strip along the street's frontage keeps it distinct from the
     // pavement and gives the eye a band between sett and slab.
@@ -261,7 +270,7 @@ function legacyStreets(plan: PlacePlan): { curb: BuiltMesh[]; warm: BuiltMesh[] 
       warm.box('stone', [(rect.x0 + rect.x1) / 2, OVERLAY_Y, rect.z1 - depth / 2], [rect.x1 - rect.x0, 0.02, depth]);
     }
   }
-  return { curb: bake(curb), warm: bake(warm) };
+  return bake(warm);
 }
 
 /**
@@ -269,46 +278,39 @@ function legacyStreets(plan: PlacePlan): { curb: BuiltMesh[]; warm: BuiltMesh[] 
  * narrow warm frontage strip. Footways are deliberately not ringed: their
  * outer edge stays flush with the public room so the room reads as connected.
  * Lanes keep only their long edges, so an alley mouth never lays a transverse
- * kerb across the footway it joins.
+ * kerb across the footway it joins. The kerb strip itself comes from
+ * `buildProductionKerbs`; this pass only owns the frontage bands.
  */
-function innerStreets(plan: PlacePlan): { curb: BuiltMesh[]; warm: BuiltMesh[] } {
-  const curb = new MeshBuilder();
+function passageFrontage(warm: MeshBuilder, rect: Rect): void {
+  const width = rect.x1 - rect.x0;
+  const band = Math.min(0.34, width * 0.24);
+  const inset = Math.min(0.2, width * 0.18);
+  const z0 = rect.z0 + 0.08;
+  const z1 = rect.z1 - 0.08;
+  if (band <= 0.04 || z1 - z0 <= 0.1) return;
+  const depth = z1 - z0;
+  warm.box('stone', [rect.x0 + inset + band / 2, OVERLAY_Y, (z0 + z1) / 2], [band, 0.02, depth]);
+  warm.box('stone', [rect.x1 - inset - band / 2, OVERLAY_Y, (z0 + z1) / 2], [band, 0.02, depth]);
+}
+
+function innerStreets(plan: PlacePlan): BuiltMesh[] {
   const warm = new MeshBuilder();
   for (const street of plan.streets) {
     if (street.kind === 'sidewalk') continue;
-    const width = 0.12;
-    const height = 0.09;
-    const midY = PLATE + height / 2;
     const rect = { x0: street.x0, z0: street.z0, x1: street.x1, z1: street.z1 };
-    const edge = (x0: number, z0: number, x1: number, z1: number): void => {
-      curb.box(
-        'stone',
-        [(x0 + x1) / 2, midY, (z0 + z1) / 2],
-        [Math.max(0.02, x1 - x0), height, Math.max(0.02, z1 - z0)],
-      );
-    };
-    const horizontal = rect.x1 - rect.x0 >= rect.z1 - rect.z0;
-    const edges =
-      street.kind === 'lane'
-        ? horizontal
-          ? (['north', 'south'] as const)
-          : (['west', 'east'] as const)
-        : (['north', 'south', 'west', 'east'] as const);
-    for (const direction of edges) {
-      if (direction === 'north') edge(rect.x0, rect.z0, rect.x1, rect.z0 + width);
-      else if (direction === 'south') edge(rect.x0, rect.z1 - width, rect.x1, rect.z1);
-      else if (direction === 'west') edge(rect.x0, rect.z0, rect.x0 + width, rect.z1);
-      else edge(rect.x1 - width, rect.z0, rect.x1, rect.z1);
-    }
 
     // A narrow warm stone strip along the street's frontage keeps it distinct
-    // from the pavement without narrowing the carriageway.
-    if (street.kind === 'street' || street.kind === 'lane') {
+    // from the pavement without narrowing the carriageway. Frontage passages
+    // instead carry a band down each long edge, so the slot reads as a paved
+    // side street rather than a bare gap between masses.
+    const passage = PASSAGE_STREET_IDS.has(street.id);
+    if ((street.kind === 'street' || street.kind === 'lane') && !passage) {
       const depth = Math.min(0.8, rect.z1 - rect.z0);
       warm.box('stone', [(rect.x0 + rect.x1) / 2, OVERLAY_Y, rect.z1 - depth / 2], [rect.x1 - rect.x0, 0.02, depth]);
     }
+    if (passage) passageFrontage(warm, rect);
   }
-  return { curb: bake(curb), warm: bake(warm) };
+  return bake(warm);
 }
 
 /** Cool inner bands around the public rooms, so rooms read cooler than streets. */
@@ -350,14 +352,16 @@ function gardenPaths(plan: PlacePlan): BuiltMesh[] {
 export function buildDesignGround(plan: PlacePlan): DesignGroundGroup[] {
   const cool = roomBands(plan);
   const paths = gardenPaths(plan);
+  // One kerb strip per edge, bound once to the mid-tone kerb surface.
+  const kerb = buildProductionKerbs(plan);
 
   if (isInnerDistrictPlan(plan)) {
     const { fountainStone, water } = innerRooms(plan);
-    const { curb, warm } = innerStreets(plan);
+    const warm = innerStreets(plan);
     const groups: DesignGroundGroup[] = [
       { name: 'ground-fountain-stone', meshes: fountainStone, surface: 'stone' },
       { name: 'ground-fountain-water', meshes: water, surface: 'water' },
-      { name: 'ground-street-curb', meshes: curb, surface: 'stone' },
+      { name: 'ground-kerb', meshes: kerb, surface: 'warmJoints' },
       { name: 'ground-warm-strip', meshes: warm, surface: 'warmJoints' },
       { name: 'ground-garden-path', meshes: paths, surface: 'warmJoints' },
       { name: 'ground-cool-band', meshes: cool, surface: 'coolJoints' },
@@ -365,13 +369,13 @@ export function buildDesignGround(plan: PlacePlan): DesignGroundGroup[] {
     return groups.filter((group) => group.meshes.length > 0);
   }
 
-  const { room, kerb, fountainStone, water } = legacyRooms(plan);
-  const { curb, warm } = legacyStreets(plan);
+  const { room, kerb: roomKerb, fountainStone, water } = legacyRooms(plan);
+  const warm = legacyStreets(plan);
   const groups: DesignGroundGroup[] = [
-    { name: 'ground-curb', meshes: kerb, surface: 'stone' },
+    { name: 'ground-curb', meshes: roomKerb, surface: 'stone' },
     { name: 'ground-fountain-stone', meshes: fountainStone, surface: 'stone' },
     { name: 'ground-fountain-water', meshes: water, surface: 'water' },
-    { name: 'ground-street-curb', meshes: curb, surface: 'stone' },
+    { name: 'ground-kerb', meshes: kerb, surface: 'warmJoints' },
     { name: 'ground-room', meshes: room, surface: 'room' },
     { name: 'ground-warm-strip', meshes: warm, surface: 'warmJoints' },
     { name: 'ground-garden-path', meshes: paths, surface: 'warmJoints' },

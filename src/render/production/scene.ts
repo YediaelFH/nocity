@@ -12,8 +12,8 @@
  *
  * Camera clearance (`cameraClearance.ts`) is wired only here.
  */
-import { BoundingBox, Color, Entity, Vec3 } from 'playcanvas';
-import type { StandardMaterial } from 'playcanvas';
+import { BoundingBox, Color, Entity, StandardMaterial, Vec3 } from 'playcanvas';
+import type { Material, MeshInstance } from 'playcanvas';
 import type { Box } from '../../core/kit';
 import { boxesToEntity } from '../boxMesh';
 import { PLATE } from '../layout';
@@ -53,6 +53,7 @@ import { createWaterReflection, waterFlagFrom } from './integration/reflection';
 import type { WaterReflection } from './integration/reflection';
 import { createProductionWaterMaterial, usesProductionWater } from './integration/water';
 import { meshesToEntity } from './integration/meshes';
+import { NOTE_CUE_COLOR, NOTE_CUE_DURATION, noteCueStrength } from './noteCue';
 import { resolveC2Plan } from './integration/plan';
 import type { ResolvedPlan } from './integration/plan';
 import { applyProductionPreset, readProductionRenderSettings, summarizePreset } from './performance/presets';
@@ -119,6 +120,17 @@ export interface ProductionSceneHandle {
    * protected volume.
    */
   updateNote(placement: NotePlacement): NoteEvolutionResult;
+  /**
+   * Starts the bounded one-shot acknowledgement cue on a hosted note.
+   *
+   * The cue is a temporary warm emissive tint over per-instance material
+   * clones; it fades out by `NOTE_CUE_DURATION` in the existing frame loop,
+   * restores the original materials, and never moves the building, changes its
+   * geometry, or mutates a shared material. Returns false and does nothing when
+   * the thread has no hosted note, the scene is disposed, or the note has no
+   * emissive-capable mesh.
+   */
+  acknowledgeNote(threadId: string): boolean;
   /** Number of committed note buildings currently hosted by the scene. */
   noteCount(): number;
 }
@@ -822,6 +834,104 @@ export async function createProductionScene(
     syncNoteVolume(placement.threadId, built.entity);
   };
 
+  // --- note acknowledgement cue -------------------------------------------
+  // One bounded warm emissive emphasis per hosted note. Each cue owns clones of
+  // the note's mesh-instance materials, so the shared building materials are
+  // never mutated and other buildings never glow. The originals are restored
+  // and the clones destroyed exactly when the cue ends, on a rebuild, or on
+  // scene disposal. No cue exists until `acknowledgeNote` asks for one.
+  interface NoteCue {
+    elapsed: number;
+    targets: { instance: MeshInstance; original: Material }[];
+    clones: { material: StandardMaterial; base: Color; baseIntensity: number }[];
+  }
+
+  const ownerDocument = canvas.ownerDocument;
+  const noteCues = new Map<string, NoteCue>();
+  let sceneDisposed = false;
+
+  const endNoteCue = (threadId: string): void => {
+    const cue = noteCues.get(threadId);
+    if (cue === undefined) return;
+    noteCues.delete(threadId);
+    for (const target of cue.targets) target.instance.material = target.original;
+    for (const clone of cue.clones) clone.material.destroy();
+  };
+
+  const endAllNoteCues = (): void => {
+    for (const threadId of [...noteCues.keys()]) endNoteCue(threadId);
+  };
+
+  const applyCueStrength = (cue: NoteCue, elapsed: number): void => {
+    const strength = noteCueStrength(elapsed);
+    for (const clone of cue.clones) {
+      // Preserve the material's own emission and add the warm tint on top. The
+      // intensity floor of 1 keeps a material with zero emission visible.
+      const intensity = Math.max(1, clone.baseIntensity);
+      const scale = clone.baseIntensity / intensity;
+      clone.material.emissive = new Color(
+        clone.base.r * scale + NOTE_CUE_COLOR[0] * strength,
+        clone.base.g * scale + NOTE_CUE_COLOR[1] * strength,
+        clone.base.b * scale + NOTE_CUE_COLOR[2] * strength,
+      );
+      clone.material.emissiveIntensity = intensity;
+      clone.material.update();
+    }
+  };
+
+  const startNoteCue = (threadId: string): boolean => {
+    if (sceneDisposed) return false;
+    const entity = noteEntities.get(threadId);
+    if (entity === undefined) return false;
+    // Restart cleanly if a previous cue for the same note is still running.
+    endNoteCue(threadId);
+    const sources = new Map<Material, StandardMaterial>();
+    const targets: { instance: MeshInstance; original: Material }[] = [];
+    const clones: { material: StandardMaterial; base: Color; baseIntensity: number }[] = [];
+    for (const render of entity.findComponents('render')) {
+      for (const instance of render.meshInstances) {
+        const original = instance.material;
+        if (!(original instanceof StandardMaterial)) continue;
+        let clone = sources.get(original);
+        if (clone === undefined) {
+          clone = new StandardMaterial();
+          clone.copy(original);
+          sources.set(original, clone);
+          clones.push({
+            material: clone,
+            base: new Color(original.emissive.r, original.emissive.g, original.emissive.b),
+            baseIntensity: original.emissiveIntensity,
+          });
+        }
+        targets.push({ instance, original });
+        instance.material = clone;
+      }
+    }
+    if (targets.length === 0) {
+      for (const clone of clones) clone.material.destroy();
+      return false;
+    }
+    const cue: NoteCue = { elapsed: 0, targets, clones };
+    noteCues.set(threadId, cue);
+    applyCueStrength(cue, 0);
+    return true;
+  };
+
+  // The cue runs in the existing frame loop, pauses while the tab is hidden,
+  // and disappears through the same path that restores the original materials.
+  stage.onUpdate((dt) => {
+    if (noteCues.size === 0) return;
+    if (ownerDocument?.hidden === true) return;
+    for (const [threadId, cue] of noteCues) {
+      cue.elapsed += dt;
+      if (cue.elapsed >= NOTE_CUE_DURATION) {
+        endNoteCue(threadId);
+        continue;
+      }
+      applyCueStrength(cue, cue.elapsed);
+    }
+  });
+
   for (const placement of initialNotes) {
     if (noteViews.has(placement.threadId) || placedSiteKeys.has(placement.siteKey)) {
       console.error(`city2: note "${placement.threadId}" duplicates a placed thread or site; skipped`);
@@ -1189,6 +1299,8 @@ export async function createProductionScene(
     source: resolved.source,
     ready: nextFrame(),
     dispose(): void {
+      sceneDisposed = true;
+      endAllNoteCues();
       detachPicking?.();
       waterReflection?.dispose();
       waterReflection = null;
@@ -1298,8 +1410,11 @@ export async function createProductionScene(
       const built = buildNote(placement);
       if (built === null) return 'failed';
       if (!attachNote(placement, built)) return 'failed';
-      // The new mesh is live; retire the old entity and its GPU meshes. A
-      // dispose failure must not leave the maps pointing at the old form.
+      // The new mesh is live; retire any cue on the old form so its clones are
+      // restored and destroyed before the old entity goes away.
+      endNoteCue(placement.threadId);
+      // Retire the old entity and its GPU meshes. A dispose failure must not
+      // leave the maps pointing at the old form.
       try {
         oldEntity.destroy();
       } catch (error) {
@@ -1315,6 +1430,9 @@ export async function createProductionScene(
       stage.markSceneChanged('city');
       publishStats();
       return 'updated';
+    },
+    acknowledgeNote(threadId: string): boolean {
+      return startNoteCue(threadId);
     },
     noteCount(): number {
       return noteViews.size;

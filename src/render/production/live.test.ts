@@ -161,6 +161,7 @@ describe('readLiveSnapshot', () => {
 class FakeThoughts {
   private listener: ((entry: Entry) => void) | null = null;
   openCount = 0;
+  readonly feedback: { entryId: string; text: string }[] = [];
 
   onCommitted(listener: (entry: Entry) => void): () => void {
     this.listener = listener;
@@ -172,6 +173,10 @@ class FakeThoughts {
   openThought(): boolean {
     this.openCount += 1;
     return true;
+  }
+
+  noteFeedback(entryId: string, text: string): void {
+    this.feedback.push({ entryId, text });
   }
 
   /** Simulate the controller announcing an Entry only after storage committed. */
@@ -196,6 +201,7 @@ interface MountedLive {
   thoughts: FakeThoughts;
   updateNote: ReturnType<typeof vi.fn>;
   addNote: ReturnType<typeof vi.fn>;
+  acknowledgeNote: ReturnType<typeof vi.fn>;
   statuses: string[];
   store: SnapshotStore;
 }
@@ -215,12 +221,14 @@ async function mountLive(
   const statuses: string[] = [];
   const updateNote = vi.fn().mockReturnValue(updateResult);
   const addNote = vi.fn().mockReturnValue(true);
+  const acknowledgeNote = vi.fn().mockReturnValue(true);
   const handle = {
     ready: Promise.resolve(),
     deviceType: 'mock',
     noteCount: () => 1,
     addNote,
     updateNote,
+    acknowledgeNote,
   } as unknown as ProductionSceneHandle;
 
   vi.mocked(createProductionScene).mockResolvedValue(handle);
@@ -232,7 +240,7 @@ async function mountLive(
 
   const api = win.nocityCity2Live;
   if (api === undefined) throw new Error('live page did not publish its diagnostics');
-  return { api, thoughts, updateNote, addNote, statuses, store };
+  return { api, thoughts, updateNote, addNote, acknowledgeNote, statuses, store };
 }
 
 afterEach(() => {
@@ -289,7 +297,7 @@ describe('live continuation boundary', () => {
 
   it('keeps the visible stage and reports a failed rebuild instead of the planned one', async () => {
     const start = startEntry('cafe', iso(0), 'Café');
-    const { api, thoughts, updateNote, statuses } = await mountLive([start], 'failed');
+    const { api, thoughts, updateNote, acknowledgeNote, statuses } = await mountLive([start], 'failed');
 
     thoughts.emit(continueEntry('cafe', iso(1), 'cafe:c1'));
 
@@ -297,6 +305,8 @@ describe('live continuation boundary', () => {
     expect(api.placements()).toHaveLength(1);
     expect(api.placements()[0]).toMatchObject({ threadId: 'cafe', bays: 0, storeys: 0 });
     expect(statuses.at(-1)).toContain('follow-up render failed');
+    // A failed rebuild is never acknowledged as a visible change.
+    expect(acknowledgeNote).not.toHaveBeenCalled();
 
     // A later commit retries from the still-visible stage and only then reports
     // the grown form.
@@ -310,7 +320,7 @@ describe('live continuation boundary', () => {
     const entries = Array.from({ length: NOTE_SITE_ORDER.length + 1 }, (_, index) =>
       startEntry(`t${index}`, iso(index), `Note ${index}`),
     );
-    const { api, thoughts, updateNote, addNote } = await mountLive(entries);
+    const { api, thoughts, updateNote, addNote, acknowledgeNote } = await mountLive(entries);
 
     expect(api.placements()).toHaveLength(NOTE_SITE_ORDER.length);
     expect(addNote).not.toHaveBeenCalled();
@@ -320,7 +330,68 @@ describe('live continuation boundary', () => {
 
     expect(updateNote).not.toHaveBeenCalled();
     expect(addNote).not.toHaveBeenCalled();
+    expect(acknowledgeNote).not.toHaveBeenCalled();
     expect(api.placements()).toHaveLength(NOTE_SITE_ORDER.length);
     expect(api.placements().some((placement) => placement.threadId === 't8')).toBe(false);
+  });
+});
+
+describe('live acknowledgement feedback', () => {
+  it('acknowledges a committed Save and names the placed form in the status and panel', async () => {
+    const { api, thoughts, addNote, acknowledgeNote, statuses } = await mountLive([]);
+    expect(api.placements()).toEqual([]);
+
+    thoughts.emit(startEntry('cafe', iso(0), 'Café'));
+
+    expect(addNote).toHaveBeenCalledTimes(1);
+    expect(acknowledgeNote).toHaveBeenCalledWith('cafe');
+    expect(statuses.at(-1)).toBe('Saved · café placed');
+    expect(thoughts.feedback.at(-1)).toEqual({ entryId: 'cafe:start', text: 'Saved · café placed' });
+  });
+
+  it('acknowledges an updated continuation and names the growth', async () => {
+    const { thoughts, acknowledgeNote, statuses } = await mountLive([startEntry('cafe', iso(0), 'Café')]);
+
+    thoughts.emit(continueEntry('cafe', iso(1), 'cafe:c1'));
+
+    expect(acknowledgeNote).toHaveBeenCalledTimes(1);
+    expect(acknowledgeNote).toHaveBeenCalledWith('cafe');
+    expect(statuses.at(-1)).toBe('Follow-up added · café frontage widened');
+    expect(thoughts.feedback.at(-1)).toEqual({
+      entryId: 'cafe:c1',
+      text: 'Follow-up added · café frontage widened',
+    });
+  });
+
+  it('confirms a capped continuation without claiming or acknowledging a scene change', async () => {
+    const { thoughts, acknowledgeNote, statuses } = await mountLive([startEntry('cafe', iso(0), 'Café')]);
+
+    // The first follow-up grows the café and is acknowledged.
+    thoughts.emit(continueEntry('cafe', iso(1), 'cafe:c1'));
+    expect(acknowledgeNote).toHaveBeenCalledTimes(1);
+
+    // The second is capped: history saves, the building stays put, and the
+    // aggregate status line is kept rather than replaced by a growth claim.
+    thoughts.emit(continueEntry('cafe', iso(2), 'cafe:c2'));
+    expect(acknowledgeNote).toHaveBeenCalledTimes(1);
+    expect(statuses.at(-1)).toContain('Production live');
+    expect(thoughts.feedback.at(-1)).toEqual({
+      entryId: 'cafe:c2',
+      text: 'Follow-up added · café saved',
+    });
+  });
+
+  it('keeps the aggregate status and sends no panel claim for an unplaced Save', async () => {
+    const entries = Array.from({ length: NOTE_SITE_ORDER.length }, (_, index) =>
+      startEntry(`t${index}`, iso(index), `Note ${index}`),
+    );
+    const { thoughts, addNote, acknowledgeNote, statuses } = await mountLive(entries);
+    expect(addNote).not.toHaveBeenCalled();
+
+    thoughts.emit(startEntry('t8', iso(100), 'Overflow'));
+
+    expect(acknowledgeNote).not.toHaveBeenCalled();
+    expect(statuses.at(-1)).toContain('waiting on a free site');
+    expect(thoughts.feedback).toHaveLength(0);
   });
 });

@@ -35,6 +35,17 @@
  * handful of draw calls and a few thousand triangles, cheaper than the rows it
  * replaces.
  *
+ * Enclosure. The east rows are measured from the built east bank (x 34), not the
+ * oversized plan bound (x 44), so no block-sized apron is left between the city
+ * and the horizon. A continuous south street wall (x -46..3, front z 16.4) closes
+ * the plaza's south side with a roofline that steps down toward the open camera
+ * sector. Both are pure authored tables resolved by `outerRows`.
+ *
+ * Windows. The visible upper storeys are dressed with full-height rows on a
+ * 2.8 m cadence and a ~1.8 m column pitch. A stable integer hash lights about a
+ * third of them, per mass, so the distant city does not show blank walls or one
+ * repeated grid; the rest stay cool `glass` and fade into the scene fog.
+ *
  * Height convention. Blocks are authored at local y 0; the scene integrator
  * stands the whole outer mesh on the production plate (`PLATE`). The west
  * paving is authored from `-PLATE` to 0 / -0.02 so that lift lands its surface at
@@ -44,7 +55,8 @@
  */
 import { PLATE } from '../../layout';
 import { MeshBuilder, bakeMeshes } from '../buildings/kit';
-import type { BuiltMesh, MaterialKey, PlacePlan, PlaceRailwayPlan } from '../contract';
+import type { BuiltMesh, MaterialKey, PlacePlan } from '../contract';
+import type { RailwayPlanWithApproaches } from './railway';
 
 /** The ambient tower that orients the production preview. */
 const TOWER_ID = 'nocity-tower';
@@ -55,6 +67,17 @@ const TOWER_ID = 'nocity-tower';
  * eave, while the tower crown (17 m) still dominates.
  */
 const RAIL_DECK_Y = 7.2;
+/**
+ * Rendered deck continuation past each pinned path end. The overview/opening
+ * sightlines see the deck only between roughly x = -4 and x = 24. The west end
+ * runs to x = -6.0 so the north fabric block (which starts at x = -4.2) hides
+ * the raw end; the east end reaches x = 26.0 behind the east-bank fabric, so
+ * neither deck end is visible in frame. The train and pinned station cadence
+ * are untouched; the builder grounds the continuation on its own piers and a
+ * stone abutment at each end.
+ */
+const RAIL_APPROACH_WEST = 9.8;
+const RAIL_APPROACH_EAST = 13.0;
 /** In front of the tower's south frontage; preserves the pinned 3.7 m relation. */
 const RAIL_FRONT_OFFSET = 3.7;
 /** Distance west of the tower centre at which the viaduct starts. */
@@ -84,6 +107,28 @@ const WEST_FAR_SETBACK = 30;
 const JOIN_WALK_TOP = 0;
 const JOIN_STREET_TOP = -0.02;
 
+/**
+ * East rows are anchored to the built east bank, not the oversized plan bounds.
+ * The near row stands a narrow service gap behind the bank face; the far row
+ * begins where the near row ends and re-uses the isolated east-city slab as its
+ * back layer wherever that slab already fills the footprint.
+ */
+const EAST_NEAR_GAP = 1.6;
+const EAST_NEAR_DEPTH = 6;
+const EAST_FAR_GAP = 8;
+const EAST_FAR_DEPTH = 10;
+/** Prefix that identifies the built east bank blocks in `plan.background`. */
+const EAST_BANK_PREFIX = 'east-bank-fabric';
+
+/**
+ * Continuous south frontage for the primary street. The front plane sits 1.4 m
+ * behind the authored south plaza edge (z 15), so the wall encloses the plaza
+ * without covering it. The shallow depth keeps it clear of the existing near
+ * south row at z 21.
+ */
+const SOUTH_STREET_FRONT = 16.4;
+const SOUTH_STREET_DEPTH = 3.6;
+
 type Side = 'north' | 'south' | 'west' | 'east';
 type RoofKind = 'gable' | 'hip' | 'flat';
 
@@ -107,6 +152,8 @@ interface BlockDef {
   roof: RoofKind;
   /** Material variation index; wraps over `BODY_MATERIALS`. */
   palette: number;
+  /** Set false to keep a clean roofline (no stack/tank punctuation). */
+  ornament?: boolean;
 }
 
 interface OuterBlock extends BlockDef {
@@ -125,6 +172,8 @@ interface RowDef {
   /** Axis origin (bounds x for north/south, bounds z for west/east). */
   origin: number;
   blocks: readonly BlockDef[];
+  /** Set false when the row's roofline must stay a clean, readable profile. */
+  ornament?: boolean;
 }
 
 /** Quiet context walls; roof/stone trim carries the rest of the silhouette. */
@@ -149,10 +198,11 @@ function towerAnchor(plan: PlacePlan): { x: number; frontZ: number } {
 
 /**
  * The revised north railway: a straight, supported, elevated deck anchored to
- * the tower entrance, with the static train kept fully west of the lane-house.
- * Fresh objects on every call.
+ * the tower entrance, with the static train kept fully west of the lane-house
+ * and rendered continuations past both pinned ends so it reads as continuous
+ * infrastructure. Fresh objects on every call.
  */
-export function outerRailwayPlan(plan: PlacePlan): PlaceRailwayPlan {
+export function outerRailwayPlan(plan: PlacePlan): RailwayPlanWithApproaches {
   const tower = towerAnchor(plan);
   const start = round(tower.x - RAIL_WEST_OFFSET);
   const end = round(tower.x + RAIL_EAST_TUCK);
@@ -167,6 +217,7 @@ export function outerRailwayPlan(plan: PlacePlan): PlaceRailwayPlan {
     pierEvery: RAIL_PIER_EVERY,
     wallHeight: 0,
     trainAt: RAIL_TRAIN_AT,
+    approaches: { west: RAIL_APPROACH_WEST, east: RAIL_APPROACH_EAST },
   };
 }
 
@@ -247,22 +298,52 @@ const WEST_FAR: readonly BlockDef[] = [
   { at: 56, width: 10, eave: 10.6, ridge: 12.0, roof: 'flat', palette: 0 },
 ];
 
-/** East fabric, near layer: the east continuation street gap is kept open. */
+/**
+ * East fabric, near layer. It is continuous except for the 4.2 m east
+ * continuation street outlet (z 2.6..6.8), so the fabric reads as a block wall
+ * behind the east bank rather than a row of isolated sheds.
+ */
 const EAST_NEAR: readonly BlockDef[] = [
-  { at: 2, width: 8, eave: 7.4, ridge: 8.7, roof: 'gable', palette: 3 },
+  { at: 0, width: 8, eave: 7.4, ridge: 8.7, roof: 'gable', palette: 3 },
+  { at: 8, width: 4, eave: 6.8, ridge: 7.6, roof: 'flat', palette: 4 },
   { at: 12, width: 8, eave: 8.8, ridge: 9.9, roof: 'hip', palette: 1 },
+  { at: 20, width: 2, eave: 7.2, ridge: 8.0, roof: 'flat', palette: 0 },
   { at: 22, width: 8, eave: 6.6, ridge: 7.8, roof: 'flat', palette: 4 },
-  { at: 43, width: 7, eave: 8.2, ridge: 9.3, roof: 'gable', palette: 0 },
-  { at: 52, width: 8, eave: 6.9, ridge: 8.0, roof: 'hip', palette: 2 },
+  { at: 30, width: 6.6, eave: 7.8, ridge: 8.9, roof: 'gable', palette: 3 },
+  // 4.2 m street outlet stays open across the near row.
+  { at: 40.8, width: 7, eave: 8.2, ridge: 9.3, roof: 'gable', palette: 0 },
+  { at: 47.8, width: 4, eave: 6.9, ridge: 8.0, roof: 'hip', palette: 2 },
+  { at: 51.8, width: 2.4, eave: 7.5, ridge: 8.6, roof: 'flat', palette: 1 },
 ];
 
-/** East fabric, far layer. */
+/**
+ * East fabric, far layer. The two runs close the ground north and south of the
+ * isolated east-city slab (z -20..10); that slab already fills the far plane in
+ * between, and the block-overlap guard leaves it untouched.
+ */
 const EAST_FAR: readonly BlockDef[] = [
-  { at: 1, width: 12, eave: 11.6, ridge: 13.2, roof: 'gable', palette: 2 },
-  { at: 15, width: 12, eave: 13.8, ridge: 15.4, roof: 'hip', palette: 0 },
-  { at: 29, width: 7, eave: 10.6, ridge: 12.0, roof: 'flat', palette: 4 },
-  { at: 43, width: 10, eave: 12.4, ridge: 13.8, roof: 'gable', palette: 1 },
-  { at: 55, width: 9, eave: 9.4, ridge: 10.8, roof: 'hip', palette: 3 },
+  { at: 0, width: 8, eave: 11.6, ridge: 13.2, roof: 'gable', palette: 2 },
+  { at: 8, width: 5.8, eave: 13.8, ridge: 15.4, roof: 'hip', palette: 0 },
+  { at: 44.2, width: 8, eave: 12.4, ridge: 13.8, roof: 'gable', palette: 1 },
+  { at: 52.2, width: 2.0, eave: 9.4, ridge: 10.8, roof: 'hip', palette: 3 },
+];
+
+/**
+ * Continuous south street wall, west of the open camera sector. It begins at
+ * the plan's west bound and runs to x 3 (49 m), with abutting blocks so the
+ * frontage has no hole. The roofline steps down eastward from the western
+ * terrace (11.4 m ridge) to the corner block (7.0 m ridge); the sector
+ * x 6..24 stays free for the camera and the canal.
+ */
+const SOUTH_STREET: readonly BlockDef[] = [
+  { at: 0, width: 6, eave: 9.6, ridge: 11.4, roof: 'gable', palette: 1 },
+  { at: 6, width: 6, eave: 9.1, ridge: 10.7, roof: 'hip', palette: 4 },
+  { at: 12, width: 6, eave: 8.6, ridge: 10.0, roof: 'gable', palette: 0 },
+  { at: 18, width: 6, eave: 8.1, ridge: 9.3, roof: 'hip', palette: 1 },
+  { at: 24, width: 6, eave: 7.6, ridge: 8.8, roof: 'gable', palette: 2 },
+  { at: 30, width: 6, eave: 7.1, ridge: 8.2, roof: 'hip', palette: 4 },
+  { at: 36, width: 6, eave: 6.6, ridge: 7.6, roof: 'gable', palette: 3 },
+  { at: 42, width: 7, eave: 6.1, ridge: 7.0, roof: 'gable', palette: 0 },
 ];
 
 function blockRect(
@@ -286,6 +367,13 @@ function blockRect(
   }
 }
 
+interface Footprint {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
 /** Widest canal envelope plus a margin; north/south fabric must not straddle it. */
 function canalExclusion(plan: PlacePlan): { min: number; max: number } {
   const points = plan.canal.points;
@@ -298,18 +386,55 @@ function canalExclusion(plan: PlacePlan): { min: number; max: number } {
   };
 }
 
-/** The authored rows resolved against the plan's own bounds. */
+/**
+ * The eastern face of the built east bank. Outer rows are measured from this
+ * edge instead of the plan bounds, so the fabric hugs the visible city rather
+ * than leaving a block-sized apron. Falls back to the east bound when a plan
+ * has no authored east bank.
+ */
+function easternContentEdge(plan: PlacePlan): number {
+  const bank = plan.background.filter((spec) => spec.id.startsWith(EAST_BANK_PREFIX));
+  if (bank.length === 0) return plan.bounds.x1;
+  return Math.max(...bank.map((spec) => spec.x + spec.width / 2));
+}
+
+/** Plan building/background footprints; outer blocks must not enter them. */
+function builtFootprints(plan: PlacePlan): Footprint[] {
+  return [...plan.buildings, ...plan.background].map((spec) => ({
+    x0: spec.x - spec.width / 2,
+    x1: spec.x + spec.width / 2,
+    z0: spec.z - spec.depth / 2,
+    z1: spec.z + spec.depth / 2,
+  }));
+}
+
+/** Strict axis-aligned overlap; touching faces are not an overlap. */
+function rectsOverlap(a: Footprint, b: Footprint): boolean {
+  return a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
+}
+
+/** The authored rows resolved against the plan's own bounds and built edge. */
 function outerRows(plan: PlacePlan): OuterBlock[] {
   const bounds = plan.bounds;
+  const eastEdge = easternContentEdge(plan);
+  const masses = builtFootprints(plan);
   const rows: RowDef[] = [
     { side: 'north', front: bounds.z0 - 8, depth: 7, origin: bounds.x0, blocks: NORTH_NEAR },
     { side: 'north', front: bounds.z0 - 18, depth: 8, origin: bounds.x0, blocks: NORTH_FAR },
+    {
+      side: 'south',
+      front: SOUTH_STREET_FRONT,
+      depth: SOUTH_STREET_DEPTH,
+      origin: bounds.x0,
+      blocks: SOUTH_STREET,
+      ornament: false,
+    },
     { side: 'south', front: bounds.z1 + 6, depth: 7, origin: bounds.x0, blocks: SOUTH_NEAR },
     { side: 'south', front: bounds.z1 + 16, depth: 8, origin: bounds.x0, blocks: SOUTH_FAR },
     { side: 'west', front: bounds.x0 - WEST_NEAR_SETBACK, depth: 6, origin: bounds.z0, blocks: WEST_NEAR },
     { side: 'west', front: bounds.x0 - WEST_FAR_SETBACK, depth: 7, origin: bounds.z0, blocks: WEST_FAR },
-    { side: 'east', front: bounds.x1 + 10, depth: 7, origin: bounds.z0, blocks: EAST_NEAR },
-    { side: 'east', front: bounds.x1 + 22, depth: 8, origin: bounds.z0, blocks: EAST_FAR },
+    { side: 'east', front: eastEdge + EAST_NEAR_GAP, depth: EAST_NEAR_DEPTH, origin: bounds.z0, blocks: EAST_NEAR },
+    { side: 'east', front: eastEdge + EAST_FAR_GAP, depth: EAST_FAR_DEPTH, origin: bounds.z0, blocks: EAST_FAR },
   ];
   const canal = canalExclusion(plan);
   const out: OuterBlock[] = [];
@@ -324,17 +449,18 @@ function outerRows(plan: PlacePlan): OuterBlock[] {
       if (rect.x0 < SKY_WEST || rect.x1 > SKY_EAST || rect.z0 < SKY_NORTH || rect.z1 > SKY_SOUTH) {
         continue;
       }
-      out.push({ ...block, side: row.side, ...rect });
+      // Never put an outer block inside a built plan mass (for example the
+      // isolated east-city slab, which already acts as the far east layer).
+      if (masses.some((mass) => rectsOverlap(rect, mass))) continue;
+      out.push({
+        ...block,
+        side: row.side,
+        ...rect,
+        ...(row.ornament === false ? { ornament: false } : {}),
+      });
     }
   }
   return out;
-}
-
-interface Footprint {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
 }
 
 export interface WestStreetJoin {
@@ -442,24 +568,71 @@ function emitGableOrHipRoof(builder: MeshBuilder, block: OuterBlock, hip: boolea
   }
 }
 
-function emitWindows(builder: MeshBuilder, block: OuterBlock, index: number): void {
-  if (block.eave < 5.4 || block.width < 4) return;
-  const key: MaterialKey = index % 3 === 0 ? 'windowGlow' : 'glass';
-  const rows = [2.1, 4.4];
-  const columns = 3;
-  const margin = 1.1;
+/** Storey cadence for window rows; matches the plan's 2.8 m floor height. */
+const WINDOW_FLOOR = 2.8;
+/** Window size and the gap kept below the eave. */
+const WINDOW_HEIGHT = 1.0;
+const WINDOW_EAVE_GAP = 0.6;
+/** Target column pitch: a small, dense rhythm read at distance. */
+const WINDOW_PITCH = 1.8;
+/** Guard against a malformed block producing an unbounded row loop. */
+const WINDOW_MAX_ROWS = 32;
+
+/**
+ * Deterministic 32-bit integer hash in [0, 1). Uses only `Math.imul` and bit
+ * shifts, so it is stable across builds and platforms and never calls the
+ * clock or a random source.
+ */
+function hash01(a: number, b: number, c: number): number {
+  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/**
+ * Full-height window rows on the street-facing face.
+ *
+ * Earlier fabric emitted only two low rows, so the tall outer masses showed a
+ * blank upper wall once the near rows hid their lower storeys. Rows now climb
+ * to `eave - 0.6` on a 2.8 m cadence, at a ~1.8 m column pitch, with a
+ * deterministic per-mass offset and hash so the far layer never reads as one
+ * repeated grid. About a third of the windows are lit (`windowGlow`); the rest
+ * are cool `glass`, which the scene fog fades into the horizon instead of
+ * leaving bright dots in the distance.
+ */
+function emitWindows(builder: MeshBuilder, block: OuterBlock): void {
+  if (block.eave < 5.4 || block.width < 3.4) return;
+  // Seed from the footprint, not the array index, so reordering the authored
+  // tables never reshuffles the lit pattern.
+  const seed = Math.round(block.x0 * 17 + block.z0 * 31 + block.x1 * 7 + block.z1 * 13);
+  const margin = 0.8 + hash01(seed, 2, 5) * 0.25;
   const usable = block.width - margin * 2;
+  if (usable <= 0.6) return;
+  const columns = Math.max(1, Math.floor(usable / WINDOW_PITCH));
   const spacing = usable / columns;
   const windowWidth = Math.min(0.9, spacing * 0.55);
-  const windowHeight = 1.0;
+  const rowOffset = hash01(seed, 1, 1) * 0.5;
+  const litThreshold = 0.28 + hash01(seed, 3, 7) * 0.12;
   const proud = 0.02;
 
-  for (const y of rows) {
+  // Lay rows from the top down so the highest storey is always dressed and no
+  // blank band is left just below the eave.
+  const topY = block.eave - WINDOW_EAVE_GAP - WINDOW_HEIGHT - rowOffset;
+  const rows: number[] = [];
+  for (let row = 0; row < WINDOW_MAX_ROWS; row++) {
+    const y0 = topY - row * WINDOW_FLOOR;
+    if (y0 < 1) break;
+    rows.push(y0);
+  }
+
+  for (let r = 0; r < rows.length; r++) {
+    const y0 = rows[r]!;
+    const y1 = y0 + WINDOW_HEIGHT;
     for (let c = 0; c < columns; c++) {
       const along = margin + spacing * (c + 0.5);
-      const y0 = y;
-      const y1 = y + windowHeight;
-      if (y1 > block.eave - 0.5) continue;
+      const key: MaterialKey = hash01(seed, r + 1, c + 1) < litThreshold ? 'windowGlow' : 'glass';
       switch (block.side) {
         case 'north': {
           const z = block.z1 + proud;
@@ -510,14 +683,15 @@ function emitBlock(builder: MeshBuilder, block: OuterBlock, index: number): void
     emitGableOrHipRoof(builder, block, block.roof === 'hip');
   }
 
-  // One roof furniture note in three: stack, lift overrun or water tank.
-  if (index % 3 === 0) {
+  // One roof furniture note in three: stack, lift overrun or water tank. Rows
+  // that need a clean roofline opt out.
+  if (block.ornament !== false && index % 3 === 0) {
     const base = block.roof === 'flat' ? block.eave + 0.31 : block.ridge - 0.2;
     const height = block.roof === 'flat' ? 1.5 : 1.1;
     builder.box('stone', [block.x0 + w * 0.28, base + height / 2, cz], [0.8, height, 0.8]);
   }
 
-  emitWindows(builder, block, index);
+  emitWindows(builder, block);
 }
 
 /** One paving slab whose authored top is `top` in the outer mesh's local space. */

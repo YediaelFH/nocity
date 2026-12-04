@@ -18,9 +18,10 @@ import { cloneMaterials, createC2Materials } from '../../slice/c2/materials';
 import { Stage } from '../../stage';
 import { ACCENT_TINTS, PALETTE_TINTS } from '../contract';
 import type { BuildingSpec, PlacePlan } from '../contract';
+import { designSurface } from '../integration/materials';
 import { meshesToEntity } from '../integration/meshes';
 import { buildPlacePlan } from './district';
-import { buildProductionGround } from './ground';
+import { buildProductionGround, buildProductionKerbs } from './ground';
 
 export type ReviewLight = 'neutral' | 'warm';
 
@@ -930,6 +931,21 @@ export async function createReviewScene(
   root.addChild(ground.entity);
   drawCalls += ground.drawCalls;
   triangles += ground.triangles;
+
+  // Kerbs follow the ground, exactly as the production scene consumes them.
+  // The production scene binds this separate builder to the mid-tone
+  // `warmJoints` surface, so the review edge matches the production edge rather
+  // than reusing the dark sett family.
+  const kerbs = meshesToEntity(
+    stage.device,
+    buildProductionKerbs(plan),
+    () => designSurface('warmJoints', base),
+    'review-ground-kerbs',
+  );
+  kerbs.entity.name = 'review-ground-kerbs';
+  root.addChild(kerbs.entity);
+  drawCalls += kerbs.drawCalls;
+  triangles += kerbs.triangles;
 
   // Review-only base plate (the integration owns its own dark asphalt base).
   const basePlate = new SliceBuilder();

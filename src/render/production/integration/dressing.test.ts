@@ -303,7 +303,7 @@ describe('baseline and composed dressing isolation', () => {
     // The baseline keeps its four market stalls and three plaza beds; the
     // composed plan has one near-side row and no beds.
     expect(legacy).toHaveLength(16);
-    expect(inner).toHaveLength(12);
+    expect(inner).toHaveLength(13);
     expect(legacy.map((cluster) => cluster.id)).toContain('dressing-plaza-bed-market');
     expect(inner.map((cluster) => cluster.id)).not.toContain('dressing-plaza-bed-market');
     expect(legacy.some((cluster) => cluster.id === 'dressing-market-stall-pocket')).toBe(true);
@@ -482,7 +482,7 @@ describe('buildDressingMeshes', () => {
 
   it('publishes the reviewed clusters with unique ids and real reasons', () => {
     const clusters = dressingClusters(buildIntegratedPlacePlan());
-    expect(clusters).toHaveLength(12);
+    expect(clusters).toHaveLength(13);
     expect(clusters.length).toBeLessThanOrEqual(DRESSING_BUDGETS.clusterLimit);
     expect(new Set(clusters.map((cluster) => cluster.id)).size).toBe(clusters.length);
     expect(new Set(clusters.map((cluster) => cluster.reason))).toEqual(
@@ -588,11 +588,22 @@ describe('buildDressingMeshes', () => {
 
     const cafe = plan.buildings.find((spec) => spec.style === 'cafe');
     expect(cafe).toBeDefined();
+    const cafeSite = plan.sites.find((site) => site.key === 'production:cafe')!;
     const cafeFace = faces.find((face) => face.id === cafe!.id);
     const cafeCluster = clusters.find((cluster) => cluster.reason === 'cafe-terrace');
     expect(cafeFace).toBeDefined();
     expect(cafeCluster).toBeDefined();
-    const cafeGap = frontageGap(cafeCluster!, cafeFace!);
+    // The café's built mass is narrower than its reserved site: the terrace
+    // furniture stands in front of the site's growth envelope, not the narrowed
+    // built face. The same 1.6..2.5 m circulation band still applies.
+    const cafeLotFace: FrontFace = {
+      id: cafeSite.key,
+      facing: cafeSite.facing,
+      line: cafeSite.z1,
+      lo: cafeSite.x0,
+      hi: cafeSite.x1,
+    };
+    const cafeGap = frontageGap(cafeCluster!, cafeLotFace);
     expect(cafeGap).not.toBeNull();
     expect(cafeGap!).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
     expect(cafeGap!).toBeLessThan(2.5);
@@ -601,7 +612,10 @@ describe('buildDressingMeshes', () => {
   it('places each cluster beside its named place', () => {
     const plan = buildIntegratedPlacePlan();
     const clusters = dressingClusters(plan);
-    const byReason = new Map(clusters.map((cluster) => [cluster.reason, cluster]));
+    // The composed plan has two café-terrace clusters: the furniture and the
+    // low edge along the reserved strip. The named place belongs to the first.
+    const byReason = new Map<string, DressingCluster>();
+    for (const cluster of clusters) if (!byReason.has(cluster.reason)) byReason.set(cluster.reason, cluster);
 
     const cafe = plan.buildings.find((spec) => spec.style === 'cafe');
     expect(cafe).toBeDefined();
@@ -654,6 +668,40 @@ describe('buildDressingMeshes', () => {
     // The south edge still sits in the street furniture band, not in the room.
     expect(cluster!.z0).toBeGreaterThan(frontZ);
     expect(cluster!.z1).toBeLessThan(6.8);
+  });
+
+  it('frames the reserved café terrace with a low edge outside the growth envelope', () => {
+    const plan = buildIntegratedPlacePlan();
+    const cafeSite = plan.sites.find((site) => site.key === 'production:cafe')!;
+    const clusters = dressingClusters(plan);
+    const edge = clusters.find((cluster) => cluster.id === 'dressing-cafe-terrace-edge');
+    expect(edge).toBeDefined();
+    const rect = clusterRect(edge!);
+
+    // The edge sits in the 0.7 m sliver east of the site, never inside it.
+    expect(rect.x0).toBeGreaterThan(cafeSite.x1);
+    expect(rect.x0 - cafeSite.x1).toBeLessThan(0.7);
+    expect(rectsOverlap(rect, cafeSite)).toBe(false);
+
+    // It stays west of the side lane, and the furnished terrace does too.
+    const lane = plan.ground.patches.find((patch) => patch.id === 'side-lane')!;
+    expect(lane.x0).toBeCloseTo(4.2, 9);
+    expect(rect.x1).toBeLessThan(lane.x0);
+    const terrace = clusters.find((cluster) => cluster.id === 'dressing-cafe-terrace')!;
+    expect(terrace.x1).toBeLessThan(lane.x0);
+
+    // A low planted edge, not a wall.
+    expect(edge!.height).toBeGreaterThan(0.2);
+    expect(edge!.height).toBeLessThanOrEqual(DRESSING_BUDGETS.plazaPlantMax);
+
+    // It does not intrude into the 1.6 m walk in front of the site.
+    const frontBand = {
+      x0: cafeSite.x0,
+      z0: cafeSite.z1,
+      x1: cafeSite.x1,
+      z1: cafeSite.z1 + DRESSING_BUDGETS.circulation,
+    };
+    expect(rectsOverlap(rect, frontBand)).toBe(false);
   });
 
   it('adds three kiosk stalls and a bench row on the near-side market row', () => {

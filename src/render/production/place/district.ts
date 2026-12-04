@@ -75,6 +75,7 @@ interface LotSource {
   features: readonly BuildingSpec['features'][number][];
   site?: string;
   growth?: BuildingSpec['growth'];
+  entrance?: { x: number; z: number };
 }
 
 /**
@@ -124,9 +125,12 @@ const HAND_LOTS: readonly LotSource[] = [
     growth: { bays: 0, storeys: 0 },
   },
   {
+    // Narrowed café: the built frontage is 4.2 m (x -3.5..0.7) and the rest of
+    // the reserved site (x 0.7..3.5) is the 2.8 m terrace kept for one east
+    // growth bay. The site rect, lane, facing, id and entrance anchor do not move.
     id: 'cafe',
     x0: -3.5,
-    x1: 3.5,
+    x1: 0.7,
     z0: -4.5,
     z1: 0,
     eave: 6.4,
@@ -139,6 +143,9 @@ const HAND_LOTS: readonly LotSource[] = [
     accent: 0,
     features: ['storefront', 'awning', 'sign', 'balcony', 'flower-box'],
     site: 'production:cafe',
+    // Explicit world anchor: narrowing the built frontage must not move the
+    // reviewed café entrance (x -1.50), and growth must keep it there.
+    entrance: { x: -1.5, z: -0.35 },
     growth: { bays: 0, storeys: 0 },
   },
   {
@@ -241,6 +248,7 @@ function toBuilding(site: LotSource): BuildingSpec {
     setback: site.setback,
     ...(site.site ? { site: site.site } : {}),
     ...(site.growth ? { growth: { ...site.growth } } : {}),
+    ...(site.entrance ? { entrance: { ...site.entrance } } : {}),
   };
 }
 
@@ -370,6 +378,15 @@ const INNER_PATCHES: readonly PlaceGroundPlan['patches'][number][] = [
   { id: 'north-sidewalk-n', kind: 'sidewalk', x0: -34, z0: -17.6, x1: 15.65, z1: -16, lift: 0.14 },
   { id: 'mews-passage', kind: 'lane', x0: -15.6, z0: -6, x1: -13.2, z1: 0, lift: 0.14 },
   { id: 'mews-court', kind: 'courtyard', x0: -21, z0: -10.6, x1: -9, z1: -6, lift: 0.14 },
+  // The four unpaved frontage slots were holes in the street wall. They become
+  // paved passages/courts with an edge, and the café's reserved 2.8 m bay plus
+  // the 3.5..4.2 sliver becomes a terrace floor. All four reach the north
+  // footway at z 0, so they read as openings off the primary street. Integrated
+  // plan only: `buildPlacePlan()` keeps its checkpoint paving verbatim.
+  { id: 'west-seam-passage', kind: 'lane', x0: -37.4, z0: -6, x1: -36.4, z1: 0, lift: 0 },
+  { id: 'apartment-passage', kind: 'lane', x0: -30.2, z0: -6, x1: -29, z1: 0, lift: 0 },
+  { id: 'cafe-terrace', kind: 'plaza', x0: 0.7, z0: -4.5, x1: 4.2, z1: 0, lift: 0.14 },
+  { id: 'promenade-court', kind: 'lane', x0: 13.5, z0: -6, x1: 15.65, z1: 0, lift: 0 },
   { id: 'canal-promenade', kind: 'promenade', x0: 15.65, z0: -34, x1: 18.2, z1: 15, lift: 0.12 },
   { id: 'canal-terrace', kind: 'plaza', x0: 15.65, z0: 1, x1: 18.2, z1: 8, lift: 0.14 },
   { id: 'east-towpath', kind: 'towpath', x0: 22.4, z0: -34, x1: 24, z1: 15, lift: 0.12 },
@@ -435,6 +452,8 @@ const INNER_PUBLIC_SPACES: readonly PublicSpaceSpec[] = [
  * Reserved note sites, in fixed assignment order. The two identity buildings
  * come first; the six after them promote existing frontage masses without
  * moving any geometry, so each rect is that mass's final plan footprint. The
+ * café site is the exception: its rect spans the narrowed 4.2 m built mass plus
+ * the reserved 2.8 m east terrace, so one growth bay stays inside the site. The
  * site→mass mapping and growth caps live in `./noteSites`; none of the promoted
  * masses carries `BuildingSpec.site`, so clearance and site-volume bookkeeping
  * stay on the two identity masses.

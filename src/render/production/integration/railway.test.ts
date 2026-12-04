@@ -13,7 +13,8 @@ import { builtMeshProblems } from '../contract';
 import type { BuiltMesh } from '../contract';
 import type { ProtectedVolume } from '../../cameraClearance';
 import { buildIntegratedPlacePlan } from '../place/district';
-import { buildRailwayMeshes, railwayPierStations, railwayProtection } from './railway';
+import { buildRailwayMeshes, railwayApproachPierStations, railwayPierStations, railwayProtection } from './railway';
+import type { RailwayPlanWithApproaches } from './railway';
 
 const APPROACH = { x0: 11.55, x1: 13.85, z0: -28.3, z1: -17.6 } as const;
 const MAX_HEIGHT = 6.1;
@@ -396,6 +397,95 @@ describe('buildRailwayMeshes', () => {
       const headHalf = Math.max(...head.map((v) => Math.abs(v.z - centreZ)));
       expect(baseHalf).toBeGreaterThan(headHalf + 0.02);
     }
+  });
+
+  it('extends the deck into grounded abutments when a plan requests approaches', () => {
+    const plan = buildIntegratedPlacePlan();
+    const requested = { west: 5, east: 6 } as const;
+    (plan.railway as RailwayPlanWithApproaches).approaches = { ...requested };
+    const start = plan.railway.points[0]!;
+    const end = plan.railway.points[plan.railway.points.length - 1]!;
+    const meshes = buildRailwayMeshes(plan);
+    const all = vertices(meshes);
+
+    // The rendered deck reaches past both pinned ends by the requested run.
+    const minX = Math.min(...all.map((v) => v.x));
+    const maxX = Math.max(...all.map((v) => v.x));
+    expect(minX).toBeLessThanOrEqual(start.x - requested.west + EPS);
+    expect(maxX).toBeGreaterThanOrEqual(end.x + requested.east - EPS);
+
+    // The riding plate stays continuous across the whole rendered run, not
+    // only between the pinned nodes.
+    const deckTopFaces = flatTriangles(meshes, plan.railway.deckY);
+    for (const x of [start.x - requested.west + 0.3, start.x - 1, end.x + 1, end.x + requested.east - 0.3]) {
+      expect(covered(deckTopFaces, x, start.z)).toBe(true);
+    }
+
+    // Each continuation ends in a stone abutment that stands on the ground and
+    // rises above the deck top, so the raw deck cross-section is not exposed.
+    const stone = groupVertices(meshes, 'stone');
+    for (const [endX, outward] of [
+      [minX, 1],
+      [maxX, -1],
+    ] as const) {
+      const near = stone.filter((v) => (v.x - endX) * outward >= -EPS && (v.x - endX) * outward <= 1.3);
+      expect(near.length).toBeGreaterThan(0);
+      expect(Math.min(...near.map((v) => v.y))).toBeCloseTo(0, 6);
+      expect(Math.max(...near.map((v) => v.y))).toBeGreaterThan(plan.railway.deckY);
+    }
+
+    // Continuation piers stay on the same cadence grid as the pinned stations,
+    // and each one is a real ground-standing solid in the protection set.
+    const stations = railwayApproachPierStations(plan);
+    expect(stations.length).toBeGreaterThan(0);
+    const total = Math.hypot(end.x - start.x, end.z - start.z);
+    const tx = (end.x - start.x) / total;
+    const tz = (end.z - start.z) / total;
+    const volumes = railwayProtection(plan);
+    for (const station of stations) {
+      const along = (station.x - start.x) * tx + (station.z - start.z) * tz;
+      const steps = along / plan.railway.pierEvery;
+      expect(Math.abs(steps - Math.round(steps))).toBeLessThan(1e-9);
+      const volume = volumes.find((item) => item.id === `railway-pier-${station.side}-${station.step}`);
+      expect(volume).toBeDefined();
+      if (!volume) continue;
+      expect(volume.min.y).toBeCloseTo(0, 6);
+      expect(volume.max.y).toBeCloseTo(plan.railway.deckY - 0.38, 6);
+    }
+
+    // Every emitted vertex is inside some protection volume after the
+    // continuation and terminations are added.
+    for (const vertex of all) {
+      expect(volumes.some((volume) => inside(volume, vertex))).toBe(true);
+    }
+  });
+
+  it('gives the locomotive a cab silhouette distinct from the passenger car', () => {
+    const { plan, meshes } = fixture();
+    const deckY = plan.railway.deckY;
+    const body = aabb(groupVertices(meshes, 'plaster'));
+    const roof = aabb(groupVertices(meshes, 'roof'));
+
+    // A metal nose protrudes beyond the plaster body on the leading (west) end
+    // only; the trailing carriage keeps a flat end.
+    const upperMetal = groupVertices(meshes, 'metal').filter((v) => v.y > deckY + 0.45);
+    expect(upperMetal.length).toBeGreaterThan(0);
+    expect(Math.min(...upperMetal.map((v) => v.x))).toBeLessThan(body.minX - 0.1);
+    expect(Math.max(...upperMetal.map((v) => v.x))).toBeLessThanOrEqual(body.maxX + EPS);
+
+    // The cab windscreen is taller than the passenger end window, so the two
+    // ends do not read as the same stamped box.
+    const windows = groupVertices(meshes, 'windowGlow');
+    const leading = windows.filter((v) => v.x <= body.minX + EPS);
+    const trailing = windows.filter((v) => v.x >= body.maxX - EPS);
+    expect(leading.length).toBeGreaterThan(0);
+    expect(trailing.length).toBeGreaterThan(0);
+    expect(Math.max(...leading.map((v) => v.y))).toBeGreaterThan(Math.max(...trailing.map((v) => v.y)) + 0.1);
+
+    // The cab roof overhangs the body, and the whole roof still sits exactly on
+    // the body top under the pinned stack height.
+    expect(roof.minX).toBeLessThan(body.minX);
+    expect(roof.minY).toBeCloseTo(body.maxY, 6);
   });
 });
 

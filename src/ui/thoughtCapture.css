@@ -265,6 +265,13 @@
   font-size: 13px;
 }
 
+/* Site-aware confirmation shares the row with Open thought; no new block. */
+.notes-success-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.4;
+}
+
 .notes-open-thought {
   padding: 4px 10px;
   border-color: rgba(150, 220, 180, 0.6);
@@ -443,6 +450,7 @@
   background: rgba(28, 62, 48, 0.55);
   color: #d8ffe9;
   font-size: 12px;
+  line-height: 1.4;
 }
 
 .notes-continue {

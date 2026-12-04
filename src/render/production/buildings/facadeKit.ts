@@ -710,29 +710,38 @@ export function buildSides(spec: BuildingSpec, ctx: KitContext): void {
       b.box('metal', [pipeX, y, pipeZ + 0.05], [0.09, 0.07, 0.09]);
     }
 
-    // Ground-floor side skin: service door on utility styles, blind panel otherwise.
-    const groundHoles = service ? [{ x0: -0.5, x1: 0.5, y0: g + plinthTop, y1: g + plinthTop + 2.04 }] : [];
+    // Ground-floor side skin: a service door on utility styles; every inhabited
+    // style gets a real recessed side opening instead of a blind panel, so a
+    // wall exposed at a passage reads as a used building.
+    const groundHoles: Hole[] = service
+      ? [{ x0: -0.5, x1: 0.5, y0: g + plinthTop, y1: g + plinthTop + 2.04 }]
+      : [{ x0: -0.55, x1: 0.55, y0: g + plinthTop + 0.42, y1: g + plinthTop + 1.86 }];
     panelsAround(b, 'plaster', face, basis, depth, g + plinthTop, g + d.groundFloorHeight, groundHoles, 0.18);
     if (service) {
       addDoor(b, face, basis, 0, g + plinthTop, 2.0, 0.95, 0.14);
     } else {
-      oBox(b, 'stone', place(face, basis, 0, g + plinthTop + 0.9, 0.02), basis, 1.0, 0.9, 0.06);
-      oBox(b, 'plaster', place(face, basis, 0, g + plinthTop + 0.9, 0.035), basis, 0.82, 0.72, 0.02);
+      addSideWindow(b, [sx * halfWidth, g + plinthTop + 1.14, zc], basis, 1.0, 1.28, 0.14);
     }
 
-    // One small recessed window per upper floor, vertically aligned on both sides.
+    // Upper side windows: one per floor on utility styles, and a second window
+    // toward the street on inhabited styles, so an exposed side wall carries a
+    // readable rhythm instead of one small hole on a blank panel.
     if (d.floors > 1) {
-      const holes = [];
-      const centres: number[] = [];
+      const offset = Math.max(0, Math.min(depth * 0.26, depth / 2 - 0.6));
+      const columns = service ? [0] : [0, sx > 0 ? offset : -offset];
+      const holes: Hole[] = [];
+      const centres: { y: number; z: number }[] = [];
       for (let floor = 1; floor < d.floors; floor++) {
         const base = d.groundFloorHeight + (floor - 1) * d.upperFloorHeight;
         const y = g + base + Math.min(d.upperFloorHeight * 0.56, 1.5);
-        centres.push(y);
-        holes.push({ x0: -0.36, x1: 0.36, y0: y - 0.45, y1: y + 0.45 });
+        for (const column of columns) {
+          centres.push({ y, z: zc - sx * column });
+          holes.push({ x0: column - 0.36, x1: column + 0.36, y0: y - 0.45, y1: y + 0.45 });
+        }
       }
       panelsAround(b, 'plaster', face, basis, depth, g + d.groundFloorHeight, g + d.eave, holes, 0.18);
-      for (const y of centres) {
-        addSideWindow(b, [sx * halfWidth, y, zc], basis, 0.72, 0.9, 0.14);
+      for (const centre of centres) {
+        addSideWindow(b, [sx * halfWidth, centre.y, centre.z], basis, 0.72, 0.9, 0.14);
       }
     }
   }

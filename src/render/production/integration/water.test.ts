@@ -11,6 +11,8 @@ import {
   WATER_TEXTURE_SIZE,
   productionWaterSpec,
   usesProductionWater,
+  waterResponseForPreset,
+  waterResponseFromSearch,
   waterTexturePixels,
   waterTexturePlan,
 } from './water';
@@ -139,5 +141,76 @@ describe('usesProductionWater', () => {
     expect(usesProductionWater('production')).toBe(true);
     expect(usesProductionWater('place')).toBe(false);
     expect(usesProductionWater('c2')).toBe(false);
+  });
+});
+
+/** Mean green per row; green is the channel the authored bands move most. */
+function rowMeans(data: Uint8ClampedArray<ArrayBuffer>): number[] {
+  const rows: number[] = [];
+  for (let y = 0; y < WATER_TEXTURE_SIZE; y++) {
+    let sum = 0;
+    for (let x = 0; x < WATER_TEXTURE_SIZE; x++) sum += data[(y * WATER_TEXTURE_SIZE + x) * 4 + 1]!;
+    rows.push(sum / WATER_TEXTURE_SIZE);
+  }
+  return rows;
+}
+
+/** Sum of adjacent-row mean differences: how strongly the tile reads as bands. */
+function bandContrast(rows: readonly number[]): number {
+  let sum = 0;
+  for (let y = 1; y < rows.length; y++) sum += Math.abs((rows[y] ?? 0) - (rows[y - 1] ?? 0));
+  return sum;
+}
+
+describe('evaluation water response', () => {
+  it('maps only the production45 preset id to the evaluation response', () => {
+    expect(waterResponseForPreset('production45')).toBe('evaluation');
+    for (const value of [null, undefined, '', 'target45', 'shipped', 'PRODUCTION45']) {
+      expect(waterResponseForPreset(value)).toBe('shipped');
+    }
+    expect(waterResponseFromSearch('?city2&source=production&preset=production45')).toBe('evaluation');
+    expect(waterResponseFromSearch('?city2&source=production&preset=target45')).toBe('shipped');
+    expect(waterResponseFromSearch('?city2&source=production')).toBe('shipped');
+  });
+
+  it('keeps the mean and floor but flattens the horizontal band contrast', () => {
+    const shipped = waterTexturePixels('shipped');
+    const evaluation = waterTexturePixels('evaluation');
+    expect(evaluation).toHaveLength(shipped.length);
+    expect(evaluation).not.toEqual(shipped);
+
+    expect(bandContrast(rowMeans(evaluation))).toBeLessThan(bandContrast(rowMeans(shipped)) * 0.75);
+
+    let shippedSum = 0;
+    let evaluationSum = 0;
+    let evaluationMin = 255;
+    for (let i = 0; i < shipped.length; i += 4) {
+      for (let channel = 0; channel < 3; channel++) {
+        shippedSum += shipped[i + channel]!;
+        evaluationSum += evaluation[i + channel]!;
+        evaluationMin = Math.min(evaluationMin, evaluation[i + channel]!);
+      }
+    }
+    const sampleCount = (shipped.length / 4) * 3;
+    // The response may lower the mean a little (fewer glints) but must not turn
+    // the sheet into a dark wash: at least 90% of the shipped mean, floor 0.15.
+    expect(evaluationSum / sampleCount).toBeGreaterThanOrEqual((shippedSum / sampleCount) * 0.9);
+    expect(evaluationMin / 255).toBeGreaterThanOrEqual(0.15);
+  });
+
+  it('lowers the self-lit pattern without dropping the water into black', () => {
+    for (const light of ['warm', 'neutral'] as const) {
+      const shipped = productionWaterSpec(light, 'shipped');
+      const evaluation = productionWaterSpec(light, 'evaluation');
+      expect(evaluation.emissiveIntensity).toBeLessThanOrEqual(0.2);
+      expect(evaluation.emissiveIntensity).toBeGreaterThan(0);
+      expect(evaluation.albedo.every((value) => value <= 0.06)).toBe(true);
+      expect(evaluation.gloss).toBeGreaterThan(shipped.gloss);
+      expect(evaluation.tiling).toBeLessThan(shipped.tiling);
+      expect(evaluation.useLighting).toBe(true);
+      expect(evaluation.useFog).toBe(true);
+    }
+    // The dark response still keeps the authored floor so bands never go black.
+    expect(productionWaterSpec('warm', 'evaluation').emissiveIntensity).toBeGreaterThanOrEqual(0.1);
   });
 });

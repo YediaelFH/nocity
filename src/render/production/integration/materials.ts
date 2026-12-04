@@ -227,15 +227,45 @@ function pairFor(palette: number, accent: number): Pair {
 // ---------------------------------------------------------------------------
 
 const DARK_SETT_TINT: readonly [number, number, number] = [0.3, 0.29, 0.27];
-const LIGHT_PAVING_TINT: readonly [number, number, number] = [0.8, 0.77, 0.72];
+/**
+ * Warm light paving. Reduced roughly 0.6x from its old [0.8, 0.77, 0.72] so the
+ * largest horizontal surface is no longer the brightest thing in the frame:
+ * every inhabited façade tint is brighter, while water and the dark setts stay
+ * below it. Identity, texture family and shared-key reuse are unchanged.
+ */
+const LIGHT_PAVING_TINT: readonly [number, number, number] = [0.48, 0.462, 0.432];
+
+/**
+ * Texture repeats in metres. The paving texture carries four square slabs per
+ * repeat, so these read as 0.5 m footway slabs and 0.19 m carriageway setts.
+ */
+const SIDEWALK_SLAB_REPEAT = 2.0;
+const ROAD_SETT_REPEAT = 0.76;
+/** Existing denser band tiling for the warm/cool overlay joints. */
+const PAVING_JOINT_REPEAT = 1.4;
 
 const GROUND_SURFACES = new WeakMap<SliceMaterials, (key: MaterialKey) => StandardMaterial>();
 
-function pavingClone(materials: SliceMaterials, tint: readonly [number, number, number]): StandardMaterial {
+/**
+ * Anisotropy is a Texture sampler property, not a StandardMaterial property.
+ * Setting it on the shared paving map keeps one texture and one upload; it is a
+ * filter setting only and does not clone, tint or repaint the material family.
+ */
+function sharpenPavingMap(material: StandardMaterial): void {
+  if (material.diffuseMap) material.diffuseMap.anisotropy = 8;
+}
+
+function pavingClone(
+  materials: SliceMaterials,
+  tint: readonly [number, number, number],
+  repeat: number,
+): StandardMaterial {
   const copy = new StandardMaterial();
   copy.copy(materials.paving);
   copy.diffuse = new Color(tint[0], tint[1], tint[2]);
+  copy.diffuseMapTiling = new Vec2(1 / repeat, 1 / repeat);
   copy.gloss = 0.06;
+  sharpenPavingMap(copy);
   copy.update();
   return copy;
 }
@@ -253,8 +283,8 @@ function pavingClone(materials: SliceMaterials, tint: readonly [number, number, 
 export function groundSurfaceFor(materials: SliceMaterials): (key: MaterialKey) => StandardMaterial {
   const cached = GROUND_SURFACES.get(materials);
   if (cached) return cached;
-  const dark = pavingClone(materials, DARK_SETT_TINT);
-  const light = pavingClone(materials, LIGHT_PAVING_TINT);
+  const dark = pavingClone(materials, DARK_SETT_TINT, ROAD_SETT_REPEAT);
+  const light = pavingClone(materials, LIGHT_PAVING_TINT, SIDEWALK_SLAB_REPEAT);
   const surface = (key: MaterialKey): StandardMaterial => {
     if (key === 'stone') return dark;
     if (key === 'paving') return light;
@@ -272,12 +302,12 @@ export function groundSurfaceFor(materials: SliceMaterials): (key: MaterialKey) 
 export type DesignSurfaceKind = 'apron' | 'room' | 'warm' | 'cool' | 'warmJoints' | 'coolJoints';
 
 const DESIGN_TINTS: Readonly<Record<DesignSurfaceKind, readonly [number, number, number]>> = {
-  apron: [0.62, 0.6, 0.57],
-  room: [0.74, 0.68, 0.6],
-  warm: [0.78, 0.7, 0.6],
-  cool: [0.62, 0.64, 0.62],
-  warmJoints: [0.78, 0.7, 0.6],
-  coolJoints: [0.62, 0.64, 0.62],
+  apron: [0.372, 0.36, 0.342],
+  room: [0.444, 0.408, 0.36],
+  warm: [0.468, 0.42, 0.36],
+  cool: [0.372, 0.384, 0.372],
+  warmJoints: [0.468, 0.42, 0.36],
+  coolJoints: [0.372, 0.384, 0.372],
 };
 
 const DESIGN_SURFACES = new WeakMap<SliceMaterials, Map<DesignSurfaceKind, StandardMaterial>>();
@@ -301,10 +331,11 @@ export function designSurface(kind: DesignSurfaceKind, materials: SliceMaterials
   copy.copy(source);
   copy.diffuse = new Color(tint[0], tint[1], tint[2]);
   copy.gloss = kind === 'apron' ? 0.02 : 0.06;
-  // Band variants use a denser slab tiling so joints read in the foreground.
-  if (kind === 'warmJoints' || kind === 'coolJoints') {
-    copy.diffuseMapTiling = new Vec2(1 / 1.4, 1 / 1.4);
-  }
+  // Footways and rooms use 0.5 m slabs; the warm/cool joint bands stay denser
+  // so their joints read in the foreground.
+  const repeat = kind === 'warmJoints' || kind === 'coolJoints' ? PAVING_JOINT_REPEAT : SIDEWALK_SLAB_REPEAT;
+  copy.diffuseMapTiling = new Vec2(1 / repeat, 1 / repeat);
+  sharpenPavingMap(copy);
   copy.update();
   cache.set(kind, copy);
   return copy;
