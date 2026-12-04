@@ -33,6 +33,7 @@ Out of scope: user-facing growth, thread actions, walkable interiors, additional
 4. WHEN the opening is viewed from its perimeter or extension seam, THE Place SHALL continue as part of a larger city without a visible stage edge, flat apron, or repeated box rows.
 5. WHEN the canal is viewed from the overview and from the canal approach, THE Place SHALL show one continuous channel passing under the crossings and continuing through the district rather than a closed basin. Each rendered crossing SHALL meet its corresponding approaches without interrupting the water.
 6. WHILE the flagged production preview is under review, THE Place SHALL show the canal, plaza, street frontages, skyline, and north railway as parts of the same neighborhood. The Nocity Tower SHALL orient the overview and be recognizable from a second approach. The railway SHALL show a supported deck, rails, and a static train behind the frontage without obscuring the main route or landmark.
+7. WHEN the flagged production preview is compared at its existing overview and street poses and a connected north approach, THE Place SHALL show a street and sidewalks that lead into surrounding blocks, staggered depth behind the frontage, and an unobstructed view of the supported railway and train from at least one of those poses. An isolated railway close-up SHALL NOT satisfy this criterion.
 
 ### Requirement 2: Make the public realm dense and inhabited
 
@@ -46,6 +47,7 @@ Out of scope: user-facing growth, thread actions, walkable interiors, additional
 4. WHEN the overview opens, THE Place SHALL frame it with canopy vegetation and SHALL place blossom accents near the plaza and canal without blocking the landmark or the route.
 5. WHEN streets are viewed in warm light, THE Place SHALL show wet stone reflections, lamp pools, and lit shopfronts that make the public realm feel occupied.
 6. WHEN the flagged production preview opens at the matched overview and street poses, THE Place SHALL use varied planting that leaves the inn, arcade, café entrances, plaza focus, and canal approaches legible. The café, inland plaza, and promenade SHALL show distinct, human-scale signs of use without blocking walking or seating space or implying note state.
+7. WHEN the flagged production preview opens at the matched overview and street poses, THE Place SHALL show an unbroken primary route between two sidewalk edges, with the market and plaza focus beside rather than on that route and a distinct pedestrian connection to the canal.
 
 ### Requirement 3: Build varied, crafted architecture
 
@@ -70,7 +72,8 @@ Out of scope: user-facing growth, thread actions, walkable interiors, additional
 2. WHEN warm dusk light is applied to the flagged production preview, THE Place SHALL keep the existing local warmth in amber windows, shopfronts, and lamp pools against a cooler, legible distance and ambient fill. A broad orange wash, uniform blue tint, or loss of material and landmark contrast SHALL NOT satisfy this criterion. The paired neutral view and comparison sources SHALL retain their prior lighting.
 3. WHEN the neutral midday light is applied, THE Place SHALL remain rich and readable with the same matched camera pose.
 4. WHEN streets and the canal are viewed, THE Place SHALL show broad wet-stone specular and puddle patches, and reflective canal water with warm reflections and ripples.
-5. THE Place SHALL add no new render target, ambient occlusion pass, or dependency, and SHALL keep the added geometry and draw calls within the measured budget recorded at integration.
+5. THE Place SHALL add no new render target, ambient occlusion pass, or dependency, except for the opt-in water-only prototype authorized in decision 56, and SHALL keep the added geometry and draw calls within the measured budget recorded at integration.
+6. WHEN the flagged production preview shows the sunken canal in neutral or warm light, THE Place SHALL expose the water surface between the banks, separate its value and ripple response from adjacent paving, and keep the water visible on both sides of the bridge. Solid ground SHALL NOT overdraw the open channel. The default preview SHALL NOT require the opt-in reflection prototype authorized in decision 56.
 
 ### Requirement 5: Integrate without breaking working contracts
 
@@ -87,6 +90,7 @@ Out of scope: user-facing growth, thread actions, walkable interiors, additional
 7. WHEN the production preview is opened with the target45 option, THE Place SHALL apply the measured rendering preset without changing scene data, review poses, or the unflagged configuration. WHEN the option is omitted, THE Place SHALL retain its baseline rendering settings.
 8. WHEN the target45 option is evaluated, THE review SHALL compare the actual production preview with and without the option using matched neutral and warm views and a repeatable release-build benchmark. Preview results SHALL NOT stand in for the occupied and zero-note motion protocol in `city-renderer` Requirement 7.
 9. WHEN the flagged production preview places the Nocity Tower, THE Place SHALL keep its district footprint and entrance fixed and register a camera protected volume that contains the rotated, vertically placed rendered geometry. Neither the tower nor the railway SHALL displace a reserved site, the canal, its approaches, or an existing frontage.
+10. WHEN the flagged live preview loads stored Markdown, THE Place SHALL project valid start and follow-up records through the existing reducer and assembly without writing notes on load. A valid stored continuation of a placed thread SHALL be demonstrable after reload as a changed form on the same site with the same thread, facing and entrance. Closing the reader and selecting the same building SHALL reopen the same note; this is not a thread-state Reopen action.
 
 ## Correctness Properties
 

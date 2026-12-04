@@ -162,3 +162,29 @@ Tasks 1–4 record the original round-two approach. Its checkpoint was rejected;
   - [ ] 5.19 Prove a reproducible clean-checkout build
     - Track the runtime dependency closure of the preview routes and the inherited primary-renderer state that the day's primary-route evidence was produced against, without merging unrelated churn. From a detached clean checkout, run `npx tsc --noEmit`, the full Vitest suite and the release build, and record the commit, command output and file list. Do not claim a clean build from a dirty working tree.
     - _Requirements: 5.3, 5.6_
+  - [ ] 5.20 Repair live snapshot projection and preserve the existing reader
+    - Reconcile the live note work in progress in `src/main.ts`, `src/render/production/live.ts`, `src/render/production/livePlacement.test.ts` and `src/render/production/place/noteSites.test.ts`. Use a read-only projection snapshot including stored valid follow-ups, retain the correct malformed-record and unavailable-store handling, and distinguish initial-load growth from a new user action. Keep the note model, primary route and Save behavior unchanged.
+    - Exercise the actual snapshot read boundary with a fake store (including a follow-up, invalid or mismatched records and read failure) in `src/render/production/live.test.ts` or the existing focused test. Keep and map the fixed-order placement property.
+    - **Property 6: Live note placement is append-only and one note per site**
+    - **Validates: Requirements 5.2, 5.3, 5.6**
+    - _Requirements: 3.6, 5.2, 5.3, 5.6, 5.10_
+  - [ ] 5.21 Expose the sunken canal's water by cutting the production base
+    - Use the production base wiring in `src/render/production/scene.ts` and a focused geometry helper and test in `src/render/production/integration/terrain.ts` and `src/render/production/integration/terrain.test.ts`. Reuse the existing canal section contract. Verify the generated ground leaves an open channel through bends, both bridges still land on solid approaches, and the grouped base does not create holes in either bank. Do not change the existing canal geometry, water material, light, camera, reflection or comparison-source paths.
+    - **Property 7: An open-channel sight column is free of base terrain**
+    - **Validates: Requirements 1.5, 4.6**
+    - _Requirements: 1.5, 4.5, 4.6, 5.6_
+  - [ ] 5.22 Compose the café street, market edge and inland plaza as connected rooms
+    - Use `src/render/production/place/district.ts`, `src/render/production/place/ground.ts`, `src/render/production/integration/designGround.ts`, `src/render/production/integration/dressing.ts` and their focused tests only as needed. Move the pocket focus and furniture out of the primary route and organize the glazed frontage, sidewalk, market and plaza-to-canal connection by function. Reuse or remove existing dressing before adding any. Keep the prior baseline plan, reserved sites, both crossings, landmarks, the pinned railway and the named matched poses.
+    - Verify determinism, continuous routes, room bounds, clear entrances and crossings, and the dressing budget. Review the existing overview and street poses in both lights after integration, not a tighter crop.
+    - _Requirements: 1.1, 1.3, 2.1, 2.3, 2.6, 2.7, 5.6, 5.9_
+  - [ ] 5.23 Carry the street into the outer city and open a north-rail sightline
+    - Use `src/render/production/scene.ts` and focused `src/render/production/integration/context.ts` and `src/render/production/integration/context.test.ts` for a bounded production-only replacement of the repetitive outer context. Carry street and sidewalk cues into staggered fabric; keep the tower distinguishable and clear the skyline from a connected north approach without a new renderer, train motion or more context draw groups than the replaced path.
+    - Preserve the pinned rail location and protection, note sites, existing matched poses and comparison path. Verify geometry budget and continuity at the join. A new review-only approach, if needed, must remain a normal clearance-resolved camera state.
+    - _Requirements: 1.1, 1.2, 1.4, 1.6, 1.7, 4.5, 5.6, 5.9_
+  - [ ] 5.24 Capture the live route and one stored continuation
+    - In a clean browser context using the actual production preview and local Markdown store, assert UI Save, new canvas geometry, canvas selection of the same thread, dismiss and reselect the reader, and persisted identity/site after reload. Insert a valid continuation into the same store for proof only and compare the initial and changed rendered mesh after a reload at a matched pose, with unchanged anchors and a reader that still opens that thread.
+    - Keep browser automation and raw evidence outside the repository. Report store provenance, actual backend, assertions and notebook/city readability; distinguish a stored follow-up from a user-facing growth control, and report primary-route evidence separately.
+    - _Requirements: 3.6, 5.2, 5.3, 5.6, 5.10_
+  - [ ] 5.25 Checkpoint: judge the composition correction and live evidence
+    - Review the smallest integrated neutral/warm comparison against the approved references using the saved 17:15 set as the before state. Include matched overview, street and canal poses plus the connected rail approach. Run checks once for the assembled candidate, retain actual poses and runtime costs, and record separate product, visual and performance outcomes. Keep Kiro verification for an accepted boundary.
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 2.7, 4.6, 5.3, 5.5, 5.6, 5.10_
