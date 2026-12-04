@@ -31,9 +31,6 @@
  * out of the district, and a layered skyline that steps up behind the frontage.
  * The west outlet carries a short grouped paving continuation from the authored
  * cross-street to the flank face, so the street does not end in a blank apron.
- * Its far-row corner mass now stops north of the street centreline, so the
- * vista reads a route continuing past an offset corner rather than a flat wall
- * on the axis.
  * They are grouped per material by `bakeMeshes`, so the whole perimeter is a
  * handful of draw calls and a few thousand triangles, cheaper than the rows it
  * replaces.
@@ -297,20 +294,12 @@ const WEST_NEAR: readonly BlockDef[] = [
   { at: 50, width: 8, eave: 8.8, ridge: 9.9, roof: 'hip', palette: 1 },
 ];
 
-/**
- * West fabric, far layer. The quiet corner mass that used to fill the whole
- * street outlet now stops north of the centreline: a lower, narrower block
- * leaves the south half of the near opening clear, so the unchanged Street
- * pose reads the route passing an offset corner into the backdrop depth
- * instead of terminating on a flat, dotted facade. The flanking far masses
- * keep their positions and rooflines, so the vista stays staggered rather
- * than opening onto a bare apron.
- */
+/** West fabric, far layer: the street closes on a cross-street terminus. */
 const WEST_FAR: readonly BlockDef[] = [
   { at: 0, width: 12, eave: 11.0, ridge: 12.6, roof: 'gable', palette: 0 },
   { at: 14, width: 12, eave: 13.2, ridge: 14.8, roof: 'hip', palette: 2 },
   { at: 28, width: 4, eave: 10.4, ridge: 11.4, roof: 'flat', palette: 4 },
-  { at: 34, width: 4, eave: 7.4, ridge: 8.6, roof: 'hip', palette: 1 },
+  { at: 34, width: 8, eave: 9.5, ridge: 11.2, roof: 'gable', palette: 1 },
   { at: 44, width: 10, eave: 12.8, ridge: 14.2, roof: 'gable', palette: 3 },
   { at: 56, width: 10, eave: 10.6, ridge: 12.0, roof: 'flat', palette: 0 },
 ];
