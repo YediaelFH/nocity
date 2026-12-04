@@ -14,6 +14,16 @@
  * wrapping. The mesh UVs from the production kit are world-space units, so the
  * emissive map tiling below makes one ripple tile cover a couple of metres.
  *
+ * A third, explicitly opt-in `candidate` response exists for the reversible
+ * `?art=blue-hour` study. It is never selected by a URL or preset in this
+ * module: the serial scene integrator passes `{ response: 'candidate' }` once
+ * the art flag is read, so the shipped, `production45` evaluation and
+ * comparison-source paths stay byte-for-byte unchanged. The candidate keeps a
+ * lifted albedo and emissive floor (it must not become a black trench), while
+ * flattening the authored horizontal bands and lowering the self-lit glare.
+ * Its atlas variant is a bounded nudge, and the no-atlas variant is the
+ * calibration fallback.
+ *
  * No external asset, dependency, render target, or post effect is added, and no
  * shared C2 material or Stage resource is touched.
  */
@@ -33,9 +43,11 @@ export type WaterSource = 'production' | 'place' | 'c2';
  * `shipped` is the authored production material. `evaluation` is selected only
  * by the `production45` preview preset and is not a default: it lowers the
  * horizontal band contrast and the emissive intensity that made the canal read
- * as corrugated in the matched-pose review.
+ * as corrugated in the matched-pose review. `candidate` is the explicit
+ * blue-hour study response; it is opt-in only and must be passed by the scene
+ * integrator, never inferred from a preset or query string here.
  */
-export type WaterResponse = 'shipped' | 'evaluation';
+export type WaterResponse = 'shipped' | 'evaluation' | 'candidate';
 
 /** Pure preset-id mapping, so the evaluation response is testable without a URL. */
 export function waterResponseForPreset(presetId: string | null | undefined): WaterResponse {
@@ -45,6 +57,35 @@ export function waterResponseForPreset(presetId: string | null | undefined): Wat
 /** Reads the preview preset from a `location.search` string. */
 export function waterResponseFromSearch(search: string): WaterResponse {
   return waterResponseForPreset(new URLSearchParams(search).get('preset'));
+}
+
+/** Explicit, caller-supplied overrides for the production water surface. */
+export interface ProductionWaterOptions {
+  /**
+   * Use a non-default response. Omitted keeps the preset-derived behaviour, so
+   * the shipped route and the `production45` evaluation keep their existing
+   * material. Only the serial scene integrator sets this, for the art candidate.
+   */
+  readonly response?: WaterResponse;
+  /**
+   * Candidate only: an environment atlas is available to the scene. The
+   * no-atlas value is the calibration fallback and is used when this is absent
+   * or false.
+   */
+  readonly atlas?: boolean;
+}
+
+/**
+ * Resolve the response from the query string plus an explicit opt-in.
+ *
+ * The explicit option wins over the preset mapping, so the art study cannot be
+ * silently combined with `production45`; the integrator is responsible for
+ * passing the option only when the art flag is on. With no option this is the
+ * same result as `waterResponseFromSearch`.
+ */
+export function resolveWaterResponse(search: string, options: ProductionWaterOptions = {}): WaterResponse {
+  if (options.response !== undefined) return options.response;
+  return waterResponseFromSearch(search);
 }
 
 /**
@@ -103,28 +144,20 @@ function blend(data: Uint8ClampedArray<ArrayBuffer>, x: number, y: number, color
  * catching lamp or window light. Row 0 is the top of the authored image.
  */
 export function waterTexturePixels(response: WaterResponse = 'shipped'): Uint8ClampedArray<ArrayBuffer> {
-  const evaluation = response === 'evaluation';
+  const profile = rippleProfile(response);
   const rng = mulberry32(0x5ea1);
   const size = WATER_TEXTURE_SIZE;
   const data = new Uint8ClampedArray(new ArrayBuffer(size * size * 4));
   const tau = Math.PI * 2;
-  // The evaluation map keeps the same mean but flattens the authored horizontal
-  // bands and breaks them with a stronger cross-swell and grain. At the canal's
-  // overview distance those bands were the corrugation, not the specular term.
-  const bandAmplitude = evaluation ? BAND_AMPLITUDE * 0.35 : BAND_AMPLITUDE;
-  const bandAmplitudeFine = evaluation ? BAND_AMPLITUDE_FINE * 0.35 : BAND_AMPLITUDE_FINE;
-  const crossAmplitude = evaluation ? CROSS_AMPLITUDE * 1.3 : CROSS_AMPLITUDE;
-  const sheenAmplitude = evaluation ? SHEEN_AMPLITUDE * 1.2 : SHEEN_AMPLITUDE;
-  const grainAmplitude = evaluation ? GRAIN_AMPLITUDE * 1.4 : GRAIN_AMPLITUDE;
   for (let y = 0; y < size; y++) {
     const unit = y / size;
     const band =
-      Math.sin(unit * tau * 5) * bandAmplitude + Math.sin(unit * tau * 11 + 1.3) * bandAmplitudeFine;
+      Math.sin(unit * tau * 5) * profile.band + Math.sin(unit * tau * 11 + 1.3) * profile.bandFine;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const cross = Math.sin(u * tau * 3 + unit * tau * 2) * crossAmplitude;
-      const sheen = Math.sin(u * tau * 7 + 0.6) * sheenAmplitude;
-      const grain = (rng() - 0.5) * grainAmplitude;
+      const cross = Math.sin(u * tau * 3 + unit * tau * 2) * profile.cross;
+      const sheen = Math.sin(u * tau * 7 + 0.6) * profile.sheen;
+      const grain = (rng() - 0.5) * profile.grain;
       const value = band + cross + sheen + grain;
       const index = (y * size + x) * 4;
       data[index] = clampByte(RIPPLE_BASE[0] + value * 0.55);
@@ -136,12 +169,11 @@ export function waterTexturePixels(response: WaterResponse = 'shipped'): Uint8Cl
 
   // A few soft crest lines: still teal, slightly brighter, so the surface has
   // ripple structure even where no direct specular highlight falls on it.
-  const crests = evaluation ? 4 : 6;
-  for (let i = 0; i < crests; i++) {
+  for (let i = 0; i < profile.crests; i++) {
     const y0 = Math.floor(rng() * size);
     const x0 = Math.floor(rng() * size);
     const length = 14 + Math.floor(rng() * 26);
-    const amount = (0.14 + rng() * 0.12) * (evaluation ? 0.7 : 1);
+    const amount = (0.14 + rng() * 0.12) * profile.crestAmount;
     for (let s = 0; s < length; s++) {
       blend(data, (x0 + s) % size, y0, [92, 126, 136], amount);
     }
@@ -150,17 +182,14 @@ export function waterTexturePixels(response: WaterResponse = 'shipped'): Uint8Cl
   // Warmer glint streaks: short horizontal smears with a slow wobble, like
   // lamp/window reflections on moving water. They stay sparse (a few percent
   // of the tile) so only the brightest lamp/window catches sparkle, while the
-  // emissive floor still carries the surface between them. The evaluation map
-  // halves their count and softens them further, so they read as occasional
-  // catches instead of a repeated bright row.
-  const glints = evaluation ? 4 : 8;
-  for (let i = 0; i < glints; i++) {
+  // emissive floor still carries the surface between them.
+  for (let i = 0; i < profile.glints; i++) {
     const y0 = Math.floor(rng() * size);
     const x0 = Math.floor(rng() * size);
     const length = 16 + Math.floor(rng() * 34);
     const tone = rng();
     const color: Rgb = [205 + tone * 50, 175 + tone * 45, 125 + tone * 35];
-    const amount = (0.55 + rng() * 0.3) * (evaluation ? 0.7 : 1);
+    const amount = (0.55 + rng() * 0.3) * profile.glintAmount;
     const thickness = rng() < 0.4 ? 2 : 1;
     const phase = rng() * tau;
     for (let s = 0; s < length; s++) {
@@ -173,6 +202,67 @@ export function waterTexturePixels(response: WaterResponse = 'shipped'): Uint8Cl
   }
 
   return data;
+}
+
+interface RippleProfile {
+  readonly band: number;
+  readonly bandFine: number;
+  readonly cross: number;
+  readonly sheen: number;
+  readonly grain: number;
+  readonly crests: number;
+  readonly crestAmount: number;
+  readonly glints: number;
+  readonly glintAmount: number;
+}
+
+/**
+ * Amplitude profile per response.
+ *
+ * `shipped` and `evaluation` values are unchanged from the authored material.
+ * `candidate` flattens the two periodic horizontal bands (which caused the
+ * repeated corrugated rows in review), lifts the cross-swell and grain, and
+ * cuts both the crest and glint counts/amounts. The base colour is untouched,
+ * so the tile keeps its mean and never falls to black.
+ */
+function rippleProfile(response: WaterResponse): RippleProfile {
+  if (response === 'evaluation') {
+    return {
+      band: BAND_AMPLITUDE * 0.35,
+      bandFine: BAND_AMPLITUDE_FINE * 0.35,
+      cross: CROSS_AMPLITUDE * 1.3,
+      sheen: SHEEN_AMPLITUDE * 1.2,
+      grain: GRAIN_AMPLITUDE * 1.4,
+      crests: 4,
+      crestAmount: 0.7,
+      glints: 4,
+      glintAmount: 0.7,
+    };
+  }
+  if (response === 'candidate') {
+    return {
+      band: BAND_AMPLITUDE * 0.3,
+      bandFine: BAND_AMPLITUDE_FINE * 0.35,
+      cross: CROSS_AMPLITUDE * 1.45,
+      sheen: SHEEN_AMPLITUDE * 1.2,
+      grain: GRAIN_AMPLITUDE * 1.45,
+      crests: 5,
+      crestAmount: 0.75,
+      glints: 5,
+      glintAmount: 0.55,
+    };
+  }
+  return {
+    band: BAND_AMPLITUDE,
+    bandFine: BAND_AMPLITUDE_FINE,
+    cross: CROSS_AMPLITUDE,
+    sheen: SHEEN_AMPLITUDE,
+    grain: GRAIN_AMPLITUDE,
+    crests: 6,
+    crestAmount: 1,
+    glints: 8,
+    glintAmount: 1,
+  };
 }
 
 function waterCanvas(response: WaterResponse): HTMLCanvasElement {
@@ -245,10 +335,41 @@ export interface ProductionWaterSpec {
  * a slightly warm emissive tint; neutral keeps a cooler, softer glow. The
  * emissive map is lifted so its mean and darkest band hold a floor: the surface
  * must never fall back to a black trench at gameplay distance.
+ *
+ * `candidate` is the explicit blue-hour study response. It shares the same
+ * eased value family as the shipped surface but trades self-lit glare for a
+ * larger, softer ripple tile. It keeps a lifted albedo (unlike the evaluation
+ * response, which was measured to read near-black) and a positive emissive floor
+ * in both atlas and no-atlas modes.
  */
-export function productionWaterSpec(light: SliceLight, response: WaterResponse = 'shipped'): ProductionWaterSpec {
+export function productionWaterSpec(
+  light: SliceLight,
+  response: WaterResponse = 'shipped',
+  options: { readonly atlas?: boolean } = {},
+): ProductionWaterSpec {
   const warm = light === 'warm';
   const evaluation = response === 'evaluation';
+  if (response === 'candidate') {
+    const atlas = options.atlas === true;
+    return {
+      // Above the evaluation response's near-black albedo but below the shipped
+      // self-lit surface: the water keeps its own blue-green value.
+      albedo: [0.075, 0.115, 0.135],
+      emissive: warm ? [1, 0.92, 0.8] : [0.86, 0.93, 1],
+      // With an atlas the environment supplies most of the sheen, so the
+      // self-lit term steps down; without one the surface holds a visible
+      // floor instead of going dark.
+      emissiveIntensity: warm ? (atlas ? 0.34 : 0.42) : atlas ? 0.24 : 0.3,
+      gloss: atlas ? 0.82 : 0.8,
+      metalness: atlas ? 0.2 : 0.15,
+      useMetalness: true,
+      useLighting: true,
+      useFog: true,
+      // One authored tile covers ~4.5 m of water, so the ripple pattern repeats
+      // less often along the canal than the shipped 2.5 m tile.
+      tiling: 0.22,
+    };
+  }
   return {
     // The evaluation response is dark natural water: the albedo carries almost
     // no self-colour, the emissive map sits at or below 0.2, and the higher gloss
@@ -273,14 +394,22 @@ export function productionWaterSpec(light: SliceLight, response: WaterResponse =
  * The texture is created per scene and owned by the scene that binds it, like
  * the production warm sky material; no shared Stage or C2 material default is
  * mutated. Fog stays on so the surface fades with the rest of the canal.
+ *
+ * With no `options.response` the material resolves exactly as before: the
+ * preset URL selects `shipped` or `evaluation`. Passing the art candidate is an
+ * explicit scene decision, and the material then uses the same deterministic
+ * texture and material names, so nothing else in the renderer changes.
  */
-export function createProductionWaterMaterial(device: GraphicsDevice, light: SliceLight): StandardMaterial {
-  // The evaluation response is selected by the preview preset id only. The
-  // comparison sources never call this factory, and the unflagged route keeps
-  // the shipped spec byte-for-byte.
+export function createProductionWaterMaterial(
+  device: GraphicsDevice,
+  light: SliceLight,
+  options: ProductionWaterOptions = {},
+): StandardMaterial {
   const response: WaterResponse =
-    typeof window === 'undefined' ? 'shipped' : waterResponseFromSearch(window.location.search);
-  const spec = productionWaterSpec(light, response);
+    typeof window === 'undefined'
+      ? resolveWaterResponse('', options)
+      : resolveWaterResponse(window.location.search, options);
+  const spec = productionWaterSpec(light, response, { atlas: options.atlas === true });
   const plan = waterTexturePlan();
   const texture = canvasTexture(device, waterCanvas(response), plan.name, {
     repeat: plan.repeat,

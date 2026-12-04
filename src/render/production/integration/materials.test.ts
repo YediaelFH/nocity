@@ -103,3 +103,112 @@ describe('production ground materials', () => {
     expect(designSurface('warmJoints', materials).diffuseMapTiling.x).toBeCloseTo(1 / 1.4, 6);
   });
 });
+
+describe('candidate paving response', () => {
+  const nearest = (value: number): number => Math.round(value * 1e6) / 1e6;
+  const tintOf = (material: StandardMaterial): readonly [number, number, number] => [
+    nearest(material.diffuse.r),
+    nearest(material.diffuse.g),
+    nearest(material.diffuse.b),
+  ];
+
+  it('is opt-in only and preserves the omitted-setting values and instances', () => {
+    const materials = neutralMaterials();
+    const shipped = groundSurfaceFor(materials);
+    const candidate = groundSurfaceFor(materials, { response: 'candidate' });
+
+    // Omitted options are the shipped response, not a URL or preset lookup.
+    expect(groundSurfaceFor(materials, {})).toBe(shipped);
+    expect(groundSurfaceFor(materials, { response: 'shipped' })).toBe(shipped);
+    expect(tintOf(shipped('stone'))).toEqual([0.3, 0.29, 0.27]);
+    expect(tintOf(shipped('paving'))).toEqual([0.48, 0.462, 0.432]);
+    expect(tintOf(designSurface('room', materials))).toEqual([0.444, 0.408, 0.36]);
+
+    // The candidate is a distinct clone, cached per response, and does not
+    // replace the shipped resolver or the design-surface clones.
+    expect(candidate).not.toBe(shipped);
+    expect(candidate('paving')).not.toBe(shipped('paving'));
+    expect(groundSurfaceFor(materials, { response: 'candidate' })).toBe(candidate);
+    expect(groundSurfaceFor(materials)).toBe(shipped);
+    expect(tintOf(shipped('paving'))).toEqual([0.48, 0.462, 0.432]);
+    expect(designSurface('room', materials, {})).toBe(designSurface('room', materials));
+    expect(tintOf(designSurface('room', materials))).toEqual([0.444, 0.408, 0.36]);
+  });
+
+  it('separates street, sidewalk and plaza roles without a global grade', () => {
+    const materials = neutralMaterials();
+    const shipped = groundSurfaceFor(materials);
+    const candidate = groundSurfaceFor(materials, { response: 'candidate' });
+
+    const kinds = ['apron', 'coolJoints', 'room', 'warmJoints'] as const;
+    const shippedTints = [
+      tintOf(shipped('stone')),
+      tintOf(designSurface('apron', materials)),
+      tintOf(designSurface('coolJoints', materials)),
+      tintOf(designSurface('room', materials)),
+      tintOf(designSurface('warmJoints', materials)),
+      tintOf(shipped('paving')),
+    ];
+    const candidateTints = [
+      tintOf(candidate('stone')),
+      tintOf(designSurface('apron', materials, { response: 'candidate' })),
+      tintOf(designSurface('coolJoints', materials, { response: 'candidate' })),
+      tintOf(designSurface('room', materials, { response: 'candidate' })),
+      tintOf(designSurface('warmJoints', materials, { response: 'candidate' })),
+      tintOf(candidate('paving')),
+    ];
+
+    // The role ordering survives: the street stays the darkest paved role and
+    // the footway the brightest, with the plaza rooms between them.
+    const lumas = candidateTints.map((tint) => luma({ r: tint[0], g: tint[1], b: tint[2] }));
+    expect(lumas[0]).toBeLessThan(lumas[1]!);
+    expect(lumas[1]).toBeLessThan(lumas[3]!);
+    expect(lumas[3]).toBeLessThan(lumas[5]!);
+    expect(lumas[5]).toBeLessThan(
+      Math.min(...PALETTE_TINTS.map((tint) => luma({ r: tint[0], g: tint[1], b: tint[2] }))),
+    );
+
+    // Modest, per-role deltas: no channel moves more than 0.02 and the street
+    // cools while the plaza warms, so this is not one global grade.
+    let cooledStreet = false;
+    let warmedPlaza = false;
+    candidateTints.forEach((tint, index) => {
+      const before = shippedTints[index]!;
+      tint.forEach((channel, c) => {
+        expect(Number.isFinite(channel)).toBe(true);
+        expect(channel).toBeGreaterThanOrEqual(0.25);
+        expect(channel).toBeLessThanOrEqual(0.55);
+        expect(Math.abs(channel - (before[c] ?? 0))).toBeLessThanOrEqual(0.0201);
+      });
+    });
+    cooledStreet = (candidateTints[0]![2] ?? 0) > (shippedTints[0]![2] ?? 0);
+    warmedPlaza =
+      (candidateTints[3]![0] ?? 0) > (shippedTints[3]![0] ?? 0) &&
+      (candidateTints[3]![2] ?? 0) < (shippedTints[3]![2] ?? 0);
+    expect(cooledStreet).toBe(true);
+    expect(warmedPlaza).toBe(true);
+
+    // Every design kind is defined for the candidate, not just the four sampled.
+    for (const kind of kinds) {
+      expect(designSurface(kind, materials, { response: 'candidate' })).not.toBe(designSurface(kind, materials));
+    }
+  });
+
+  it('keeps the paving family, texture and shared-key resolution unchanged', () => {
+    const materials = neutralMaterials();
+    const shipped = groundSurfaceFor(materials);
+    const candidate = groundSurfaceFor(materials, { response: 'candidate' });
+
+    expect(candidate('paving').diffuseMap).toBe(materials.paving.diffuseMap);
+    expect(candidate('stone').diffuseMap).toBe(materials.paving.diffuseMap);
+    expect(candidate('metal')).toBe(materials.metal);
+    expect(candidate('plaster')).toBe(materials.plaster);
+    expect(candidate('paving').diffuseMapTiling.x).toBeCloseTo(shipped('paving').diffuseMapTiling.x, 6);
+    expect(candidate('stone').diffuseMapTiling.x).toBeCloseTo(shipped('stone').diffuseMapTiling.x, 6);
+    expect(candidate('paving').gloss).toBeCloseTo(shipped('paving').gloss, 6);
+    expect(designSurface('room', materials, { response: 'candidate' }).gloss).toBeCloseTo(
+      designSurface('room', materials).gloss,
+      6,
+    );
+  });
+});

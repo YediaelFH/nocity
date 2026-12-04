@@ -226,6 +226,19 @@ function pairFor(palette: number, accent: number): Pair {
 // Ground surfaces
 // ---------------------------------------------------------------------------
 
+/**
+ * Opt-in paving response. `shipped` is the authored default; `candidate` is the
+ * reversible blue-hour study passed explicitly by the scene integrator. This
+ * module never reads a URL or preset, so omitted options keep the shipped
+ * values and instances exactly.
+ */
+export type PavingResponse = 'shipped' | 'candidate';
+
+/** Options for the ground resolvers; omitted means the shipped response. */
+export interface PavingResponseOptions {
+  readonly response?: PavingResponse;
+}
+
 const DARK_SETT_TINT: readonly [number, number, number] = [0.3, 0.29, 0.27];
 /**
  * Warm light paving. Reduced roughly 0.6x from its old [0.8, 0.77, 0.72] so the
@@ -236,6 +249,18 @@ const DARK_SETT_TINT: readonly [number, number, number] = [0.3, 0.29, 0.27];
 const LIGHT_PAVING_TINT: readonly [number, number, number] = [0.48, 0.462, 0.432];
 
 /**
+ * Candidate street setts: the same sett family with a slightly cooler, darker
+ * value. The delta from the shipped street tint is under 0.02 per channel, so
+ * the road separates from the footway without a global exposure change.
+ */
+const CANDIDATE_DARK_SETT_TINT: readonly [number, number, number] = [0.282, 0.286, 0.278];
+/**
+ * Candidate footway slabs: a slightly warmer neutral. This is a hue shift, not
+ * a brightness boost; the tile stays below every façade tint.
+ */
+const CANDIDATE_LIGHT_PAVING_TINT: readonly [number, number, number] = [0.492, 0.468, 0.43];
+
+/**
  * Texture repeats in metres. The paving texture carries four square slabs per
  * repeat, so these read as 0.5 m footway slabs and 0.19 m carriageway setts.
  */
@@ -244,7 +269,7 @@ const ROAD_SETT_REPEAT = 0.76;
 /** Existing denser band tiling for the warm/cool overlay joints. */
 const PAVING_JOINT_REPEAT = 1.4;
 
-const GROUND_SURFACES = new WeakMap<SliceMaterials, (key: MaterialKey) => StandardMaterial>();
+const GROUND_SURFACES = new WeakMap<SliceMaterials, Map<PavingResponse, (key: MaterialKey) => StandardMaterial>>();
 
 /**
  * Anisotropy is a Texture sampler property, not a StandardMaterial property.
@@ -278,20 +303,38 @@ function pavingClone(
  * metal; every other key falls through to the shared C2 family. Both paving
  * clones keep the stone slab texture/tiling, so the ground reads as setts and
  * slabs instead of a flat colour or a `trim`/`wood` checker. Cloned once per
- * scene, not per patch.
+ * scene and response, not per patch.
+ *
+ * The candidate response changes only the two tint constants. It does not
+ * scale every surface by one grade, does not introduce a material family and
+ * does not alter the texture, tiling or shared-key resolution.
  */
-export function groundSurfaceFor(materials: SliceMaterials): (key: MaterialKey) => StandardMaterial {
-  const cached = GROUND_SURFACES.get(materials);
+export function groundSurfaceFor(
+  materials: SliceMaterials,
+  options: PavingResponseOptions = {},
+): (key: MaterialKey) => StandardMaterial {
+  const response = options.response ?? 'shipped';
+  let cache = GROUND_SURFACES.get(materials);
+  if (cache === undefined) {
+    cache = new Map();
+    GROUND_SURFACES.set(materials, cache);
+  }
+  const cached = cache.get(response);
   if (cached) return cached;
-  const dark = pavingClone(materials, DARK_SETT_TINT, ROAD_SETT_REPEAT);
-  const light = pavingClone(materials, LIGHT_PAVING_TINT, SIDEWALK_SLAB_REPEAT);
+  const candidate = response === 'candidate';
+  const dark = pavingClone(materials, candidate ? CANDIDATE_DARK_SETT_TINT : DARK_SETT_TINT, ROAD_SETT_REPEAT);
+  const light = pavingClone(
+    materials,
+    candidate ? CANDIDATE_LIGHT_PAVING_TINT : LIGHT_PAVING_TINT,
+    SIDEWALK_SLAB_REPEAT,
+  );
   const surface = (key: MaterialKey): StandardMaterial => {
     if (key === 'stone') return dark;
     if (key === 'paving') return light;
     if (key === 'metal') return materials.metal;
     return materials[key];
   };
-  GROUND_SURFACES.set(materials, surface);
+  cache.set(response, surface);
   return surface;
 }
 
@@ -310,22 +353,53 @@ const DESIGN_TINTS: Readonly<Record<DesignSurfaceKind, readonly [number, number,
   coolJoints: [0.372, 0.384, 0.372],
 };
 
-const DESIGN_SURFACES = new WeakMap<SliceMaterials, Map<DesignSurfaceKind, StandardMaterial>>();
+/**
+ * Candidate role tints for the same six design surfaces.
+ *
+ * Street-adjacent roles go cooler/neutral and the plaza rooms go warmer, all
+ * within 0.02 per channel of the shipped tint. Nothing is multiplied by a
+ * global factor, so no role loses its existing value ordering.
+ */
+const CANDIDATE_DESIGN_TINTS: Readonly<Record<DesignSurfaceKind, readonly [number, number, number]>> = {
+  apron: [0.352, 0.352, 0.348],
+  room: [0.462, 0.412, 0.352],
+  warm: [0.482, 0.42, 0.344],
+  cool: [0.352, 0.382, 0.376],
+  warmJoints: [0.482, 0.42, 0.344],
+  coolJoints: [0.352, 0.382, 0.376],
+};
+
+const DESIGN_SURFACES = new WeakMap<SliceMaterials, Map<PavingResponse, Map<DesignSurfaceKind, StandardMaterial>>>();
 
 /**
  * Scene-level ground variants: a muted warm-grey apron under the district, a
  * warm stone room surface, and two paving overlay tones so the ground is not one
- * flat beige. Cloned once per scene and kind from the shared C2 family.
+ * flat beige. Cloned once per scene, response and kind from the shared C2
+ * family.
+ *
+ * The candidate response keeps the same material family, texture, tiling and
+ * gloss; only the per-role tint changes, so it remains a paving response rather
+ * than a second material system.
  */
-export function designSurface(kind: DesignSurfaceKind, materials: SliceMaterials): StandardMaterial {
+export function designSurface(
+  kind: DesignSurfaceKind,
+  materials: SliceMaterials,
+  options: PavingResponseOptions = {},
+): StandardMaterial {
+  const response = options.response ?? 'shipped';
   let cache = DESIGN_SURFACES.get(materials);
   if (cache === undefined) {
     cache = new Map();
     DESIGN_SURFACES.set(materials, cache);
   }
-  const cached = cache.get(kind);
+  let kinds = cache.get(response);
+  if (kinds === undefined) {
+    kinds = new Map();
+    cache.set(response, kinds);
+  }
+  const cached = kinds.get(kind);
   if (cached) return cached;
-  const tint = DESIGN_TINTS[kind];
+  const tint = (response === 'candidate' ? CANDIDATE_DESIGN_TINTS : DESIGN_TINTS)[kind] ?? DESIGN_TINTS[kind];
   const source = materials.paving;
   const copy = new StandardMaterial();
   copy.copy(source);
@@ -337,6 +411,6 @@ export function designSurface(kind: DesignSurfaceKind, materials: SliceMaterials
   copy.diffuseMapTiling = new Vec2(1 / repeat, 1 / repeat);
   sharpenPavingMap(copy);
   copy.update();
-  cache.set(kind, copy);
+  kinds.set(kind, copy);
   return copy;
 }

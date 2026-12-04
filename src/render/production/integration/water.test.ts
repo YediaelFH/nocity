@@ -10,6 +10,7 @@ import {
   WATER_TEXTURE_NAME,
   WATER_TEXTURE_SIZE,
   productionWaterSpec,
+  resolveWaterResponse,
   usesProductionWater,
   waterResponseForPreset,
   waterResponseFromSearch,
@@ -212,5 +213,132 @@ describe('evaluation water response', () => {
     }
     // The dark response still keeps the authored floor so bands never go black.
     expect(productionWaterSpec('warm', 'evaluation').emissiveIntensity).toBeGreaterThanOrEqual(0.1);
+  });
+});
+
+/** Mean of one channel across the whole tile. */
+function channelMean(data: Uint8ClampedArray<ArrayBuffer>, channel: number): number {
+  let sum = 0;
+  const pixels = data.length / 4;
+  for (let i = channel; i < data.length; i += 4) sum += data[i]!;
+  return sum / pixels;
+}
+
+describe('candidate water response', () => {
+  it('is opt-in only and leaves the shipped/preset routing unchanged', () => {
+    // No explicit option keeps the existing URL/preset behaviour, including all
+    // values that previously mapped to the shipped response.
+    for (const search of ['', '?city2&source=production', '?city2&preset=target45', '?art=blue-hour']) {
+      expect(resolveWaterResponse(search)).toBe('shipped');
+      expect(resolveWaterResponse(search, {})).toBe('shipped');
+    }
+    expect(resolveWaterResponse('?preset=production45')).toBe('evaluation');
+    expect(resolveWaterResponse('?preset=production45', { response: 'candidate' })).toBe('candidate');
+    expect(resolveWaterResponse('', { response: 'candidate' })).toBe('candidate');
+    // Unknown presets and the comparison-source gate are untouched.
+    expect(waterResponseForPreset('blue-hour')).toBe('shipped');
+    expect(usesProductionWater('production')).toBe(true);
+    expect(usesProductionWater('place')).toBe(false);
+    expect(usesProductionWater('c2')).toBe(false);
+  });
+
+  it('is the default texture byte-for-byte and only differs when requested', () => {
+    expect(Array.from(waterTexturePixels())).toEqual(Array.from(waterTexturePixels('shipped')));
+    expect(Array.from(waterTexturePixels('candidate'))).not.toEqual(Array.from(waterTexturePixels('shipped')));
+    expect(Array.from(waterTexturePixels('candidate'))).not.toEqual(Array.from(waterTexturePixels('evaluation')));
+  });
+
+  it('reduces repeated horizontal bars without turning the sheet into a dark wash', () => {
+    const shipped = waterTexturePixels('shipped');
+    const candidate = waterTexturePixels('candidate');
+
+    expect(bandContrast(rowMeans(candidate))).toBeLessThan(bandContrast(rowMeans(shipped)) * 0.75);
+
+    let candidateMin = 255;
+    for (let i = 0; i < candidate.length; i += 4) {
+      for (let channel = 0; channel < 3; channel++) {
+        candidateMin = Math.min(candidateMin, candidate[i + channel]!);
+      }
+    }
+    // The authored emissive floor and mean survive the flattened bands.
+    expect(candidateMin / 255).toBeGreaterThanOrEqual(0.15);
+    const shippedMean = (channelMean(shipped, 0) + channelMean(shipped, 1) + channelMean(shipped, 2)) / 3;
+    const candidateMean = (channelMean(candidate, 0) + channelMean(candidate, 1) + channelMean(candidate, 2)) / 3;
+    expect(candidateMean).toBeGreaterThanOrEqual(shippedMean * 0.95);
+  });
+
+  it('lowers the full emissive glare while keeping a readable water value', () => {
+    for (const light of ['warm', 'neutral'] as const) {
+      const shipped = productionWaterSpec(light, 'shipped');
+      const candidate = productionWaterSpec(light, 'candidate');
+      const evaluation = productionWaterSpec(light, 'evaluation');
+
+      expect(candidate.emissiveIntensity).toBeLessThan(shipped.emissiveIntensity);
+      expect(candidate.emissiveIntensity).toBeGreaterThanOrEqual(0.2);
+      expect(candidate.emissiveIntensity).toBeLessThanOrEqual(0.5);
+      // Above the near-black evaluation albedo in every channel.
+      expect(candidate.albedo.every((value, index) => value > (evaluation.albedo[index] ?? 0))).toBe(true);
+      expect(Math.min(...candidate.albedo)).toBeGreaterThanOrEqual(0.06);
+      expect(candidate.gloss).toBeGreaterThan(0.5);
+      expect(candidate.gloss).toBeLessThan(0.9);
+      expect(candidate.tiling).toBeLessThan(shipped.tiling);
+      expect(candidate.useLighting).toBe(true);
+      expect(candidate.useFog).toBe(true);
+    }
+    expect(productionWaterSpec('warm', 'candidate').emissive[0]).toBeGreaterThan(
+      productionWaterSpec('warm', 'candidate').emissive[2],
+    );
+  });
+
+  it('keeps a bounded no-atlas fallback', () => {
+    for (const light of ['warm', 'neutral'] as const) {
+      const noAtlas = productionWaterSpec(light, 'candidate', { atlas: false });
+      const atlas = productionWaterSpec(light, 'candidate', { atlas: true });
+
+      for (const spec of [noAtlas, atlas]) {
+        expect(Number.isFinite(spec.emissiveIntensity)).toBe(true);
+        expect(spec.emissiveIntensity).toBeGreaterThan(0);
+        for (const channel of [...spec.albedo, ...spec.emissive]) {
+          expect(Number.isFinite(channel)).toBe(true);
+          expect(channel).toBeGreaterThanOrEqual(0);
+          expect(channel).toBeLessThanOrEqual(1);
+        }
+      }
+      // The atlas adds environment light, so the self-lit term steps down; the
+      // fallback must not be darker than the atlas variant and must stay a
+      // visible surface.
+      expect(noAtlas.emissiveIntensity).toBeGreaterThan(atlas.emissiveIntensity);
+      expect(noAtlas.emissiveIntensity).toBeGreaterThanOrEqual(0.28);
+      expect(atlas.metalness).toBeGreaterThan(noAtlas.metalness);
+      expect(atlas.albedo).toEqual(noAtlas.albedo);
+    }
+  });
+
+  it('keeps every response finite and inside the material bounds', () => {
+    for (const response of ['shipped', 'evaluation', 'candidate'] as const) {
+      for (const light of ['warm', 'neutral'] as const) {
+        for (const atlas of [false, true]) {
+          const spec = productionWaterSpec(light, response, { atlas });
+          for (const channel of spec.albedo) {
+            expect(Number.isFinite(channel)).toBe(true);
+            expect(channel).toBeGreaterThanOrEqual(0);
+            expect(channel).toBeLessThanOrEqual(0.25);
+          }
+          for (const channel of spec.emissive) {
+            expect(Number.isFinite(channel)).toBe(true);
+            expect(channel).toBeGreaterThanOrEqual(0);
+            expect(channel).toBeLessThanOrEqual(1);
+          }
+          expect(spec.emissiveIntensity).toBeGreaterThanOrEqual(0);
+          expect(spec.emissiveIntensity).toBeLessThanOrEqual(1.1);
+          expect(spec.gloss).toBeGreaterThanOrEqual(0);
+          expect(spec.gloss).toBeLessThanOrEqual(0.95);
+          expect(spec.metalness).toBeGreaterThanOrEqual(0);
+          expect(spec.metalness).toBeLessThanOrEqual(0.35);
+          expect(spec.tiling).toBeGreaterThan(0);
+          expect(spec.tiling).toBeLessThanOrEqual(1);
+        }
+      }
+    }
   });
 });
