@@ -9,7 +9,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { GAMEPLAY, TOPDOWN, anchorFromPose } from '../contract';
 import type { BuildingSpec, CameraAnchor, PlacePlan, PlaceRailwayPlan, PublicSpaceSpec } from '../contract';
-import { DISTRICT, buildIntegratedPlacePlan, buildPlacePlan } from './district';
+import { DISTRICT, NOTE_SITE_ORDER, buildIntegratedPlacePlan, buildPlacePlan } from './district';
 
 interface Rect {
   x0: number;
@@ -241,8 +241,59 @@ describe('buildPlacePlan', () => {
     expect(apartment).toBeDefined();
     expect(apartment?.style).toBe('apartment');
     expect(apartment!.x).toBeLessThan(0);
-    expect(plan.sites.map((s) => s.key).sort()).toEqual(['production:apartment', 'production:cafe']);
+    expect(plan.sites.map((s) => s.key).sort()).toEqual(
+      [
+        'production:apartment',
+        'production:cafe',
+        'production:neighbour-arcade',
+        'production:neighbour-inn',
+        'production:neighbour-tower',
+        'production:neighbour-townhouse',
+        'production:right-neighbour',
+        'production:west-seam-house',
+      ].sort(),
+    );
     expect(plan.sites.every((s) => s.note)).toBe(true);
+  });
+
+  it('promotes the ordered note sites onto their exact existing mass rects', () => {
+    const plan = buildPlacePlan();
+    const masses = [...plan.buildings, ...plan.background];
+
+    expect(NOTE_SITE_ORDER).toHaveLength(8);
+    expect(plan.sites.map((site) => site.key)).toEqual(NOTE_SITE_ORDER.map((definition) => definition.siteKey));
+    expect(new Set(plan.sites.map((site) => site.key)).size).toBe(8);
+    expect(new Set(NOTE_SITE_ORDER.map((definition) => definition.massId)).size).toBe(8);
+
+    for (const definition of NOTE_SITE_ORDER) {
+      const site = plan.sites.find((candidate) => candidate.key === definition.siteKey);
+      expect(site).toBeDefined();
+      expect(site!.facing).toBe(2);
+      expect(site!.note).toBe(true);
+
+      const matches = masses.filter((mass) => mass.id === definition.massId);
+      expect(matches).toHaveLength(1);
+      const mass = matches[0]!;
+      expect(site!.x0).toBeCloseTo(mass.x - mass.width / 2, 6);
+      expect(site!.z0).toBeCloseTo(mass.z - mass.depth / 2, 6);
+      expect(site!.x1).toBeCloseTo(mass.x + mass.width / 2, 6);
+      expect(site!.z1).toBeCloseTo(mass.z + mass.depth / 2, 6);
+    }
+
+    // The café plot is untouched; the apartment repair now covers its building
+    // and the anchor it is framed from did not move.
+    const cafe = plan.sites.find((site) => site.key === 'production:cafe')!;
+    expect([cafe.x0, cafe.z0, cafe.x1, cafe.z1]).toEqual([-3.5, -4.5, 3.5, 0]);
+    const apartmentSite = plan.sites.find((site) => site.key === 'production:apartment')!;
+    expect([apartmentSite.x0, apartmentSite.z0, apartmentSite.x1, apartmentSite.z1]).toEqual([-36.4, -6, -30.2, -0.1]);
+    expect(plan.anchors.apartment!.target[0]).toBe(-33.3);
+
+    // Promotion never claims a reserved site on a frontage mass; only the two
+    // identity masses keep `BuildingSpec.site`.
+    for (const definition of NOTE_SITE_ORDER.filter((entry) => entry.kind === 'frontage')) {
+      const mass = masses.find((candidate) => candidate.id === definition.massId)!;
+      expect(mass.site).toBeUndefined();
+    }
   });
 
   it('has architectural variety in floors, eave, setback and roof', () => {

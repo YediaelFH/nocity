@@ -344,9 +344,26 @@ const PUBLIC_SPACES: readonly PublicSpaceSpec[] = [
   },
 ];
 
+/**
+ * Reserved note sites, in fixed assignment order. The two identity buildings
+ * come first; the six after them promote existing frontage masses without
+ * moving any geometry, so each rect is that mass's final plan footprint. The
+ * site→mass mapping and growth caps live in `./noteSites`; none of the promoted
+ * masses carries `BuildingSpec.site`, so clearance and site-volume bookkeeping
+ * stay on the two identity masses.
+ */
 const SITES: readonly SiteSpec[] = [
   { key: 'production:cafe', x0: -3.5, z0: -4.5, x1: 3.5, z1: 0, facing: 2, note: true },
-  { key: 'production:apartment', x0: -27.6, z0: -5.4, x1: -21.4, z1: -0.25, facing: 2, note: true },
+  // Footprint repair: the old x -27.6..-21.4 rect did not cover the mass it
+  // names (`apartment-west`, x -36.4..-30.2) and sat over `neighbour-tower`.
+  // No building, camera anchor or site key moved.
+  { key: 'production:apartment', x0: -36.4, z0: -6, x1: -30.2, z1: -0.1, facing: 2, note: true },
+  { key: 'production:right-neighbour', x0: 7, z0: -6, x1: 13.5, z1: -0.8, facing: 2, note: true },
+  { key: 'production:neighbour-inn', x0: -9.1, z0: -6.2, x1: -3.5, z1: 0, facing: 2, note: true },
+  { key: 'production:neighbour-townhouse', x0: -15.2, z0: -5.6, x1: -9.1, z1: 0, facing: 2, note: true },
+  { key: 'production:neighbour-arcade', x0: -21.9, z0: -7, x1: -15.2, z1: 0, facing: 2, note: true },
+  { key: 'production:neighbour-tower', x0: -29, z0: -6.6, x1: -21.9, z1: 0, facing: 2, note: true },
+  { key: 'production:west-seam-house', x0: -45, z0: -5.6, x1: -37.4, z1: -0.2, facing: 2, note: true },
 ];
 
 const STREET_KIND: Record<PavingKind, StreetKind> = {
@@ -783,6 +800,14 @@ export function buildIntegratedPlacePlan(): PlacePlan {
     },
   };
 }
+
+/**
+ * Ordered site→mass mapping for the production renderer. The composition owns
+ * the footprints above; `noteSites` owns which existing mass each note site
+ * replaces, in the same order as `SITES`.
+ */
+export { NOTE_SITE_ORDER } from './noteSites';
+export type { NoteSiteDefinition, NoteSiteKind } from './noteSites';
 
 /** Export data that the review scene and tests need without a second spec. */
 export const DISTRICT = {

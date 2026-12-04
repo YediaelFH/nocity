@@ -36,16 +36,19 @@ async function main(): Promise<void> {
   // `?blockout` shows the review-only city-renderer blockout.
   // `?place` renders the production scene with review fixtures and anchors.
   // `?city2` renders the C2-hybrid production district behind a flag.
-  // All review routes keep their existing precedence and do not mount the note UI.
+  // `?city2&live` runs the real note flow on the production scene.
+  // Other review routes keep their precedence and do not mount the note UI;
+  // only the primary page and `?city2&live` mount it.
   const params = new URLSearchParams(window.location.search);
   const showGallery = params.has('gallery');
   const showBench = !showGallery && params.has('bench');
   const showBlockout = !showGallery && !showBench && params.has('blockout');
   const showPlace = !showGallery && !showBench && !showBlockout && params.has('place');
   const showCity2 = !showGallery && !showBench && !showBlockout && !showPlace && params.has('city2');
+  const showCity2Live = showCity2 && params.has('live');
   const showPrimary = !showGallery && !showBench && !showBlockout && !showPlace && !showCity2;
 
-  const thoughts = showPrimary ? mountNotes() : null;
+  const thoughts = showPrimary || showCity2Live ? mountNotes() : null;
 
   const canvas = document.querySelector<HTMLCanvasElement>('#city');
   const status = document.querySelector<HTMLElement>('#status');
@@ -82,6 +85,33 @@ async function main(): Promise<void> {
       return;
     }
     if (showCity2) {
+      if (showCity2Live) {
+        if (thoughts !== null) {
+          // Real note flow: the existing note UI and the production scene on one
+          // page, with saved threads claiming the production note sites.
+          status.classList.add('notes-status');
+          const { createProductionLivePage } = await import('./render/production/live');
+          const { deviceType } = await createProductionLivePage(canvas, {
+            thoughts,
+            store: markdownStore,
+            onStatus: (text) => {
+              status.textContent = text;
+            },
+          });
+          // The live page reports its own note/site status; keep a device line as
+          // a fallback when it could not report one.
+          if (status.textContent === '') {
+            status.textContent = `Production live · ${deviceType}`;
+          }
+          return;
+        }
+        // The note UI failed to mount; keep the fixed preview usable and say so
+        // instead of crashing.
+        const { createProductionPage } = await import('./render/production');
+        const { deviceType } = await createProductionPage(canvas);
+        status.textContent = `Production live notes unavailable · ${deviceType}`;
+        return;
+      }
       // Behind-flag C2-hybrid production district; the primary page is untouched.
       const { createProductionPage } = await import('./render/production');
       const { deviceType } = await createProductionPage(canvas);

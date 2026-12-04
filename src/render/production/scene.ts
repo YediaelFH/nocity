@@ -23,10 +23,14 @@ import { buildBuilding } from './buildings';
 import { buildPlacedLandmark } from './buildings/landmark';
 import { buildProductionGround } from './place';
 import { buildIntegratedPlacePlan } from './place/district';
+import { noteBuildingSpec } from './place/noteSites';
+import type { NotePlacement } from './place/noteSites';
+import { pickKnowledgeThread } from '../cityProjection';
+import type { KnowledgeCandidate, SceneAabb } from '../cityProjection';
 import { Stage } from '../stage';
 import type { SliceLight } from '../slice/c2/contract';
 import { GAMEPLAY, TOPDOWN, anchorFromPose } from './contract';
-import type { CameraAnchor, MaterialKey, PlanSource, SceneStats, SiteSpec } from './contract';
+import type { BuildingSpec, CameraAnchor, MaterialKey, PlanSource, SceneStats, SiteSpec } from './contract';
 import {
   clearanceOptions,
   collectProtectedVolumes,
@@ -57,6 +61,13 @@ export interface ProductionSceneOptions {
   clearance?: boolean;
   /** Reversible `?preset=` preview; `undefined` keeps the shipped rendering. */
   preset?: ProductionPreset;
+  /** Initial note placements, built in place of their ambient masses. */
+  notes?: readonly NotePlacement[];
+  /**
+   * Enables canvas tap picking. When absent no pointer listeners are added and
+   * scene geometry, stats and behaviour are unchanged.
+   */
+  onPickThread?: (threadId: string) => void;
 }
 
 export interface ProductionSceneHandle {
@@ -81,6 +92,14 @@ export interface ProductionSceneHandle {
   /** Live render settings regardless of flag, for unflagged parity verification. */
   renderSettings(): ProductionRenderSettings;
   publishOccupiedSite(site: SiteSpec): Promise<boolean>;
+  /**
+   * Build one committed note in place of its ambient mass without rebuilding
+   * the scene. Returns false when the thread or site is already placed, or the
+   * build produced nothing.
+   */
+  addNote(placement: NotePlacement): boolean;
+  /** Number of committed note buildings currently hosted by the scene. */
+  noteCount(): number;
 }
 
 // ---------------------------------------------------------------------------
@@ -137,6 +156,18 @@ function tallyRender(root: Entity): StatsTally {
     }
   }
   return { drawCalls, triangles };
+}
+
+/** World-space pick/occlusion bounds for one building spec on the paving plate. */
+function sceneAabbFor(spec: BuildingSpec): SceneAabb {
+  return {
+    minX: spec.x - spec.width / 2,
+    maxX: spec.x + spec.width / 2,
+    minZ: spec.z - spec.depth / 2,
+    maxZ: spec.z + spec.depth / 2,
+    minY: 0,
+    maxY: PLATE + Math.max(spec.height, spec.ridge),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -349,7 +380,14 @@ export async function createProductionScene(
   }
 
   // --- buildings: smooth production meshes, no box fallback ------------------
+  const initialNotes = options.notes ?? [];
+  // Ambient masses replaced by an initial note are never built at all.
+  const occupiedMassIds = new Set(initialNotes.map((placement) => placement.massId));
+  const noteViews = new Map<string, SceneAabb>();
+  const placedSiteKeys = new Set<string>();
+
   const buildOne = (spec: Parameters<typeof buildBuilding>[0]): void => {
+    if (occupiedMassIds.has(spec.id)) return;
     try {
       // `buildBuilding` has no landmark style, so the authored tower is built
       // through its own world-centred seam. Its mesh is already lifted by the
@@ -560,6 +598,114 @@ export async function createProductionScene(
       });
     });
     for (const spec of context) buildOne(spec);
+  }
+
+  // --- note-hosted buildings ------------------------------------------------
+  // One helper for both the initial set and `addNote`: derive the replacement
+  // spec, build it through the same smooth-mesh path as `buildOne`, then stand
+  // it on the plate. Returns its pick bounds, or null when nothing rendered.
+  const buildNote = (placement: NotePlacement): SceneAabb | null => {
+    try {
+      const spec = noteBuildingSpec(plan, placement);
+      const built = buildBuilding(spec);
+      const meshes = built.meshes ?? [];
+      if (meshes.length === 0) {
+        console.error(`city2: note "${placement.threadId}" returned 0 meshes; skipped`);
+        return null;
+      }
+      const builtEntity = meshesToEntity(
+        stage.device,
+        meshes,
+        surfaceFor(spec.palette, spec.accent, { brandedSign: spec.style === 'cafe' }),
+        `note:${placement.threadId}`,
+      );
+      if (builtEntity.drawCalls === 0) {
+        console.error(`city2: note "${placement.threadId}" meshes had no valid groups; skipped`);
+        return null;
+      }
+      builtEntity.entity.setPosition(0, PLATE, 0);
+      root.addChild(builtEntity.entity);
+      meshCount += meshes.length;
+      buildingCount += 1;
+      return sceneAabbFor(spec);
+    } catch (error) {
+      console.error(`city2: note "${placement.threadId}" failed: ${String(error)}`);
+      return null;
+    }
+  };
+
+  for (const placement of initialNotes) {
+    if (noteViews.has(placement.threadId) || placedSiteKeys.has(placement.siteKey)) {
+      console.error(`city2: note "${placement.threadId}" duplicates a placed thread or site; skipped`);
+      continue;
+    }
+    const bounds = buildNote(placement);
+    if (bounds === null) continue;
+    noteViews.set(placement.threadId, bounds);
+    placedSiteKeys.add(placement.siteKey);
+  }
+
+  // Ambient pick occluders come from the masses that actually rendered, so a
+  // note-hosted mass (skipped above) never blocks its own replacement and a
+  // build failure cannot leave an invisible wall in the ray test.
+  const ambientOccluders: SceneAabb[] = [];
+  const ambientOccluderByMass = new Map<string, SceneAabb>();
+  for (const spec of [...plan.buildings, ...plan.background]) {
+    if (occupiedMassIds.has(spec.id)) continue;
+    if (root.findByName(`building:${spec.id}`) === null) continue;
+    const bounds = sceneAabbFor(spec);
+    ambientOccluders.push(bounds);
+    ambientOccluderByMass.set(spec.id, bounds);
+  }
+
+  // Tap picking is opt-in: without `onPickThread` no listener is installed and
+  // the scene behaves exactly as before.
+  const pickThreadCallback = options.onPickThread;
+  let detachPicking: (() => void) | null = null;
+  if (pickThreadCallback !== undefined) {
+    let activePointer: number | null = null;
+    let downX = 0;
+    let downY = 0;
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.button !== 0) return;
+      activePointer = event.pointerId;
+      downX = event.clientX;
+      downY = event.clientY;
+    };
+    const onPointerUp = (event: PointerEvent): void => {
+      if (activePointer === null || event.pointerId !== activePointer) return;
+      activePointer = null;
+      // A drag is not a tap; only a small, same-pointer release selects.
+      if (Math.hypot(event.clientX - downX, event.clientY - downY) > 6) return;
+      const camera = stage.camera.camera;
+      if (!camera) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const screenX = event.clientX - rect.left;
+      const screenY = event.clientY - rect.top;
+      const near = camera.screenToWorld(screenX, screenY, camera.nearClip);
+      const far = camera.screenToWorld(screenX, screenY, camera.farClip);
+      const candidates: KnowledgeCandidate[] = [];
+      for (const [threadId, bounds] of noteViews) candidates.push({ threadId, bounds });
+      const threadId = pickKnowledgeThread(
+        { x: near.x, y: near.y, z: near.z },
+        { x: far.x - near.x, y: far.y - near.y, z: far.z - near.z },
+        candidates,
+        ambientOccluders,
+      );
+      if (threadId !== null) pickThreadCallback(threadId);
+    };
+    const onPointerCancel = (event: PointerEvent): void => {
+      if (event.pointerId === activePointer) activePointer = null;
+    };
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerCancel);
+    detachPicking = () => {
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerCancel);
+    };
   }
 
   // --- life: C2 assets at human scale ---------------------------------------
@@ -829,6 +975,7 @@ export async function createProductionScene(
     source: resolved.source,
     ready: nextFrame(),
     dispose(): void {
+      detachPicking?.();
       root.destroy();
       stage.app.destroy();
     },
@@ -890,6 +1037,29 @@ export async function createProductionScene(
     },
     renderSettings() {
       return readProductionRenderSettings(stage);
+    },
+    addNote(placement: NotePlacement): boolean {
+      if (noteViews.has(placement.threadId) || placedSiteKeys.has(placement.siteKey)) return false;
+      // Build first: a failed build must leave the ambient mass in place rather
+      // than open a hole in the frontage.
+      const bounds = buildNote(placement);
+      if (bounds === null) return false;
+      const ambient = root.findByName(`building:${placement.massId}`);
+      if (ambient !== null) ambient.enabled = false;
+      const occluder = ambientOccluderByMass.get(placement.massId);
+      if (occluder !== undefined) {
+        const index = ambientOccluders.indexOf(occluder);
+        if (index >= 0) ambientOccluders.splice(index, 1);
+        ambientOccluderByMass.delete(placement.massId);
+      }
+      noteViews.set(placement.threadId, bounds);
+      placedSiteKeys.add(placement.siteKey);
+      stage.markSceneChanged('city');
+      publishStats();
+      return true;
+    },
+    noteCount(): number {
+      return noteViews.size;
     },
     async publishOccupiedSite(site: SiteSpec): Promise<boolean> {
       if (!clearanceEnabled) {
