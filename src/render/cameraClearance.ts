@@ -70,6 +70,14 @@ const DEFAULT_FOV = 60;
 const DEFAULT_PADDING = 0.05;
 /** Maximum yaw/pitch change per sampled sub-segment. */
 const ROTATION_STEP_DEGREES = 1;
+/**
+ * Maximum |ln(distance ratio)| per sampled sub-segment. Target interpolation is
+ * linear, but distance is interpolated in log space, so a combined pan and zoom
+ * follows a curved eye path. Rotation alone does not bound that curvature; this
+ * keeps the straight-chord approximation within a small fraction of the
+ * near-plane radius.
+ */
+const DISTANCE_STEP_LOG = 0.01;
 const MAX_SUBDIVISIONS = 720;
 const BISECTION_STEPS = 24;
 const DEG = Math.PI / 180;
@@ -211,11 +219,11 @@ function segmentClear(
 /**
  * Resolves a requested state change into an accepted pose.
  *
- * The proposed motion is sampled so a curved orbit stays within a small
- * fraction of the near-plane radius, then each straight sub-segment is tested
- * exactly against the expanded volumes. On obstruction the clear fraction is
- * found by bisection and returned, so the camera stops at the last safe pose
- * and can continue with any clear input from there.
+ * The proposed motion is sampled so a curved orbit or a log-space zoom stays
+ * within a small fraction of the near-plane radius, then each straight
+ * sub-segment is tested exactly against the expanded volumes. On obstruction
+ * the clear fraction is found by bisection and returned, so the camera stops
+ * at the last safe pose and can continue with any clear input from there.
  */
 export function resolveCameraMotion(
   from: CameraStateLike,
@@ -228,7 +236,16 @@ export function resolveCameraMotion(
   }
 
   const rotation = Math.max(Math.abs(to.yaw - from.yaw), Math.abs(to.pitch - from.pitch));
-  const steps = Math.max(1, Math.min(MAX_SUBDIVISIONS, Math.ceil(rotation / ROTATION_STEP_DEGREES)));
+  const distanceRatio = Math.abs(
+    Math.log(Math.max(1e-6, to.distance) / Math.max(1e-6, from.distance)),
+  );
+  const steps = Math.max(
+    1,
+    Math.min(
+      MAX_SUBDIVISIONS,
+      Math.ceil(Math.max(rotation / ROTATION_STEP_DEGREES, distanceRatio / DISTANCE_STEP_LOG)),
+    ),
+  );
 
   for (let i = 0; i < steps; i++) {
     const startFraction = i / steps;

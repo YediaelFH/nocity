@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
 import { poseIsClear, resolveCameraMotion } from './cameraClearance';
 import type { CameraMotionOptions, CameraStateLike, ProtectedVolume, Vec3Like } from './cameraClearance';
 
@@ -67,20 +68,83 @@ function distanceToVolume(point: Vec3Like, volume: ProtectedVolume): number {
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-/** Samples the accepted path and proves the near-plane sphere stays outside. */
-function expectPathClear(from: CameraStateLike, to: CameraStateLike, volumes: readonly ProtectedVolume[]): void {
-  const steps = 2000;
-  for (let i = 0; i <= steps; i++) {
+/**
+ * Minimum Euclidean distance between a straight segment and an AABB, computed
+ * without the policy's slab test. Distance to a convex set along a segment is
+ * convex, so a coarse scan followed by ternary refinement finds the minimum.
+ * This audits the swept volume, not just sampled eye points: a thin wall
+ * between two clear endpoints still yields a small distance.
+ */
+function segmentDistanceToVolume(a: Vec3Like, b: Vec3Like, volume: ProtectedVolume): number {
+  const at = (t: number): Vec3Like => ({
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    z: a.z + (b.z - a.z) * t,
+  });
+  let best = Infinity;
+  let bestT = 0;
+  const coarse = 16;
+  for (let i = 0; i <= coarse; i++) {
+    const t = i / coarse;
+    const distance = distanceToVolume(at(t), volume);
+    if (distance < best) {
+      best = distance;
+      bestT = t;
+    }
+  }
+  let low = Math.max(0, bestT - 1 / coarse);
+  let high = Math.min(1, bestT + 1 / coarse);
+  for (let i = 0; i < 40; i++) {
+    const left = low + (high - low) / 3;
+    const right = high - (high - low) / 3;
+    if (distanceToVolume(at(left), volume) <= distanceToVolume(at(right), volume)) high = right;
+    else low = left;
+  }
+  return Math.min(best, distanceToVolume(at((low + high) / 2), volume));
+}
+
+/**
+ * Smallest segment-to-volume distance along the interpolated camera curve.
+ * The curve is sampled more finely than the policy samples it, so the audit
+ * measures the true path rather than the policy's straight chords.
+ */
+function minimumSweptClearance(
+  from: CameraStateLike,
+  to: CameraStateLike,
+  volumes: readonly ProtectedVolume[],
+): number {
+  if (volumes.length === 0) return Infinity;
+  const rotation = Math.max(Math.abs(to.yaw - from.yaw), Math.abs(to.pitch - from.pitch));
+  const distanceRatio = Math.abs(Math.log(Math.max(1e-6, to.distance) / Math.max(1e-6, from.distance)));
+  const steps = Math.min(
+    1024,
+    Math.max(96, Math.ceil(rotation * 2), Math.ceil(distanceRatio / 0.005)),
+  );
+  let minimum = Infinity;
+  let previous = eye(from);
+  for (let i = 1; i <= steps; i++) {
     const position = eye(interpolate(from, to, i / steps));
     for (const volume of volumes) {
-      if (distanceToVolume(position, volume) < RADIUS - 1e-3) {
-        throw new Error(
-          `path point ${i}/${steps} (${position.x},${position.y},${position.z}) ` +
-            `is ${distanceToVolume(position, volume)} from ${volume.id ?? 'volume'}, ` +
-            `inside the ${RADIUS} near-plane radius`,
-        );
-      }
+      minimum = Math.min(minimum, segmentDistanceToVolume(previous, position, volume));
     }
+    previous = position;
+  }
+  return minimum;
+}
+
+/**
+ * Samples the accepted path and proves the near-plane sphere stays outside.
+ * The 5e-3 tolerance is the residual chord error of sampling a curve; it is
+ * far below the near-plane radius, so an accepted path that clips the envelope
+ * still fails.
+ */
+function expectPathClear(from: CameraStateLike, to: CameraStateLike, volumes: readonly ProtectedVolume[]): void {
+  const clearance = minimumSweptClearance(from, to, volumes);
+  if (clearance < RADIUS - 5e-3) {
+    throw new Error(
+      `swept path clearance ${clearance} is inside the ${RADIUS} near-plane radius ` +
+        `(from ${JSON.stringify(from)} to ${JSON.stringify(to)})`,
+    );
   }
 }
 
@@ -248,5 +312,234 @@ describe('camera clearance policy', () => {
     const pose = state(0, 0, 0, 0, 30, 10);
     expect(poseIsClear(pose, [], OPTIONS)).toBe(true);
     expect(resolveCameraMotion(pose, state(100, 0, 0, 0, 30, 10), [], OPTIONS).accepted).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Independent swept-volume audit
+// ---------------------------------------------------------------------------
+
+describe('independent swept-volume audit', () => {
+  it('accepts normal movement and measures the swept path as clear', () => {
+    const from = state(0, 0, 0, 0, 30, 20);
+    const to = state(30, 0, 0, 0, 30, 20);
+    const far = volume('far', [100, -5, -5], [110, 20, 5]);
+
+    const result = resolveCameraMotion(from, to, [far], OPTIONS);
+
+    expect(result.accepted).toBe(true);
+    expect(minimumSweptClearance(from, result.state, [far])).toBeGreaterThanOrEqual(RADIUS - 5e-3);
+    expectPathClear(from, result.state, [far]);
+  });
+
+  it('rejects a blocked path whose endpoints are clear', () => {
+    const from = state(-10, 0, 0, 0, 0, 10);
+    const to = state(10, 0, 0, 0, 0, 10);
+    const wall = volume('wall', [-0.5, -10, 5], [0.5, 10, 15]);
+
+    // Each endpoint's near-plane envelope is clear ...
+    expect(poseIsClear(from, [wall], OPTIONS)).toBe(true);
+    expect(poseIsClear(to, [wall], OPTIONS)).toBe(true);
+    // ... while the independently measured swept path intersects it.
+    expect(minimumSweptClearance(from, to, [wall])).toBeLessThan(RADIUS);
+
+    const result = resolveCameraMotion(from, to, [wall], OPTIONS);
+
+    expect(result.accepted).toBe(false);
+    expect(result.blockedBy).toBe('wall');
+    expectPathClear(from, result.state, [wall]);
+  });
+
+  it('detects near-plane clipping while the eye never enters the box', () => {
+    const nearTargetZ = RADIUS * 0.5;
+    const from = state(-20, 0, nearTargetZ, 0, 0, 10);
+    const to = state(20, 0, nearTargetZ, 0, 0, 10);
+    const wall = volume('near-wall', [-5, -10, 5], [5, 10, 10]);
+
+    // The eye itself stays outside the box at every sample ...
+    expect(distanceToVolume(eye(from), wall)).toBeGreaterThan(0);
+    expect(distanceToVolume(eye(to), wall)).toBeGreaterThan(0);
+    expect(distanceToVolume(eye(interpolate(from, to, 0.5)), wall)).toBeGreaterThan(0);
+    // ... yet the swept near-plane envelope clips the box.
+    expect(minimumSweptClearance(from, to, [wall])).toBeLessThan(RADIUS);
+
+    const result = resolveCameraMotion(from, to, [wall], OPTIONS);
+
+    expect(result.accepted).toBe(false);
+    expectPathClear(from, result.state, [wall]);
+  });
+
+  it('stops a combined pan and zoom whose curved path clips a building the chord misses', () => {
+    // Distance interpolates in log space while the target pans linearly, so the
+    // eye follows a curve below the straight endpoint chord. The chord clears
+    // this low building; the true path dips through it.
+    const from = state(0, 0, -10, 0, 10, 16);
+    const to = state(0, 0, 4, 0, 10, 4);
+    const blocker = volume('curve-blocker', [-0.5, 0, 4.5], [0.5, 2, 5]);
+
+    expect(poseIsClear(from, [blocker], OPTIONS)).toBe(true);
+    expect(poseIsClear(to, [blocker], OPTIONS)).toBe(true);
+    const midpoint = eye(interpolate(from, to, 0.25));
+    expect(distanceToVolume(midpoint, blocker)).toBe(0);
+    // The straight endpoint chord stays clear (the policy's single old step).
+    expect(segmentDistanceToVolume(eye(from), eye(to), blocker)).toBeGreaterThan(RADIUS);
+
+    const result = resolveCameraMotion(from, to, [blocker], OPTIONS);
+
+    expect(result.accepted).toBe(false);
+    expect(result.blockedBy).toBe('curve-blocker');
+    expect(result.fraction).toBeGreaterThan(0);
+    expect(result.fraction).toBeLessThan(0.5);
+    expectPathClear(from, result.state, [blocker]);
+  });
+
+  it('does not tunnel through a thin obstacle across a large frame delta', () => {
+    const from = state(-500, 0, 0, 0, 0, 10);
+    const to = state(500, 0, 0, 0, 0, 10);
+    const thin = volume('thin-wall', [-0.05, -10, 5], [0.05, 10, 15]);
+
+    expect(minimumSweptClearance(from, to, [thin])).toBeLessThan(RADIUS);
+
+    const result = resolveCameraMotion(from, to, [thin], OPTIONS);
+
+    expect(result.accepted).toBe(false);
+    expect(result.blockedBy).toBe('thin-wall');
+    expectPathClear(from, result.state, [thin]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property 6
+// ---------------------------------------------------------------------------
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+
+type CameraMove =
+  | { kind: 'orbit'; dYaw: number }
+  | { kind: 'pitch'; dPitch: number }
+  | { kind: 'zoom'; factor: number }
+  | { kind: 'pan'; dx: number; dz: number }
+  | { kind: 'fly'; target: { x: number; y: number; z: number }; pitch: number; distance: number };
+
+const exteriorPoseArb: fc.Arbitrary<CameraStateLike> = fc.record({
+  target: fc.record({
+    x: fc.double({ min: -30, max: 30, noNaN: true }),
+    y: fc.double({ min: -2, max: 6, noNaN: true }),
+    z: fc.double({ min: -30, max: 30, noNaN: true }),
+  }),
+  yaw: fc.double({ min: -180, max: 180, noNaN: true }),
+  pitch: fc.double({ min: 10, max: 60, noNaN: true }),
+  distance: fc.double({ min: 5, max: 60, noNaN: true }),
+});
+
+const volumesArb: fc.Arbitrary<ProtectedVolume[]> = fc.array(
+  fc
+    .record({
+      id: fc.integer({ min: 0, max: 2 }).map((n) => `building-${n}`),
+      x: fc.double({ min: -28, max: 28, noNaN: true }),
+      y: fc.double({ min: -1, max: 4, noNaN: true }),
+      z: fc.double({ min: -28, max: 28, noNaN: true }),
+      width: fc.double({ min: 2, max: 12, noNaN: true }),
+      height: fc.double({ min: 2, max: 18, noNaN: true }),
+      depth: fc.double({ min: 2, max: 12, noNaN: true }),
+    })
+    .map(({ id, x, y, z, width, height, depth }) =>
+      volume(id, [x, y, z], [x + width, y + height, z + depth]),
+    ),
+  { minLength: 1, maxLength: 3 },
+);
+
+const moveArb: fc.Arbitrary<CameraMove> = fc.oneof(
+  fc.record({ kind: fc.constant('orbit' as const), dYaw: fc.double({ min: -120, max: 120, noNaN: true }) }),
+  fc.record({ kind: fc.constant('pitch' as const), dPitch: fc.double({ min: -40, max: 40, noNaN: true }) }),
+  fc.record({ kind: fc.constant('zoom' as const), factor: fc.double({ min: 0.4, max: 2.5, noNaN: true }) }),
+  fc.record({
+    kind: fc.constant('pan' as const),
+    dx: fc.double({ min: -15, max: 15, noNaN: true }),
+    dz: fc.double({ min: -15, max: 15, noNaN: true }),
+  }),
+  fc.record({
+    kind: fc.constant('fly' as const),
+    target: fc.record({
+      x: fc.double({ min: -35, max: 35, noNaN: true }),
+      y: fc.double({ min: -2, max: 6, noNaN: true }),
+      z: fc.double({ min: -35, max: 35, noNaN: true }),
+    }),
+    pitch: fc.double({ min: 10, max: 60, noNaN: true }),
+    distance: fc.double({ min: 4, max: 70, noNaN: true }),
+  }),
+);
+
+/** Applies one input the way `CameraRig` clamps it, then resolves it. */
+function applyMove(current: CameraStateLike, move: CameraMove): CameraStateLike {
+  const next: CameraStateLike = {
+    target: { ...current.target },
+    yaw: current.yaw,
+    pitch: current.pitch,
+    distance: current.distance,
+  };
+  switch (move.kind) {
+    case 'orbit':
+      next.yaw = current.yaw + move.dYaw;
+      break;
+    case 'pitch':
+      next.pitch = clamp(current.pitch + move.dPitch, 10, 60);
+      break;
+    case 'zoom':
+      next.distance = clamp(current.distance * move.factor, 4, 70);
+      break;
+    case 'pan':
+      next.target.x += move.dx;
+      next.target.z += move.dz;
+      break;
+    case 'fly':
+      next.target = { ...move.target };
+      next.pitch = clamp(move.pitch, 10, 60);
+      next.distance = clamp(move.distance, 4, 70);
+      break;
+  }
+  return next;
+}
+
+describe('city-renderer camera clearance (Task 11.2)', () => {
+  // Feature: city-renderer, Property 6: Accepted camera motion is continuously clear
+  it('Property 6: accepted camera motion is continuously clear', { timeout: 90_000 }, () => {
+    /** **Validates: Requirements 5.1, 5.2, 5.3** */
+    fc.assert(
+      fc.property(
+        exteriorPoseArb,
+        volumesArb,
+        fc.array(moveArb, { minLength: 1, maxLength: 4 }),
+        (start, volumes, moves) => {
+          // Property 6 only concerns a valid exterior starting pose.
+          fc.pre(poseIsClear(start, volumes, OPTIONS));
+
+          let current = start;
+          for (const move of moves) {
+            const requested = applyMove(current, move);
+            const result = resolveCameraMotion(current, requested, volumes, OPTIONS);
+
+            if (result.accepted) {
+              // The whole accepted segment and its swept near-plane envelope
+              // stay outside every protected volume.
+              expect(result.fraction).toBe(1);
+              expectPathClear(current, result.state, volumes);
+            } else {
+              // The returned pose is the last clear one, and the traversed
+              // part of the requested path is clear too.
+              expect(result.fraction).toBeGreaterThanOrEqual(0);
+              expect(result.fraction).toBeLessThan(1);
+              expect(poseIsClear(result.state, volumes, OPTIONS)).toBe(true);
+              expectPathClear(current, result.state, volumes);
+              // A usable exterior pose: the reverse request is accepted.
+              expect(resolveCameraMotion(result.state, current, volumes, OPTIONS).accepted).toBe(true);
+            }
+
+            current = result.state;
+          }
+        },
+      ),
+      { numRuns: 150 },
+    );
   });
 });
