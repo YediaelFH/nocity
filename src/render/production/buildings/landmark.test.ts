@@ -171,6 +171,74 @@ function stageSpan(calls: readonly RecordedCall[], y: number): number {
   return Math.max(maxX - minX, maxZ - minZ);
 }
 
+/** Horizontal extent of the prism footprints crossing the slice plane. */
+function prismSpan(calls: readonly RecordedCall[], y: number): number {
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minZ = Number.POSITIVE_INFINITY;
+  let maxZ = Number.NEGATIVE_INFINITY;
+  for (const call of calls) {
+    if (call.method !== 'prism' || !call.footprint) continue;
+    const [y0, y1] = callRange(call);
+    if (y < y0 - 1e-6 || y > y1 + 1e-6) continue;
+    for (const [x, z] of call.footprint) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+    }
+  }
+  if (minX === Number.POSITIVE_INFINITY) return 0;
+  return Math.max(maxX - minX, maxZ - minZ);
+}
+
+interface TowerStages {
+  readonly total: number;
+  readonly baseTop: number;
+  readonly galleryY: number;
+  readonly galleryTop: number;
+  readonly upperSpan: number;
+  readonly secondShaftY: number;
+  readonly crown1Top: number;
+  readonly crown2Top: number;
+  readonly crownTop: number;
+}
+
+/**
+ * Mirrors the authored vertical staging so tests can sample it without
+ * importing private constants. Only heights are duplicated; every width is
+ * measured from the recorded geometry.
+ */
+function towerStages(spec: BuildingSpec): TowerStages {
+  const total = Math.max(spec.ridge, spec.height);
+  const baseTop = total * 0.3;
+  const galleryY = Math.min(
+    Math.max(spec.height, baseTop + total * 0.12),
+    Math.max(baseTop + total * 0.18, total * 0.72),
+  );
+  const galleryThickness = Math.max(0.2, total * 0.022);
+  const galleryTop = galleryY + galleryThickness;
+  const upperSpan = Math.max(0.6, total - galleryTop);
+  const secondShaftY = galleryTop + upperSpan * 0.4;
+  return {
+    total,
+    baseTop,
+    galleryY,
+    galleryTop,
+    upperSpan,
+    secondShaftY,
+    crown1Top: secondShaftY + upperSpan * 0.16,
+    crown2Top: secondShaftY + upperSpan * 0.24,
+    crownTop: secondShaftY + upperSpan * 0.3,
+  };
+}
+
+function recordCalls(spec: BuildingSpec): readonly RecordedCall[] {
+  const builder = new RecordingBuilder();
+  buildLandmarkGeometry(spec, { builder, groundY: 0 });
+  return builder.calls;
+}
+
 describe('Nocity Tower landmark geometry', () => {
   it('emits finite, valid smooth meshes and no boxes', () => {
     const built = buildLandmark();
@@ -241,7 +309,7 @@ describe('Nocity Tower landmark geometry', () => {
     // Six authored reads, including the base, shaft, gallery, upper shaft,
     // crown and lantern, must not collapse into one repeated width.
     const distinct = new Set([base, shaft, gallery, upper, crown, lantern].map((width) => Math.round(width * 10)));
-    expect(distinct.size).toBeGreaterThanOrEqual(5);
+    expect(distinct.size).toBe(6);
   });
 
   it('keeps the entrance on the supplied anchor and turns the front toward facing', () => {
@@ -306,6 +374,175 @@ describe('Nocity Tower landmark geometry', () => {
       expect(z).toBeLessThanOrEqual(0.16);
       expect(y).toBeGreaterThanOrEqual(-0.01);
     }
+  });
+
+  it('carries a lit vertical sign band on the front above the gallery', () => {
+    const spec = LANDMARK_SPEC;
+    const stages = towerStages(spec);
+    const calls = recordCalls(spec);
+
+    // The sign board is a front-face element, fully above the gallery floor.
+    const boards = calls.filter((call) => {
+      if (call.key !== 'sign') return false;
+      const [y0] = callRange(call);
+      if (y0 < stages.galleryY) return false;
+      const box = callAabb(call);
+      return box.min[2] > -spec.depth * 0.5 && box.max[2] <= 0.16;
+    });
+    expect(boards.length).toBeGreaterThanOrEqual(1);
+    const board = callAabb(boards[0]!);
+    const width = board.max[0] - board.min[0];
+    const height = board.max[1] - board.min[1];
+    expect(height).toBeGreaterThan(width);
+    expect(height).toBeGreaterThan(0.8);
+
+    // A warm inset band sits inside the sign board's footprint.
+    const glow = calls.filter((call) => {
+      if (call.key !== 'windowGlow') return false;
+      const box = callAabb(call);
+      return (
+        box.min[0] >= board.min[0] - 0.05 &&
+        box.max[0] <= board.max[0] + 0.05 &&
+        box.min[1] >= board.min[1] - 0.05 &&
+        box.max[1] <= board.max[1] + 0.05 &&
+        box.max[2] > board.min[2] - 0.1
+      );
+    });
+    expect(glow.length).toBeGreaterThanOrEqual(1);
+
+    // The whole assembly is flush: at most 0.06 m proud of the shaft face.
+    const shaft = calls.find(
+      (call) =>
+        call.method === 'prism' &&
+        Math.abs((call.y0 ?? NaN) - stages.galleryTop) < 1e-6 &&
+        Math.abs((call.y1 ?? NaN) - stages.secondShaftY) < 1e-6,
+    );
+    expect(shaft?.footprint).toBeDefined();
+    const shaftFront = Math.max(...(shaft?.footprint ?? []).map(([, z]) => z));
+    const band = calls.filter((call) => {
+      const box = callAabb(call);
+      return (
+        box.min[1] >= board.min[1] - 0.02 &&
+        box.max[1] <= board.max[1] + 0.02 &&
+        box.min[0] >= board.min[0] - 0.1 &&
+        box.max[0] <= board.max[0] + 0.1 &&
+        box.max[2] > shaftFront
+      );
+    });
+    expect(band.length).toBeGreaterThanOrEqual(3);
+    const proud = Math.max(...band.map((call) => callAabb(call).max[2])) - shaftFront;
+    expect(proud).toBeGreaterThan(0);
+    expect(proud).toBeLessThanOrEqual(0.06);
+  });
+
+  it('steps a diminishing crown above the gallery', () => {
+    const spec = LANDMARK_SPEC;
+    const stages = towerStages(spec);
+    const calls = recordCalls(spec);
+
+    // Sample the three crown tier bodies between their cap slabs.
+    const tiers = [
+      prismSpan(calls, (stages.secondShaftY + 0.06 + stages.crown1Top) / 2),
+      prismSpan(calls, (stages.crown1Top + 0.08 + stages.crown2Top) / 2),
+      prismSpan(calls, (stages.crown2Top + 0.08 + stages.crownTop) / 2),
+    ] as const;
+    expect(tiers[0]).toBeGreaterThan(tiers[1] + 0.2);
+    expect(tiers[1]).toBeGreaterThan(tiers[2] + 0.2);
+
+    // Every tier is narrower than the upper shaft it crowns, and the crown top
+    // stays above the gallery so the steps read in silhouette.
+    const upperWidth = stageSpan(calls, (stages.galleryTop + stages.secondShaftY) / 2);
+    for (const tier of tiers) expect(tier).toBeLessThan(upperWidth - 0.4);
+    expect(stages.crownTop).toBeGreaterThan(stages.galleryY);
+    // The lantern stays contained inside the narrowest crown tier.
+    expect(stageSpan(calls, stages.crownTop + 0.35)).toBeLessThan(tiers[2] - 0.05);
+  });
+
+  it('wraps the footprint with a plinth and buttresses continuous to the first setback', () => {
+    const spec = LANDMARK_SPEC;
+    const stages = towerStages(spec);
+    const calls = recordCalls(spec);
+
+    // Ground-bearing stone prisms are the socle and the plinth.
+    const baseLayer = calls.filter((call) => {
+      if (call.method !== 'prism' || call.key !== 'stone' || !call.footprint) return false;
+      return callRange(call)[0] <= 1e-6;
+    });
+    expect(baseLayer.length).toBeGreaterThanOrEqual(2);
+
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY;
+    let maxZ = Number.NEGATIVE_INFINITY;
+    for (const call of baseLayer) {
+      for (const [x, z] of call.footprint ?? []) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minZ = Math.min(minZ, z);
+        maxZ = Math.max(maxZ, z);
+      }
+    }
+    // The plinth reaches every footprint edge and the front plane.
+    expect(minX).toBeLessThanOrEqual(-spec.width / 2 + 1e-6);
+    expect(maxX).toBeGreaterThanOrEqual(spec.width / 2 - 1e-6);
+    expect(minZ).toBeLessThanOrEqual(-spec.depth + 1e-6);
+    expect(maxZ).toBeGreaterThanOrEqual(0);
+    // ...and stays inside the detail allowance.
+    expect(maxX - minX).toBeLessThanOrEqual(spec.width + 0.32);
+    expect(maxZ - minZ).toBeLessThanOrEqual(spec.depth + 0.32);
+
+    // One continuous buttress per corner, from the socle to the first setback.
+    const centerZ = -spec.depth / 2;
+    for (const sx of [-1, 1] as const) {
+      for (const sz of [-1, 1] as const) {
+        const found = calls.some((call) => {
+          if (call.method !== 'box' || call.key !== 'stone') return false;
+          const [y0, y1] = callRange(call);
+          const box = callAabb(call);
+          const cx = (box.min[0] + box.max[0]) / 2;
+          const cz = (box.min[2] + box.max[2]) / 2;
+          const side = sx < 0 ? cx < -0.2 : cx > 0.2;
+          const face = sz > 0 ? cz > centerZ + 0.2 : cz < centerZ - 0.2;
+          return side && face && y0 <= 0.6 && y1 >= stages.baseTop - 0.05 && y1 - y0 > stages.baseTop * 0.5;
+        });
+        expect(found).toBe(true);
+      }
+    }
+
+    // A dark band lines the portal reveal on the front face.
+    const portalBand = calls.filter((call) => {
+      if (call.key !== 'interior') return false;
+      const box = callAabb(call);
+      return box.max[2] > -0.2 && box.min[1] < stages.baseTop;
+    });
+    expect(portalBand.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('lights at least two front shaft windows between the base and the gallery', () => {
+    const spec = LANDMARK_SPEC;
+    const stages = towerStages(spec);
+    const calls = recordCalls(spec);
+
+    const frontWindows = calls.filter((call) => {
+      if (call.key !== 'windowGlow') return false;
+      const [y0, y1] = callRange(call);
+      if (y0 < stages.baseTop || y1 > stages.galleryY) return false;
+      const box = callAabb(call);
+      return box.min[2] > -1.2 && box.max[2] < -0.3;
+    });
+    expect(frontWindows.length).toBeGreaterThanOrEqual(2);
+
+    // Two distinct levels, on both sides of the central pilaster.
+    const levels = new Set(
+      frontWindows.map((call) => Math.round(((callRange(call)[0] + callRange(call)[1]) / 2) * 10)),
+    );
+    expect(levels.size).toBeGreaterThanOrEqual(2);
+    const centers = frontWindows.map((call) => {
+      const box = callAabb(call);
+      return (box.min[0] + box.max[0]) / 2;
+    });
+    expect(Math.min(...centers)).toBeLessThan(-0.2);
+    expect(Math.max(...centers)).toBeGreaterThan(0.2);
   });
 
   // Feature: place-visual, Property 2: Ambient architecture respects envelopes and neighbours

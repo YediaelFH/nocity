@@ -7,10 +7,12 @@
  * existing production seam can place the result later.
  *
  * The tower reads from any approach because every stage carries four-face
- * detail: a stone base with corner buttresses and an arched entrance, a windowed
- * shaft with real recessed openings, a projecting railed gallery, a clock band,
- * stepped crown tiers with pinnacles, and a contained lantern. There is no
- * note-status beam: the lantern is enclosed by columns and a roof.
+ * detail: a wrapped plinth with continuous corner buttresses and a dark-lined
+ * arched entrance, a windowed shaft with real recessed openings and central
+ * pilasters, a projecting railed gallery, a lit vertical sign band on the front
+ * (lit slots on the other faces), three diminishing crown tiers with pinnacles,
+ * and a contained lantern. There is no note-status beam: the lantern is
+ * enclosed by columns and a roof.
  *
  * Local space follows the kit contract: origin at the front-centre of the
  * footprint on local ground, `+x` east, `+y` up, front face at `z = 0`, body
@@ -281,7 +283,9 @@ function buildWindowShaft(b: KitBuilder, groundY: number, options: ShaftOptions)
     for (const hole of holes) {
       const u = (hole.u0 + hole.u1) / 2;
       const y = (hole.y0 + hole.y1) / 2;
-      const lit = (windowIndex + faceIndex + options.litPhase) % 3 !== 2;
+      // The front face stays fully lit so the approach always reads two warm
+      // windows; the other three faces keep the varied rhythm.
+      const lit = faceIndex === 0 || (windowIndex + faceIndex + options.litPhase) % 3 !== 2;
       addOpening(
         b,
         place(center, face.basis, u, y, 0),
@@ -292,6 +296,23 @@ function buildWindowShaft(b: KitBuilder, groundY: number, options: ShaftOptions)
         0.15,
       );
       windowIndex += 1;
+    }
+
+    // A central vertical pilaster on every face breaks the flat shaft between
+    // the window bays and keeps the four-face detail discipline.
+    const pilasterW = Math.max(0.12, Math.min(0.18, face.width * 0.05));
+    const pilasterH = y1 - y0 - 0.16;
+    oBox(b, 'stone', place(center, face.basis, 0, (y0 + y1) / 2, 0.05), face.basis, pilasterW, pilasterH, 0.1);
+    for (const sy of [-1, 1] as const) {
+      oBox(
+        b,
+        'stone',
+        place(center, face.basis, 0, (y0 + y1) / 2 + sy * (pilasterH / 2 - 0.05), 0.065),
+        face.basis,
+        pilasterW + 0.08,
+        0.1,
+        0.13,
+      );
     }
   });
 
@@ -317,33 +338,74 @@ function buildWindowShaft(b: KitBuilder, groundY: number, options: ShaftOptions)
   }
 }
 
-/** A lit clock face on one vertical face, with simple hands. */
-function addClock(b: KitBuilder, groundY: number, center: Vec3, basis: Basis, y: number, size: number): void {
+/**
+ * A lit vertical sign band on one face: a sign board as the lit backing, a
+ * narrow warm inset band, and a small metal frame. The whole assembly projects
+ * at most 0.056 m, so it stays flush with the shaft. There is no lettering;
+ * the tall band and its glow carry the read from the approach.
+ */
+function addSignBand(
+  b: KitBuilder,
+  groundY: number,
+  center: Vec3,
+  basis: Basis,
+  y: number,
+  width: number,
+  height: number,
+): void {
   const at = (u: number, v: number, d: number): Vec3 => place(center, basis, u, groundY + y + v, d);
-  const half = size / 2;
-  oBox(b, 'stone', at(0, 0, 0.04), basis, size + 0.18, size + 0.18, 0.08);
-  oBox(b, 'paintedWood', at(0, 0, 0.085), basis, size + 0.06, size + 0.06, 0.03);
+  const halfW = width / 2;
+  const halfH = height / 2;
+
+  // Sign board: the lit backing, just proud of the shaft skin.
+  oBox(b, 'sign', at(0, 0, 0.015), basis, width, height, 0.03);
+
+  // Metal frame: four bars, 0.05 m proud in total.
+  const bar = 0.05;
+  for (const sx of [-1, 1] as const) {
+    oBox(b, 'metal', at(sx * (halfW + bar / 2), 0, 0.025), basis, bar, height + bar * 2, 0.05);
+  }
+  for (const sy of [-1, 1] as const) {
+    oBox(b, 'metal', at(0, sy * (halfH + bar / 2), 0.025), basis, width, bar, 0.05);
+  }
+
+  // Narrow warm inset band inside the frame, split once by a metal divider.
+  const glowW = Math.max(0.18, width * 0.34);
+  const glowH = Math.max(0.4, height - 0.22);
   b.quadUv(
     'windowGlow',
-    at(-half, -half, 0.105),
-    at(half, -half, 0.105),
-    at(half, half, 0.105),
-    at(-half, half, 0.105),
+    at(-glowW / 2, -glowH / 2, 0.046),
+    at(glowW / 2, -glowH / 2, 0.046),
+    at(glowW / 2, glowH / 2, 0.046),
+    at(-glowW / 2, glowH / 2, 0.046),
     UV_LR,
     basis.normal,
   );
-  // Hands at roughly ten past ten.
-  oBox(b, 'metal', at(0, 0.06, 0.118), basis, 0.035, size * 0.32, 0.02);
-  oBox(b, 'metal', at(0.06, 0.03, 0.118), basis, size * 0.28, 0.03, 0.02);
-  // Four hour marks.
-  for (const [u, v] of [
-    [0, half * 0.72],
-    [0, -half * 0.72],
-    [half * 0.72, 0],
-    [-half * 0.72, 0],
-  ] as const) {
-    oBox(b, 'stone', at(u, v, 0.12), basis, 0.045, 0.045, 0.015);
-  }
+  oBox(b, 'metal', at(0, 0, 0.046), basis, glowW + 0.06, 0.035, 0.02);
+}
+
+/** A narrow lit slot on a secondary upper face, keeping four-face detail. */
+function addUpperSlot(
+  b: KitBuilder,
+  groundY: number,
+  center: Vec3,
+  basis: Basis,
+  y: number,
+  width: number,
+  height: number,
+): void {
+  const at = (u: number, v: number, d: number): Vec3 => place(center, basis, u, groundY + y + v, d);
+  oBox(b, 'stone', at(0, 0, 0.015), basis, width + 0.16, height + 0.16, 0.03);
+  oBox(b, 'interior', at(0, 0, 0.032), basis, width, height, 0.012);
+  b.quadUv(
+    'windowGlow',
+    at(-width / 2 + 0.03, -height / 2 + 0.03, 0.04),
+    at(width / 2 - 0.03, -height / 2 + 0.03, 0.04),
+    at(width / 2 - 0.03, height / 2 - 0.03, 0.04),
+    at(-width / 2 + 0.03, height / 2 - 0.03, 0.04),
+    UV_LR,
+    basis.normal,
+  );
 }
 
 /** Dark louvred slot on a crown/crownlet face. */
@@ -415,7 +477,9 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
   const crown1HalfD = halfD * 0.48;
   const crown2HalfW = halfW * 0.34;
   const crown2HalfD = halfD * 0.34;
-  const lanternHalf = minDim * 0.13;
+  const crown3HalfW = halfW * 0.245;
+  const crown3HalfD = halfD * 0.245;
+  const lanternHalf = minDim * 0.105;
 
   // -------------------------------------------------------------------------
   // Base: plinth, body, corner buttresses and a projecting arched portal.
@@ -444,6 +508,17 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
   const openingL = Math.max(-halfW + baseInset + 0.02, doorX - reveal);
   const openingR = Math.min(halfW - baseInset - 0.02, doorX + reveal);
   const archOuterTop = springY + doorHalf + 0.2;
+
+  // Squat socle wrapping the footprint. It ties the whole base to the tower
+  // mass; the portal gap keeps the stair and porch clear.
+  const socleH = Math.max(0.16, plinthH * 0.34);
+  const socleReach = 0.1;
+  for (const side of ['left', 'right'] as const) {
+    const x0 = side === 'left' ? -halfW - socleReach : openingR;
+    const x1 = side === 'left' ? openingL : halfW + socleReach;
+    if (x1 - x0 <= 0.02) continue;
+    b.prism('stone', notchedRect(x0, x1, -D - socleReach, socleReach, chamfer + 0.02, side), g, g + socleH);
+  }
 
   // Plinth and body leave a void for the porch and its stair.
   for (const side of ['left', 'right'] as const) {
@@ -507,14 +582,17 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
     g + baseTop,
   );
 
-  // Four corner buttresses with stepped caps.
+  // Four corner buttresses, continuous from the socle to the first setback so
+  // the base reads as buttressed stone rather than a separate porch.
+  const buttressBottom = g + socleH;
+  const buttressTop = g + baseTop + 0.1;
   for (const sx of [-1, 1] as const) {
     for (const sz of [-1, 1] as const) {
       const cx = sx * (halfW - baseInset - 0.24);
       const cz = centerZ + sz * (halfD - baseInset - 0.24);
-      b.box('stone', [cx, g + (plinthH + baseTop) / 2 + 0.02, cz], [0.46, baseTop - plinthH, 0.46]);
-      b.box('stone', [cx, g + plinthH + 0.12, cz], [0.6, 0.22, 0.6]);
-      b.box('stone', [cx, g + baseTop - 0.12, cz], [0.56, 0.2, 0.56]);
+      b.box('stone', [cx, (buttressBottom + buttressTop) / 2, cz], [0.46, buttressTop - buttressBottom, 0.46]);
+      b.box('stone', [cx, buttressBottom + 0.1, cz], [0.6, 0.22, 0.6]);
+      b.box('stone', [cx, buttressTop - 0.12, cz], [0.56, 0.24, 0.56]);
       b.box('stone', [cx, g + (baseTop + plinthH) * 0.52, cz], [0.52, 0.12, 0.52]);
     }
   }
@@ -551,6 +629,38 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
   }
   b.box('stone', [doorX, g + archTop + 0.14, portalFront - 0.06], [0.34, 0.38, 0.16]);
   b.box('paintedWood', [doorX, g + archTop + 0.34, 0.05], [0.6, 0.12, 0.16]);
+
+  // Dark reveal lining and a shadow band around the portal stonework, so the
+  // porch reads as a recess in the tower base rather than an attached gatehouse.
+  for (const sx of [-1, 1] as const) {
+    // Inner face of each jamb, from the sill to the arch springing.
+    b.box(
+      'interior',
+      [doorX + sx * (doorHalf + 0.012), (doorY0 + springY) / 2, (portalFront + porchBack) / 2],
+      [0.024, springY - doorY0, portalFront - porchBack],
+    );
+    // Shadow strip on the front wall just outside the jamb.
+    b.box('interior', [doorX + sx * (doorHalf + 0.36), (g + archOuterTop) / 2, -0.055], [0.1, archOuterTop - g, 0.05]);
+  }
+  // Shadow archivolt just outside the stone arch ring.
+  const shadowSegments = 9;
+  for (let i = 0; i < shadowSegments; i++) {
+    const t0 = (Math.PI * i) / shadowSegments;
+    const t1 = (Math.PI * (i + 1)) / shadowSegments;
+    const shadowAt = (theta: number, radius: number): Vec3 => [
+      doorX + Math.cos(theta) * radius,
+      g + springY + Math.sin(theta) * radius,
+      -0.055,
+    ];
+    b.quad(
+      'interior',
+      shadowAt(t0, doorHalf + 0.22),
+      shadowAt(t1, doorHalf + 0.22),
+      shadowAt(t1, doorHalf + 0.3),
+      shadowAt(t0, doorHalf + 0.3),
+      [0, 0, 1],
+    );
+  }
 
   // Recessed door leaf in the porch, with the lit fanlight at the outer arch.
   const leafZ = porchBack + 0.03;
@@ -744,7 +854,7 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
   }
 
   // -------------------------------------------------------------------------
-  // Second shaft, four-face clock band, and colonnettes.
+  // Second shaft: front sign band, lit slots on the other faces, colonnettes.
   // -------------------------------------------------------------------------
   b.prism(
     'plaster',
@@ -752,15 +862,19 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
     g + galleryTop,
     g + secondShaftY,
   );
-  const clockY = galleryTop + (secondShaftY - galleryTop) * 0.5;
+  const bandY = galleryTop + (secondShaftY - galleryTop) * 0.56;
+  const bandW = Math.min(0.86, Math.max(0.52, upperHalfW * 0.62));
+  const bandH = Math.min(1.3, Math.max(0.8, (secondShaftY - galleryTop) * 0.72));
+  // The lit sign band faces the approach; the other three faces carry matching
+  // lit slots so the upper shaft keeps its four-face detail.
+  addSignBand(b, g, [0, 0, centerZ + upperHalfD], FRONT, bandY, bandW, bandH);
   for (const face of [
-    { basis: FRONT, dx: 0, dz: upperHalfD },
     { basis: BACK, dx: 0, dz: -upperHalfD },
     { basis: EAST, dx: upperHalfW, dz: 0 },
     { basis: WEST, dx: -upperHalfW, dz: 0 },
   ] as const) {
     const center: Vec3 = [face.dx, 0, centerZ + face.dz];
-    addClock(b, g, center, face.basis, clockY, Math.min(0.64, Math.max(0.36, upperHalfW * 0.5)));
+    addUpperSlot(b, g, center, face.basis, bandY, Math.min(0.44, bandW * 0.52), bandH * 0.82);
   }
   for (const sx of [-1, 1] as const) {
     for (const sz of [-1, 1] as const) {
@@ -776,20 +890,27 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
       );
     }
   }
+
+  // Crown cornice: the upper shaft ends in one strong projecting slab.
   b.prism(
     'stone',
-    chamferRect(-upperHalfW - 0.09, upperHalfW + 0.09, centerZ - upperHalfD - 0.09, centerZ + upperHalfD + 0.09, 0.12),
-    g + secondShaftY - 0.1,
-    g + secondShaftY + 0.04,
-  ); // -------------------------------------------------------------------------
-  // Crown: two stepped stone tiers, cornices, louvers and corner pinnacles.
+    chamferRect(-upperHalfW - 0.18, upperHalfW + 0.18, centerZ - upperHalfD - 0.18, centerZ + upperHalfD + 0.18, 0.12),
+    g + secondShaftY - 0.06,
+    g + secondShaftY + 0.08,
+  );
+
+  // -------------------------------------------------------------------------
+  // Crown: three diminishing tiers above a heavy cornice, each capped, louvred
+  // and flanked by pinnacles, so the silhouette steps to the lantern instead of
+  // reading as a lighthouse lantern room.
   // -------------------------------------------------------------------------
   const crown1Top = secondShaftY + upperSpan * 0.16;
-  const crown2Top = crownTop;
+  const crown2Top = secondShaftY + upperSpan * 0.24;
+
   b.prism(
     'stone',
     chamferRect(-crown1HalfW, crown1HalfW, centerZ - crown1HalfD, centerZ + crown1HalfD, 0.1),
-    g + secondShaftY + 0.04,
+    g + secondShaftY + 0.06,
     g + crown1Top,
   );
   b.prism(
@@ -802,7 +923,7 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
       0.1,
     ),
     g + crown1Top - 0.06,
-    g + crown1Top + 0.08,
+    g + crown1Top + 0.06,
   );
   const louvreY1 = secondShaftY + (crown1Top - secondShaftY) * 0.52;
   const louvreH1 = Math.max(0.28, (crown1Top - secondShaftY) * 0.34);
@@ -820,7 +941,7 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
   b.prism(
     'plaster',
     chamferRect(-crown2HalfW, crown2HalfW, centerZ - crown2HalfD, centerZ + crown2HalfD, 0.08),
-    g + crown1Top + 0.06,
+    g + crown1Top + 0.08,
     g + crown2Top,
   );
   b.prism(
@@ -832,8 +953,8 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
       centerZ + crown2HalfD + 0.06,
       0.08,
     ),
-    g + crown2Top - 0.08,
-    g + crown2Top + 0.04,
+    g + crown2Top - 0.07,
+    g + crown2Top + 0.03,
   );
   const louvreY2 = crown1Top + (crown2Top - crown1Top) * 0.5;
   const louvreH2 = Math.max(0.24, (crown2Top - crown1Top) * 0.34);
@@ -848,6 +969,26 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
     addLouvre(b, place(center, face.basis, 0, louvreY2, 0), face.basis, Math.min(0.4, crown2HalfW * 0.7), louvreH2);
   }
 
+  // Lantern base tier: the third and narrowest step of the crown.
+  b.prism(
+    'plaster',
+    chamferRect(-crown3HalfW, crown3HalfW, centerZ - crown3HalfD, centerZ + crown3HalfD, 0.06),
+    g + crown2Top + 0.08,
+    g + crownTop,
+  );
+  b.prism(
+    'stone',
+    chamferRect(
+      -crown3HalfW - 0.05,
+      crown3HalfW + 0.05,
+      centerZ - crown3HalfD - 0.05,
+      centerZ + crown3HalfD + 0.05,
+      0.06,
+    ),
+    g + crownTop - 0.06,
+    g + crownTop + 0.02,
+  );
+
   const pinnacleTop = secondShaftY + Math.min(upperSpan * 0.22, crown1Top - secondShaftY + 0.5);
   for (const sx of [-1, 1] as const) {
     for (const sz of [-1, 1] as const) {
@@ -861,7 +1002,7 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
   // -------------------------------------------------------------------------
   // Lantern: enclosed columns, warm core, roof cone and finial. No beam.
   // -------------------------------------------------------------------------
-  const lanternBase = g + crown2Top + 0.02;
+  const lanternBase = g + crownTop + 0.02;
   const lanternRoofBase = g + total - Math.max(0.24, lanternH * 0.38);
   const lanternRadius = Math.max(0.34, lanternHalf);
   b.cylinder('stone', 0, centerZ, lanternBase, lanternBase + 0.1, lanternRadius + 0.12, lanternRadius + 0.06, 8);
