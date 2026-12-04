@@ -748,9 +748,12 @@ function buildShopFront(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext)
     }
   }
 
-  // Sagging cloth awning; runs derive from the bay growtn.
+  // Sagging cloth awning; runs derive from the bay growtn. The inn clears a
+  // gap for its projecting entrance porch, so the shelter reads as a doorway
+  // rather than a continuous shop band.
   const wallY = g + shopTop + 0.02;
-  for (const run of awningRuns(d)) {
+  const awningRunsForSpec = spec.style === 'inn' ? innAwningRuns(d, doorX) : awningRuns(d);
+  for (const run of awningRunsForSpec) {
     const half = Math.min(run.width / 2, halfWidth - Math.abs(run.x) - 0.08);
     if (half < 0.5) continue;
     const projection = d.front.awning?.projection ?? 1.4;
@@ -791,6 +794,340 @@ function buildShopFront(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext)
       b.prism('plaster', chamferRect(x - 0.18, x + 0.18, -0.1, 0.32, 0.05), g + plinthTop, g + shopTop);
       b.box('stone', [x, g + shopTop + 0.06, 0.18], [0.5, 0.12, 0.5]);
     }
+  }
+
+  // The inn gets a different entrance form: a stone threshold, portal and a
+  // projecting front-gabled porch at the pinned door, not a second shop band.
+  if (spec.style === 'inn') buildInnEntrance(spec, d, ctx, doorX);
+}
+
+/**
+ * Awning runs split around the inn entrance so the porch can project without
+ * cutting through cloth. Short remnants below 0.7 m are dropped; the remaining
+ * run still shelters the shop window beside the door.
+ */
+function innAwningRuns(d: DerivedBuilding, doorX: number): readonly { x: number; width: number }[] {
+  const gapHalf = 1.1;
+  const out: { x: number; width: number }[] = [];
+  for (const run of awningRuns(d)) {
+    const left = run.x - run.width / 2;
+    const right = run.x + run.width / 2;
+    const gapL = doorX - gapHalf;
+    const gapR = doorX + gapHalf;
+    if (right <= gapL || left >= gapR) {
+      out.push(run);
+      continue;
+    }
+    if (gapL - left >= 0.7) out.push({ x: (left + gapL) / 2, width: gapL - left });
+    if (right - gapR >= 0.7) out.push({ x: (gapR + right) / 2, width: right - gapR });
+  }
+  return out;
+}
+
+/**
+ * Inn entrance: a raised stone threshold, a framed portal, a front-gabled
+ * porch on timber posts, wall lanterns and a hanging board. It changes the
+ * depth and silhouette of the entrance rather than layering trim on the shop
+ * front, and it stays inside the derived envelope at the pinned door.
+ */
+function buildInnEntrance(_spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext, doorX: number): void {
+  const b = ctx.builder;
+  const g = ctx.groundY;
+  const halfWidth = d.footprint.width / 2;
+  const plinthTop = 0.45;
+  const doorH = 2.12;
+  const doorTop = g + plinthTop + doorH;
+  const eaveY = doorTop + 0.66;
+  const ridgeY = eaveY + 0.36;
+  const frontZ = 1.12;
+  const zBack = 0.03;
+  const zFront = frontZ + 0.08;
+  const postOffset = 0.7;
+  const postL = clamp(doorX - postOffset, -halfWidth + 0.22, halfWidth - 0.22);
+  const postR = clamp(doorX + postOffset, -halfWidth + 0.22, halfWidth - 0.22);
+  const eaveL = clamp(postL - 0.3, -halfWidth + 0.12, halfWidth - 0.12);
+  const eaveR = clamp(postR + 0.3, -halfWidth + 0.12, halfWidth - 0.12);
+
+  // Projecting stone threshold steps, then the framed portal.
+  b.box('stone', [doorX, g + 0.15, 0.52], [1.74, 0.16, 0.42]);
+  b.box('stone', [doorX, g + 0.05, 0.72], [1.5, 0.1, 0.3]);
+  for (const sx of [-1, 1]) {
+    b.box('stone', [doorX + sx * 0.74, g + plinthTop + 1.02, 0.1], [0.2, 2.04, 0.24]);
+    b.box('stone', [doorX + sx * 0.7, g + plinthTop + 0.16, 0.14], [0.32, 0.32, 0.34]);
+  }
+  b.box('stone', [doorX, doorTop + 0.14, 0.12], [1.72, 0.24, 0.3]);
+  b.box('paintedWood', [doorX, doorTop + 0.02, 0.16], [1.58, 0.08, 0.32]);
+  // Shallow carved pediment above the lintel.
+  b.flat(
+    'stone',
+    [doorX - 0.7, doorTop + 0.28, 0.16],
+    [doorX + 0.7, doorTop + 0.28, 0.16],
+    [doorX, doorTop + 0.58, 0.12],
+    [0, 0, 1],
+  );
+
+  // Porch posts and the front-gabled hood.
+  for (const px of [postL, postR]) {
+    b.box('stone', [px, g + 0.12, frontZ], [0.28, 0.24, 0.28]);
+    b.box('timber', [px, g + (eaveY - g) / 2 + 0.04, frontZ], [0.17, eaveY - g - 0.08, 0.17]);
+    b.box('timber', [px, eaveY - 0.14, frontZ], [0.34, 0.16, 0.34]);
+  }
+  b.box('timber', [doorX, eaveY - 0.1, frontZ], [eaveR - eaveL, 0.18, 0.2]);
+  b.box('timber', [doorX, eaveY - 0.06, (zBack + frontZ) / 2], [eaveR - eaveL, 0.14, frontZ - zBack]);
+  const uvZ = (zFront - zBack) / 1.4;
+  const uvL = Math.hypot(Math.abs(doorX - eaveL), ridgeY - eaveY) / 1.4;
+  const uvR = Math.hypot(Math.abs(doorX - eaveR), ridgeY - eaveY) / 1.4;
+  b.quadUv(
+    'roof',
+    [doorX, ridgeY, zBack],
+    [doorX, ridgeY, zFront],
+    [eaveL, eaveY, zFront],
+    [eaveL, eaveY, zBack],
+    [
+      [0, 0],
+      [uvZ, 0],
+      [uvZ, uvL],
+      [0, uvL],
+    ],
+    [-0.6, 0.8, 0],
+  );
+  b.quadUv(
+    'roof',
+    [doorX, ridgeY, zBack],
+    [eaveR, eaveY, zBack],
+    [eaveR, eaveY, zFront],
+    [doorX, ridgeY, zFront],
+    [
+      [0, 0],
+      [uvR, 0],
+      [uvR, uvZ],
+      [0, uvZ],
+    ],
+    [0.6, 0.8, 0],
+  );
+  b.flat('plaster', [eaveL, eaveY, zFront], [eaveR, eaveY, zFront], [doorX, ridgeY, zFront], [0, 0, 1]);
+  b.tube(
+    'roof',
+    [
+      [doorX, ridgeY + 0.01, zBack],
+      [doorX, ridgeY + 0.01, zFront],
+    ],
+    [0.05, 0.05],
+    5,
+  );
+  for (const ex of [eaveL, eaveR]) {
+    b.box('paintedWood', [ex, eaveY - 0.04, (zBack + zFront) / 2], [0.08, 0.1, zFront - zBack]);
+  }
+
+  // Two wall lanterns framing the door.
+  for (const sx of [-1, 1]) {
+    const lx = clamp(doorX + sx * 0.62, -halfWidth + 0.25, halfWidth - 0.25);
+    b.box('metal', [lx, doorTop - 0.12, 0.16], [0.09, 0.09, 0.24]);
+    b.box('metal', [lx, doorTop - 0.24, 0.27], [0.2, 0.24, 0.2]);
+    b.ellipsoid('bulb', [lx, doorTop - 0.24, 0.28], [0.07, 0.09, 0.07], 7, 2, 710 + Math.round(lx * 10));
+    b.box('metal', [lx, doorTop - 0.38, 0.27], [0.22, 0.04, 0.22]);
+  }
+
+  // A hanging board on a bracket, clear of the porch eaves.
+  const side = doorX <= 0 ? 1 : -1;
+  const signX = clamp(doorX + side * 1.3, -halfWidth + 0.35, halfWidth - 0.35);
+  const signY = eaveY + 0.42;
+  b.tube(
+    'metal',
+    [
+      [signX, signY, 0.04],
+      [signX, signY, 0.72],
+    ],
+    [0.024, 0.024],
+    5,
+  );
+  b.tube(
+    'metal',
+    [
+      [signX, signY, 0.66],
+      [signX, signY - 0.14, 0.66],
+    ],
+    [0.016, 0.016],
+    4,
+  );
+  b.box('timber', [signX, signY - 0.5, 0.64], [0.58, 0.72, 0.07]);
+  b.box('paintedWood', [signX, signY - 0.5, 0.68], [0.46, 0.58, 0.02]);
+}
+
+/**
+ * Open arcade frontage: a deep, pier-framed loggia with a timber soffit, a
+ * raised threshold and the lit shop set back at the body face. The pinned door
+ * keeps its x; the sheltered, open depth is the use cue rather than applied
+ * trim on the same shallow storefront.
+ */
+function buildArcadeFront(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext): void {
+  const b = ctx.builder;
+  const g = ctx.groundY;
+  const width = d.footprint.width;
+  const halfWidth = width / 2;
+  const floorH = d.groundFloorHeight;
+  const plinthTop = 0.45;
+  const pierW = clamp(width * 0.07, 0.3, 0.52);
+  const openL = -halfWidth + pierW;
+  const openR = halfWidth - pierW;
+  const bays = Math.max(2, d.front.bays);
+  const shopTop = Math.max(plinthTop + 1.05, Math.min(2.65, floorH - 0.95));
+  const doorX = d.front.doorAt * width;
+  const outerZ = 0.3;
+  const backZ = -Math.max(1.0, Math.min(rearInset(d) - 0.18, d.footprint.depth - 0.6));
+
+  // Street-line skin: only the band over the opening and the two end returns.
+  panelsAround(
+    b,
+    'plaster',
+    [0, 0, 0],
+    FRONT,
+    width,
+    g + plinthTop,
+    g + floorH,
+    [{ x0: openL, x1: openR, y0: g + plinthTop, y1: g + shopTop }],
+    0.18,
+  );
+
+  // Bay piers, deep enough to shade the walk and framed by stone bases/caps.
+  for (let i = 0; i <= bays; i++) {
+    const px = openL + ((openR - openL) * i) / bays;
+    b.prism(
+      'stone',
+      chamferRect(px - pierW / 2 - 0.04, px + pierW / 2 + 0.04, -0.54, outerZ + 0.02, 0.05),
+      g,
+      g + plinthTop + 0.08,
+    );
+    b.prism('plaster', chamferRect(px - pierW / 2, px + pierW / 2, -0.5, outerZ, 0.06), g + plinthTop, g + shopTop);
+    b.box('stone', [px, g + shopTop - 0.05, (outerZ - 0.5) / 2], [pierW + 0.14, 0.16, outerZ + 0.5]);
+  }
+
+  // Soffit, cross beams and outer fascia: the cover that makes it an arcade.
+  const soffitZ = (outerZ + backZ) / 2;
+  b.box('timber', [0, g + shopTop + 0.08, soffitZ], [width, 0.14, outerZ - backZ + 0.08]);
+  for (let i = 0; i <= bays; i++) {
+    const px = openL + ((openR - openL) * i) / bays;
+    b.box('timber', [px, g + shopTop - 0.02, soffitZ], [0.16, 0.18, outerZ - backZ]);
+  }
+  b.box('timber', [0, g + shopTop + 0.18, outerZ], [width, 0.24, 0.16]);
+
+  // Side returns close the loggia against the neighbours.
+  for (const sx of [-1, 1]) {
+    b.box(
+      'plaster',
+      [sx * (halfWidth - 0.09), g + (plinthTop + shopTop) / 2, (outerZ + backZ) / 2],
+      [0.18, shopTop - plinthTop, outerZ - backZ],
+    );
+  }
+
+  // Continuous raised threshold.
+  b.box('stone', [0, g + 0.09, outerZ + 0.16], [openR - openL + 0.4, 0.18, 0.38]);
+  b.box('stone', [0, g + 0.03, outerZ + 0.38], [openR - openL + 0.2, 0.09, 0.24]);
+
+  // The lit shop front sits back at the body face. The interior wash stays
+  // behind the door leaf so it cannot cover the entrance.
+  const glassZ = backZ + 0.06;
+  const interiorZ = backZ - 0.12;
+  const glassBottom = g + plinthTop + 0.5;
+  const glassTop = g + shopTop - 0.22;
+  const doorHalf = 0.55;
+  const glassRuns: readonly (readonly [number, number])[] = [
+    [openL + 0.12, doorX - doorHalf],
+    [doorX + doorHalf, openR - 0.12],
+  ];
+  b.quadUv(
+    'interior',
+    [openL + 0.12, glassBottom, interiorZ],
+    [openR - 0.12, glassBottom, interiorZ],
+    [openR - 0.12, glassTop, interiorZ],
+    [openL + 0.12, glassTop, interiorZ],
+    UV_LR,
+    [0, 0, 1],
+  );
+  for (const [x0, x1] of glassRuns) {
+    if (x1 - x0 < 0.2) continue;
+    b.quadUv(
+      'glass',
+      [x0, glassBottom, glassZ],
+      [x1, glassBottom, glassZ],
+      [x1, glassTop, glassZ],
+      [x0, glassTop, glassZ],
+      UV_LR,
+      [0, 0, 1],
+    );
+    b.quadUv(
+      'windowGlow',
+      [x0 + 0.03, glassBottom + 0.04, glassZ - 0.02],
+      [x1 - 0.03, glassBottom + 0.04, glassZ - 0.02],
+      [x1 - 0.03, glassTop - 0.04, glassZ - 0.02],
+      [x0 + 0.03, glassTop - 0.04, glassZ - 0.02],
+      UV_LR,
+      [0, 0, 1],
+    );
+  }
+  const mullions = Math.max(2, Math.round((openR - openL) / 1.4));
+  for (let i = 0; i <= mullions; i++) {
+    const px = openL + 0.12 + ((openR - openL - 0.24) * i) / mullions;
+    if (Math.abs(px - doorX) < doorHalf + 0.06) continue;
+    b.box('paintedWood', [px, (glassBottom + glassTop) / 2, glassZ + 0.03], [0.07, glassTop - glassBottom, 0.1]);
+  }
+  const transomY = glassBottom + (glassTop - glassBottom) * 0.66;
+  for (const [x0, x1] of glassRuns) {
+    if (x1 - x0 < 0.2) continue;
+    const xc = (x0 + x1) / 2;
+    const w = x1 - x0;
+    b.box('paintedWood', [xc, transomY, glassZ + 0.04], [w, 0.07, 0.12]);
+    b.box('paintedWood', [xc, glassTop, glassZ + 0.04], [w, 0.08, 0.12]);
+    b.box('timber', [xc, glassBottom - 0.05, glassZ + 0.02], [w, 0.42, 0.12]);
+  }
+
+  // Door at the pinned entrance position, set back inside the loggia.
+  addDoor(b, [0, 0, backZ], FRONT, doorX, g + plinthTop, 2.12, 0.95, 0.16);
+
+  // The shop's own awning stays inside the loggia: shelter, not a closed front.
+  const awning = d.front.awning;
+  if (awning) {
+    const runHalf = Math.min((openR - openL) / 2 - 0.2, 2.4, awning.projection * 0.75 + 0.4);
+    if (runHalf > 0.6) {
+      const wallY = g + shopTop - 0.12;
+      clothAwning(b, {
+        centerX: 0,
+        halfWidth: runHalf,
+        wallZ: backZ + 0.04,
+        frontZ: backZ + 0.86,
+        wallY,
+        frontY: wallY - 0.86 * 0.3,
+        sag: 0.05,
+        wave: 0.015,
+        valanceDrop: 0.1,
+        valanceScallop: 0.04,
+        cols: 18,
+        rows: 4,
+        bulbs: 3,
+      });
+    }
+  }
+
+  // String lights across the loggia are the inhabited, sheltered cue.
+  if (spec.features.includes('string-lights')) {
+    const y = g + shopTop - 0.12;
+    const z = outerZ - 0.35;
+    const points: Vec3[] = [];
+    const bulbs: Vec3[] = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
+      const px = openL + 0.25 + t * (openR - openL - 0.5);
+      const sag = Math.sin(Math.PI * t) * 0.24;
+      points.push([px, y - sag, z]);
+      if (i > 0 && i < 10) bulbs.push([px, y - sag - 0.05, z]);
+    }
+    b.tube(
+      'metal',
+      points,
+      points.map(() => 0.012),
+      4,
+    );
+    for (const p of bulbs) b.ellipsoid('bulb', p, [0.04, 0.05, 0.04], 6, 2, d.seed + Math.round(p[0] * 10));
   }
 }
 
@@ -1204,8 +1541,14 @@ function buildFeature(_spec: BuildingSpec, d: DerivedBuilding, feature: FeatureS
 /** Primary mass, plinth, cornice, string courses, and the side walls. */
 export function buildFront(spec: BuildingSpec, ctx: KitContext): void {
   const d = deriveBuilding(spec);
-  if (d.front.kind === 'cafe' || d.front.kind === 'shop') buildShopFront(spec, d, ctx);
-  else buildHouseFront(spec, d, ctx);
+  if (d.front.kind === 'cafe' || d.front.kind === 'shop') {
+    // The explicit arcade feature opens the frontage; the inn style gets its
+    // own entrance form. Both stay shop frontages for the entrance anchor.
+    if (spec.features.includes('arcade')) buildArcadeFront(spec, d, ctx);
+    else buildShopFront(spec, d, ctx);
+  } else {
+    buildHouseFront(spec, d, ctx);
+  }
   buildUpperFacade(spec, d, ctx);
   for (const feature of d.features) buildFeature(spec, d, feature, ctx);
 }

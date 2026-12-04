@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { deriveBuilding, specEnvelope } from './contract';
+import { deriveBuilding, entranceLocal, specEnvelope } from './contract';
 import { buildFacadeBuilding, signQuad } from './facadeKit';
+import { NEIGHBOUR_VARIANTS } from './neighbours';
 import { cafeSpec, normalOf, RecordingBuilder, residentialSpec } from './testKit';
-import type { DerivedBuilding, KitContext } from './contract';
+import type { BuildingSpec, DerivedBuilding, KitContext } from './contract';
 
 const GROUND = 0.16;
 
@@ -14,6 +15,57 @@ function build(spec = cafeSpec()): { builder: RecordingBuilder; d: DerivedBuildi
   const builder = new RecordingBuilder();
   buildFacadeBuilding(spec, context(builder));
   return { builder, d: deriveBuilding(spec) };
+}
+
+function westRowSpec(id: 'neighbour-inn' | 'neighbour-arcade'): BuildingSpec {
+  const spec = NEIGHBOUR_VARIANTS.find((candidate) => candidate.id === id);
+  if (!spec) throw new Error(`${id} variant is missing`);
+  return spec;
+}
+
+function meanX(call: { points: readonly (readonly [number, number, number])[] }): number {
+  return call.points.reduce((sum, point) => sum + point[0], 0) / call.points.length;
+}
+function meanZ(call: { points: readonly (readonly [number, number, number])[] }): number {
+  return call.points.reduce((sum, point) => sum + point[2], 0) / call.points.length;
+}
+
+/** The tall painted-wood leaf that `addDoor` emits, keyed by its height. */
+function doorLeaf(builder: RecordingBuilder, doorX: number) {
+  return builder.calls.find(
+    (call) =>
+      call.method === 'orientedBox' &&
+      call.key === 'paintedWood' &&
+      call.size !== undefined &&
+      Math.abs(call.size[1] - 2.12) < 0.2 &&
+      Math.abs(meanX(call) - doorX) < 0.25,
+  );
+}
+
+/** Structural signatures that separate the two frontages, not a style name. */
+function frontageMetrics(spec: BuildingSpec): { groundGlassFront: number; deepPiers: number; porchRoof: number } {
+  const { builder, d } = build(spec);
+  const groundTop = GROUND + d.groundFloorHeight;
+  const groundGlassFront = Math.max(
+    ...builder.calls
+      .filter((call) => call.key === 'glass' && call.points.every((point) => point[1] < groundTop))
+      .flatMap((call) => call.points.map((point) => point[2])),
+  );
+  const deepPiers = builder.calls.filter(
+    (call) =>
+      call.method === 'prism' &&
+      call.footprint !== undefined &&
+      Math.max(...call.footprint.map(([, z]) => z)) > 0.2 &&
+      (call.y0 ?? Number.NEGATIVE_INFINITY) < GROUND + 1 &&
+      (call.y1 ?? Number.NEGATIVE_INFINITY) > GROUND + 2,
+  ).length;
+  const porchRoof = builder.calls.filter(
+    (call) =>
+      call.key === 'roof' &&
+      call.points.some((point) => point[1] < GROUND + 4) &&
+      call.points.some((point) => point[2] > 0.6),
+  ).length;
+  return { groundGlassFront, deepPiers, porchRoof };
 }
 
 describe('facadeKit mass and openings', () => {
@@ -262,5 +314,155 @@ describe('facadeKit determinism and sign', () => {
       cafeSpec({ id: 'cafe-no-sign', features: ['awning', 'balcony', 'flower-box', 'bay'] }),
     ).builder;
     expect(unbranded.calls.filter((call) => call.key === 'sign')).toHaveLength(0);
+  });
+});
+
+describe('facadeKit west-row frontages', () => {
+  it('keeps the inn and arcade inside their derived envelopes', () => {
+    for (const id of ['neighbour-inn', 'neighbour-arcade'] as const) {
+      const spec = westRowSpec(id);
+      const { builder } = build(spec);
+      const envelope = specEnvelope(spec);
+      expect(builder.calls.length).toBeGreaterThan(50);
+      for (const [x, y, z] of builder.vertices()) {
+        expect(x, `${id} x`).toBeGreaterThanOrEqual(envelope.min[0] - 0.02);
+        expect(x, `${id} x`).toBeLessThanOrEqual(envelope.max[0] + 0.02);
+        expect(y, `${id} y`).toBeGreaterThanOrEqual(envelope.min[1] + GROUND - 0.02);
+        expect(y, `${id} y`).toBeLessThanOrEqual(envelope.max[1] + GROUND + 0.02);
+        expect(z, `${id} z`).toBeGreaterThanOrEqual(envelope.min[2] - 0.02);
+        expect(z, `${id} z`).toBeLessThanOrEqual(envelope.max[2] + 0.02);
+      }
+    }
+  });
+
+  it('gives the inn a projecting, front-gabled entrance porch at the pinned door', () => {
+    const spec = westRowSpec('neighbour-inn');
+    const { builder, d } = build(spec);
+    const doorX = entranceLocal(spec).x;
+    expect(d.front.kind).toBe('shop');
+
+    const leaf = doorLeaf(builder, doorX);
+    expect(leaf).toBeDefined();
+    expect(meanZ(leaf!)).toBeGreaterThan(-0.6);
+
+    // Two timber posts and a hood that project in front of the façade plane.
+    const posts = builder.calls.filter(
+      (call) =>
+        call.method === 'box' &&
+        call.key === 'timber' &&
+        call.size !== undefined &&
+        Math.abs(call.size[0] - 0.17) < 0.02 &&
+        call.points.some((point) => point[2] > 0.9),
+    );
+    expect(posts.length).toBeGreaterThanOrEqual(2);
+
+    const roofCalls = builder.calls.filter(
+      (call) => call.key === 'roof' && call.points.some((point) => point[1] < GROUND + 4),
+    );
+    const hood = roofCalls.filter((call) => call.points.some((point) => point[2] > 0.6));
+    expect(hood.length).toBeGreaterThanOrEqual(2);
+    expect(roofCalls.every((call) => call.points.every((point) => Math.abs(point[0] - doorX) < 2.2))).toBe(true);
+
+    // Welcoming cues: steps, lanterns and a hanging board.
+    expect(
+      builder.calls.some(
+        (call) =>
+          call.method === 'box' &&
+          call.key === 'stone' &&
+          call.size !== undefined &&
+          call.size[1] < 0.2 &&
+          Math.abs(meanX(call) - doorX) < 0.6 &&
+          call.points.some((point) => point[2] > 0.4),
+      ),
+    ).toBe(true);
+    expect(
+      builder.calls.filter(
+        (call) =>
+          call.method === 'ellipsoid' &&
+          call.key === 'bulb' &&
+          Math.abs(meanX(call) - doorX) < 1.0 &&
+          meanZ(call) > 0.1,
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(
+      builder.calls.some(
+        (call) =>
+          call.method === 'box' &&
+          call.key === 'paintedWood' &&
+          call.size !== undefined &&
+          Math.abs(call.size[0] - 0.46) < 0.02 &&
+          Math.abs(call.size[1] - 0.58) < 0.02,
+      ),
+    ).toBe(true);
+  });
+
+  it('opens the arcade as a deep, sheltered loggia rather than a glazed shop band', () => {
+    const spec = westRowSpec('neighbour-arcade');
+    const { builder, d } = build(spec);
+    const doorX = entranceLocal(spec).x;
+    expect(d.front.kind).toBe('shop');
+
+    // The shop glazing is set back at the body face, not near the street line.
+    const groundGlass = builder.calls
+      .filter((call) => call.key === 'glass' && call.points.every((point) => point[1] < GROUND + d.groundFloorHeight))
+      .flatMap((call) => call.points);
+    expect(groundGlass.length).toBeGreaterThan(0);
+    expect(Math.max(...groundGlass.map((point) => point[2]))).toBeLessThanOrEqual(-1.0);
+
+    // At least three deep piers frame two open bays.
+    const piers = builder.calls.filter(
+      (call) =>
+        call.method === 'prism' &&
+        call.footprint !== undefined &&
+        Math.max(...call.footprint.map(([, z]) => z)) > 0.2 &&
+        (call.y0 ?? Number.POSITIVE_INFINITY) <= GROUND + 0.5 &&
+        (call.y1 ?? Number.NEGATIVE_INFINITY) >= GROUND + 2.2,
+    );
+    expect(piers.length).toBeGreaterThanOrEqual(3);
+
+    // The soffit spans the depth of the walk.
+    expect(
+      builder.calls.some(
+        (call) =>
+          call.method === 'box' &&
+          call.key === 'timber' &&
+          call.size !== undefined &&
+          call.size[2] > 1 &&
+          call.size[0] > spec.width * 0.9,
+      ),
+    ).toBe(true);
+
+    // A pinned, deeply set door and a sheltered string of bulbs.
+    const leaf = doorLeaf(builder, doorX);
+    expect(leaf).toBeDefined();
+    expect(meanZ(leaf!)).toBeLessThan(-1.0);
+    expect(
+      builder.calls.filter(
+        (call) =>
+          call.method === 'ellipsoid' &&
+          call.key === 'bulb' &&
+          meanZ(call) > -0.3 &&
+          meanZ(call) < 0.1 &&
+          call.points.every((point) => point[1] < GROUND + 3),
+      ).length,
+    ).toBeGreaterThanOrEqual(4);
+  });
+
+  it('separates the two frontages by emitted geometry, not by a style name', () => {
+    const inn = frontageMetrics(westRowSpec('neighbour-inn'));
+    const arcade = frontageMetrics(westRowSpec('neighbour-arcade'));
+
+    // The arcade is open and deep; the inn keeps a shallow shopfront.
+    expect(arcade.groundGlassFront).toBeLessThanOrEqual(-1.0);
+    expect(inn.groundGlassFront).toBeGreaterThanOrEqual(-0.6);
+    expect(arcade.groundGlassFront - inn.groundGlassFront).toBeLessThan(-0.6);
+
+    // Deep structural piers only belong to the open loggia.
+    expect(arcade.deepPiers).toBeGreaterThanOrEqual(3);
+    expect(inn.deepPiers).toBe(0);
+
+    // A low projecting entrance hood only belongs to the inn.
+    expect(inn.porchRoof).toBeGreaterThanOrEqual(2);
+    expect(arcade.porchRoof).toBe(0);
   });
 });
