@@ -695,8 +695,11 @@ const ANCHORS: AnchorMap = {
   topdown: anchorFromPose(TOPDOWN),
   overview: anchorFromPose({ eye: [22, 18, 30], target: [0, 2, -6], fov: 42, near: 0.1, far: 300 }),
   street: anchorFromPose({ eye: [14, 4.2, 4.7], target: [-20, 2.2, 4.7], fov: 44, near: 0.1, far: 300 }),
-  plaza: anchorFromPose({ eye: [14.5, 3.4, 10.8], target: [9.6, 1.2, 3.6], fov: 44, near: 0.1, far: 300 }),
-  canal: anchorFromPose({ eye: [12.8, 3.4, 9.4], target: [16.8, 1.2, 5.4], fov: 44, near: 0.1, far: 300 }),
+  // Plaza: fountain at centre, pocket benches/trees, canal terrace right and
+  // the café street behind. The canal anchor looks north along the water to
+  // the arch's south portal, quay walls on both sides.
+  plaza: anchorFromPose({ eye: [8.6, 5.0, 14.4], target: [13.0, 0.6, 6.0], fov: 44, near: 0.1, far: 300 }),
+  canal: anchorFromPose({ eye: [17.0, 4.6, 13.8], target: [20.3, 0.0, 4.0], fov: 44, near: 0.1, far: 300 }),
   cafe: anchorFromPose({ eye: [5.2, 3.2, 8.2], target: [0, 2.4, 0.2], fov: 40, near: 0.1, far: 300 }),
   apartment: anchorFromPose({ eye: [-27.5, 4.4, 9.8], target: [-33.3, 3.6, -2.5], fov: 40, near: 0.1, far: 300 }),
 };

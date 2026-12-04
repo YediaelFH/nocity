@@ -189,12 +189,20 @@ const DRAINS: readonly { x0: number; z0: number; x1: number; z1: number }[] = [
   { x0: 23.5, z0: -33, x1: 23.62, z1: 14 }, // towpath, clear of the bowed bank
 ];
 
-function addDrains(b: MeshBuilder): void {
-  for (const drain of DRAINS) {
+/**
+ * Drain lines follow the paving they serve. The side-lane run ends where the
+ * lane itself ends, so the composed plan's alley mouth at z 0 never draws a
+ * metal line across the primary carriageway. The baseline lane still reaches
+ * 6.8, so its drain keeps its checkpoint length byte-for-byte.
+ */
+function addDrains(b: MeshBuilder, plan: PlacePlan): void {
+  const sideLane = plan.ground.patches.find((patch) => patch.id === 'side-lane');
+  for (const [index, drain] of DRAINS.entries()) {
+    const z1 = index === 0 && sideLane !== undefined ? Math.min(drain.z1, sideLane.z1) : drain.z1;
     b.box(
       GROUND_DRAIN_MATERIAL,
-      [(drain.x0 + drain.x1) / 2, PLATE + 0.012, (drain.z0 + drain.z1) / 2],
-      [drain.x1 - drain.x0, 0.02, drain.z1 - drain.z0],
+      [(drain.x0 + drain.x1) / 2, PLATE + 0.012, (drain.z0 + z1) / 2],
+      [drain.x1 - drain.x0, 0.02, z1 - drain.z0],
     );
   }
 }
@@ -325,7 +333,7 @@ export function buildProductionGround(plan: PlacePlan): BuiltMesh[] {
     covered.add(footprintKey(street));
   }
 
-  addDrains(builder);
+  addDrains(builder, plan);
 
   return bakeMeshes(builder, { x: 0, z: 0, yaw: 0 });
 }

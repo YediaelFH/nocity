@@ -71,6 +71,42 @@ function maxHeightAt(meshes: readonly BuiltMesh[], x: number, z: number): number
   return top;
 }
 
+interface Rect {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+/** Plan footprint of every drain triangle; each drain is an axis-aligned box. */
+function drainFootprints(meshes: readonly BuiltMesh[]): Rect[] {
+  const out: Rect[] = [];
+  for (const mesh of meshes) {
+    if (mesh.material !== GROUND_DRAIN_MATERIAL) continue;
+    for (let i = 0; i < mesh.indices.length; i += 3) {
+      let x0 = Number.POSITIVE_INFINITY;
+      let x1 = Number.NEGATIVE_INFINITY;
+      let z0 = Number.POSITIVE_INFINITY;
+      let z1 = Number.NEGATIVE_INFINITY;
+      for (const corner of [0, 1, 2]) {
+        const vertex = mesh.indices[i + corner]! * 3;
+        const x = mesh.positions[vertex]!;
+        const z = mesh.positions[vertex + 2]!;
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        z0 = Math.min(z0, z);
+        z1 = Math.max(z1, z);
+      }
+      out.push({ x0, z0, x1, z1 });
+    }
+  }
+  return out;
+}
+
+function rectsOverlap(a: Rect, b: Rect): boolean {
+  return a.x0 < b.x1 - 1e-9 && a.x1 > b.x0 + 1e-9 && a.z0 < b.z1 - 1e-9 && a.z1 > b.z0 + 1e-9;
+}
+
 const ALLOWED: ReadonlySet<MaterialKey> = new Set(['stone', 'paving', 'metal']);
 const FORBIDDEN: readonly MaterialKey[] = ['timber', 'soil', 'paintedWood', 'cloth', 'canopy'];
 
@@ -198,5 +234,43 @@ describe('buildProductionGround', () => {
     // The rendered baseline keeps the slot as bare ground: no terrace frame.
     const baselineMeshes = buildProductionGround(buildPlacePlan());
     expect(maxHeightAt(baselineMeshes, (site.x0 + site.x1) / 2, site.z0 + 0.08)).toBe(0);
+  });
+
+  it('does not draw the side-lane drain across the primary street', () => {
+    const baseline = buildPlacePlan();
+    const plan = buildIntegratedPlacePlan();
+    const street = plan.ground.patches.find((patch) => patch.id === 'primary-street')! as Rect;
+    const sideLane = plan.ground.patches.find((patch) => patch.id === 'side-lane')! as Rect;
+    const promenade = plan.ground.patches.find((patch) => patch.id === 'canal-promenade')! as Rect;
+    const inSideLaneBand = (rect: Rect): boolean => rect.x1 > sideLane.x0 + 1e-9 && rect.x0 < sideLane.x1 - 1e-9;
+
+    // The composed alley ends at z 0, so no side-lane drain box reaches the
+    // carriageway rect. The canal-edge promenade drain is the one designed
+    // run that crosses the street, on the bridge landing; anything else
+    // crossing it is the regression this guards.
+    const integratedOverStreet = drainFootprints(buildProductionGround(plan)).filter((rect) =>
+      rectsOverlap(rect, street),
+    );
+    expect(integratedOverStreet.filter(inSideLaneBand)).toHaveLength(0);
+    for (const rect of integratedOverStreet) {
+      expect(rect.x0).toBeGreaterThanOrEqual(promenade.x0 - 1e-9);
+      expect(rect.x1).toBeLessThanOrEqual(promenade.x1 + 1e-9);
+    }
+    // The composed side-lane drain still exists; it simply stops at the mouth.
+    const integratedLane = drainFootprints(buildProductionGround(plan)).filter(inSideLaneBand);
+    expect(integratedLane.length).toBeGreaterThan(0);
+    expect(Math.max(...integratedLane.map((rect) => rect.z1))).toBeCloseTo(sideLane.z1, 9);
+
+    // The checkpoint baseline still runs its side-lane drain to 6.8, so the
+    // regression test is not vacuous.
+    const baselineOverStreet = drainFootprints(buildProductionGround(baseline)).filter((rect) =>
+      rectsOverlap(rect, street),
+    );
+    const baselineLane = baselineOverStreet.filter(inSideLaneBand);
+    expect(baselineLane.length).toBeGreaterThan(0);
+    expect(Math.min(...baselineLane.map((rect) => rect.x0))).toBeCloseTo(5.44, 9);
+    expect(Math.max(...baselineLane.map((rect) => rect.x1))).toBeCloseTo(5.56, 9);
+    expect(Math.min(...baselineLane.map((rect) => rect.z0))).toBeCloseTo(-13.4, 9);
+    expect(Math.max(...baselineLane.map((rect) => rect.z1))).toBeCloseTo(6.8, 9);
   });
 });

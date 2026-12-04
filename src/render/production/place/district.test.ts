@@ -540,6 +540,22 @@ describe('buildPlacePlan', () => {
 });
 
 describe('buildIntegratedPlacePlan', () => {
+  it('pins the approved Plaza and Canal framing', () => {
+    const plan = buildIntegratedPlacePlan();
+    const cases = [
+      { id: 'plaza', eye: [8.6, 5.0, 14.4], target: [13.0, 0.6, 6.0] },
+      { id: 'canal', eye: [17.0, 4.6, 13.8], target: [20.3, 0.0, 4.0] },
+    ] as const;
+    for (const expected of cases) {
+      const anchor = plan.anchors[expected.id]!;
+      expect(anchor.target).toEqual(expected.target);
+      const eye = eyeOf(anchor);
+      for (let axis = 0; axis < 3; axis++) {
+        expect(eye[axis]).toBeCloseTo(expected.eye[axis]!, 6);
+      }
+    }
+  });
+
   it('opts only the composed plan into the inner district and keeps the baseline intact', () => {
     const baseline = buildPlacePlan();
     const plan = buildIntegratedPlacePlan();
