@@ -4,15 +4,19 @@
  * Built from the pinned `PlaceRailwayPlan`: a supported deck whose top is at
  * `deckY` with a pale stone plate over a darker girder band and open air
  * beneath it, weighted running rails, stone piers on the nominal cadence that
- * bear the deck underside and reach the ground, and one static two-carriage
+ * bear the deck underside and reach the ground, and one static three-carriage
  * train centred at `trainAt` with continuous lit-window bands on both long
  * sides and a lit end window plus door panel at each carriage end.
  *
+ * Catenary masts stand on the parapet line at every bearing station, carry a
+ * cross-arm over the deck and a contact wire along each span, and a lit quad on
+ * every pier cap gives the viaduct a dusk rhythm. Their mast top (`deckY + 2.4`)
+ * is the tallest solid here and bounds the raised protection volume.
+ *
  * Geometry is emitted in world space at **plate y 0**: the scene applies the
- * plate lift once, exactly like the other integration meshes. Nothing here is
- * allowed above 6.1 m over the plate, and every vertex stays inside the plan
- * corridor (the path span ± half width), so the raised rail never widens the
- * district footprint.
+ * plate lift once, exactly like the other integration meshes. Every vertex
+ * stays inside the plan corridor (the path span ± half width), so the raised
+ * rail never widens the district footprint.
  *
  * Protection splits the rendered solids: one raised volume for the deck/train
  * whose bottom is the deck underside (never a ground-to-roof block over the
@@ -119,11 +123,32 @@ const PARAPET_SINK = 0.02;
 const PARAPET_CAP_HEIGHT = 0.05;
 const PARAPET_CAP_OVERHANG = 0.02;
 
-/** Whole train length including the gap between carriages. */
-const TRAIN_LENGTH = 6;
-/** Inter-carriage gap, split around the `trainAt` centre. */
+/** Catenary mast top above the deck; the raised protection volume follows it. */
+const MAST_HEIGHT = 2.4;
+/** Square pole section standing on the parapet line. */
+const MAST_POLE = 0.1;
+/** Cross-arm height above the deck and its square section. */
+const MAST_CROSS_ARM_Y = 2.2;
+const MAST_CROSS_ARM = 0.06;
+/** Contact wire height above the deck and its square section. */
+const CONTACT_WIRE_Y = 2.1;
+const CONTACT_WIRE = 0.03;
+/** Lit deck-lamp quad on the south (+normal) face of every pier cap. */
+const PIER_GLOW_WIDTH = 0.5;
+const PIER_GLOW_HEIGHT = 0.2;
+const PIER_GLOW_PROUD = 0.008;
+
+/** Whole train length including the gaps between carriages. */
+const TRAIN_LENGTH = 9;
+/** Number of carriages; the leading one is the locomotive. */
+const TRAIN_CARRIAGE_COUNT = 3;
+/** Inter-carriage gap, one between each adjacent pair. */
 const TRAIN_GAP = 0.22;
-const TRAIN_CARRIAGE_LENGTH = (TRAIN_LENGTH - TRAIN_GAP) / 2;
+const TRAIN_CARRIAGE_LENGTH = (TRAIN_LENGTH - (TRAIN_CARRIAGE_COUNT - 1) * TRAIN_GAP) / TRAIN_CARRIAGE_COUNT;
+/** Along-track spacing from one carriage centre to the next. */
+const TRAIN_CARRIAGE_STEP = TRAIN_CARRIAGE_LENGTH + TRAIN_GAP;
+/** Centre of the first (leading/locomotive) carriage from the train centre. */
+const TRAIN_FIRST_CARRIAGE_OFFSET = -TRAIN_LENGTH / 2 + TRAIN_CARRIAGE_LENGTH / 2;
 const TRAIN_UNDERFRAME_HEIGHT = 0.2;
 const TRAIN_UNDERFRAME_HALF_WIDTH = 0.72;
 const TRAIN_BODY_HEIGHT = 1.2;
@@ -565,6 +590,27 @@ function emitPier(builder: MeshBuilder, capBottom: number, x: number, z: number,
     [0, 1, 0],
     normal,
   );
+
+  // A lit quad on the south (+normal) face of the cap gives the viaduct a
+  // dusk rhythm. It sits a hair proud of the stone so it never z-fights.
+  const glowHalf = PIER_GLOW_WIDTH / 2;
+  const glowBottom = capBottom + (PIER_CAP_HEIGHT - PIER_GLOW_HEIGHT) / 2;
+  const glowTop = glowBottom + PIER_GLOW_HEIGHT;
+  const lateral = PIER_CAP_HALF_DEPTH + PIER_GLOW_PROUD;
+  const glowPoint = (u: number, y: number): Vec3 => [
+    x + right[0] * u + normal[0] * lateral,
+    y,
+    z + right[2] * u + normal[2] * lateral,
+  ];
+  facingQuad(
+    builder,
+    'windowGlow',
+    glowPoint(-glowHalf, glowBottom),
+    glowPoint(glowHalf, glowBottom),
+    glowPoint(glowHalf, glowTop),
+    glowPoint(-glowHalf, glowTop),
+    [normal[0], 0, normal[2]],
+  );
 }
 
 function emitPiers(builder: MeshBuilder, plan: PlacePlan, stations: readonly RailwayPierStation[]): void {
@@ -573,6 +619,59 @@ function emitPiers(builder: MeshBuilder, plan: PlacePlan, stations: readonly Rai
   for (const station of railwayApproachPierStations(plan)) {
     emitPier(builder, capBottom, station.x, station.z, station.tx, station.tz);
   }
+}
+
+/** Catenary mast: a pole on the parapet line plus a cross-arm over the deck. */
+function emitCatenaryMast(builder: MeshBuilder, plan: PlacePlan, x: number, z: number, tx: number, tz: number): void {
+  const deckY = plan.railway.deckY;
+  const width = plan.railway.width;
+  const right: Vec3 = [tx, 0, tz];
+  const normal: Vec3 = [-tz, 0, tx];
+  const parapetOffset = width / 2 - PARAPET_INSET - PARAPET_THICKNESS / 2;
+  builder.orientedBox(
+    'metal',
+    [x + normal[0] * parapetOffset, deckY + MAST_HEIGHT / 2, z + normal[2] * parapetOffset],
+    [MAST_POLE, MAST_HEIGHT, MAST_POLE],
+    right,
+    [0, 1, 0],
+    normal,
+  );
+  // The arm spans between the parapets, just inside the deck edge so it never
+  // shares the deck slab's side plane.
+  const armSpan = Math.max(0, width - PARAPET_INSET * 2);
+  builder.orientedBox(
+    'metal',
+    [x, deckY + MAST_CROSS_ARM_Y, z],
+    [MAST_CROSS_ARM, MAST_CROSS_ARM, armSpan],
+    right,
+    [0, 1, 0],
+    normal,
+  );
+}
+
+/** Contact wire running the length of one deck span above the track centre. */
+function emitContactWire(builder: MeshBuilder, plan: PlacePlan, span: Segment): void {
+  const right: Vec3 = [span.tx, 0, span.tz];
+  const normal: Vec3 = [span.nx, 0, span.nz];
+  builder.orientedBox(
+    'metal',
+    [(span.ax + span.bx) / 2, plan.railway.deckY + CONTACT_WIRE_Y, (span.az + span.bz) / 2],
+    [span.length, CONTACT_WIRE, CONTACT_WIRE],
+    right,
+    [0, 1, 0],
+    normal,
+  );
+}
+
+/** Masts at every bearing station, one contact wire per rendered span. */
+function emitCatenary(builder: MeshBuilder, plan: PlacePlan, spans: readonly Segment[]): void {
+  for (const station of railwayPierStations(plan)) {
+    emitCatenaryMast(builder, plan, station.x, station.z, station.tx, station.tz);
+  }
+  for (const station of railwayApproachPierStations(plan)) {
+    emitCatenaryMast(builder, plan, station.x, station.z, station.tx, station.tz);
+  }
+  for (const span of spans) emitContactWire(builder, plan, span);
 }
 
 /**
@@ -612,7 +711,6 @@ function emitTrain(builder: MeshBuilder, plan: PlacePlan): void {
   const bodyTop = bodyBottom + TRAIN_BODY_HEIGHT;
   const halfWidth = TRAIN_BODY_HALF_WIDTH;
   const carriageHalf = TRAIN_CARRIAGE_LENGTH / 2;
-  const carriageCentre = TRAIN_GAP / 2 + carriageHalf;
 
   /** World point from along-track, height and lateral offsets. */
   const at = (u: number, y: number, lateral: number): Vec3 => [
@@ -625,14 +723,14 @@ function emitTrain(builder: MeshBuilder, plan: PlacePlan): void {
   const windowY0 = bodyBottom + TRAIN_WINDOW_BOTTOM;
   const windowY1 = windowY0 + TRAIN_WINDOW_HEIGHT;
 
-  for (const carriage of [-1, 1] as const) {
-    const carriageU = carriage * carriageCentre;
+  for (let index = 0; index < TRAIN_CARRIAGE_COUNT; index++) {
+    const carriageU = TRAIN_FIRST_CARRIAGE_OFFSET + index * TRAIN_CARRIAGE_STEP;
     const u0 = carriageU - carriageHalf;
     const u1 = carriageU + carriageHalf;
-    /** The leading carriage is the cab/locomotive; the trailing one a saloon. */
-    const loco = carriage === -1;
+    /** The leading carriage is the cab/locomotive; the rest are saloons. */
+    const loco = index === 0;
 
-    // Underframe rails and a lighter body shell split into two carriages.
+    // Underframe rails and a lighter body shell split into three carriages.
     builder.orientedBox(
       'metal',
       at(carriageU, railTop + TRAIN_UNDERFRAME_HEIGHT / 2, 0),
@@ -776,6 +874,7 @@ export function buildRailwayMeshes(plan: PlacePlan): BuiltMesh[] {
 
   const builder = new MeshBuilder();
   emitDeckAndRails(builder, plan, spans);
+  emitCatenary(builder, plan, spans);
   emitPiers(builder, plan, railwayPierStations(plan));
   emitTrain(builder, plan);
   for (const side of ['west', 'east'] as const) {
@@ -833,7 +932,7 @@ export function railwayProtection(plan: PlacePlan): ProtectedVolume[] {
   const bounds = deckPlanBounds(spans, railway.width);
   const bottom = deckBottom(plan);
   const parapetTop = railway.deckY + PARAPET_HEIGHT + PARAPET_CAP_HEIGHT - PARAPET_SINK;
-  const top = Math.max(parapetTop, trainTop(railway.deckY));
+  const top = Math.max(parapetTop, trainTop(railway.deckY), railway.deckY + MAST_HEIGHT);
   const volumes: ProtectedVolume[] = [
     {
       id: 'railway-deck',
@@ -843,8 +942,11 @@ export function railwayProtection(plan: PlacePlan): ProtectedVolume[] {
   ];
 
   const pushPier = (id: string, x: number, z: number, tx: number, tz: number): void => {
-    const dx = Math.abs(tx) * PIER_HALF_WIDTH + Math.abs(tz) * PIER_CAP_HALF_DEPTH;
-    const dz = Math.abs(tz) * PIER_HALF_WIDTH + Math.abs(tx) * PIER_CAP_HALF_DEPTH;
+    // The lit cap quad sits a hair proud of the cap face, so the ground volume
+    // carries that sliver of width as well.
+    const capHalf = PIER_CAP_HALF_DEPTH + PIER_GLOW_PROUD;
+    const dx = Math.abs(tx) * PIER_HALF_WIDTH + Math.abs(tz) * capHalf;
+    const dz = Math.abs(tz) * PIER_HALF_WIDTH + Math.abs(tx) * capHalf;
     volumes.push({
       id,
       min: { x: x - dx, y: 0, z: z - dz },

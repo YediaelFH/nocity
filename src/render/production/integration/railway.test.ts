@@ -18,7 +18,10 @@ import { buildRailwayMeshes, railwayApproachPierStations, railwayPierStations, r
 import type { RailwayPlanWithApproaches } from './railway';
 
 const APPROACH = { x0: 11.55, x1: 13.85, z0: -28.3, z1: -17.6 } as const;
+/** Train/roof height cap above the plate, unchanged by the catenary. */
 const MAX_HEIGHT = 6.1;
+/** Catenary mast top above the deck; the tallest solid the builder emits. */
+const MAST_TOP_OVER_DECK = 2.4;
 const EPS = 1e-6;
 /** Mirrors the builder's deck slab thickness for the underpass head-room check. */
 const DECK_THICKNESS = 0.38;
@@ -269,7 +272,7 @@ describe('buildRailwayMeshes', () => {
     }
   });
 
-  it('keeps all geometry inside the plan corridor and below the 6.1 m cap', () => {
+  it('keeps all geometry inside the plan corridor and below the mast top', () => {
     const { railway, meshes, stone, deckEdge } = fixture();
     const deckBottom = Math.min(...deckEdge.map((v) => v.y));
     const half = railway.width / 2;
@@ -285,7 +288,8 @@ describe('buildRailwayMeshes', () => {
       expect(vertex.z).toBeGreaterThanOrEqual(minZ - EPS);
       expect(vertex.z).toBeLessThanOrEqual(maxZ + EPS);
       expect(vertex.y).toBeGreaterThanOrEqual(-EPS);
-      expect(vertex.y).toBeLessThanOrEqual(MAX_HEIGHT);
+      // The catenary mast is the tallest solid; the train roof stays lower.
+      expect(vertex.y).toBeLessThanOrEqual(railway.deckY + MAST_TOP_OVER_DECK + EPS);
     }
     // The deck slab band, read from its outer top/bottom edge vertices.
     const deckBand = {
@@ -319,7 +323,8 @@ describe('buildRailwayMeshes', () => {
     expect(bodyBounds.minY).toBeGreaterThan(railway.deckY);
     expect(bodyBounds.maxY).toBeLessThanOrEqual(MAX_HEIGHT);
 
-    const windows = groupVertices(meshes, 'windowGlow');
+    // Train glazing only; the pier-cap deck lamps are a separate windowGlow use.
+    const windows = groupVertices(meshes, 'windowGlow').filter((v) => v.y > railway.deckY);
     expect(windows.length).toBeGreaterThan(0);
     const windowBounds = aabb(windows);
     expect(windowBounds.minX).toBeGreaterThan(bodyBounds.minX - EPS);
@@ -331,39 +336,43 @@ describe('buildRailwayMeshes', () => {
     expect(windowBounds.maxZ).toBeGreaterThan(start.z);
   });
 
-  it('splits the train into two carriages around the pinned centre', () => {
+  it('splits the train into three carriages around the pinned centre', () => {
     const { railway, start, end, meshes } = fixture();
     const total = Math.hypot(end.x - start.x, end.z - start.z);
     const tx = (end.x - start.x) / total;
     const tz = (end.z - start.z) / total;
     const centreU = railway.trainAt * total;
     const along = (v: Vertex): number => (v.x - start.x) * tx + (v.z - start.z) * tz;
-    const us = groupVertices(meshes, 'plaster').map(along);
-    expect(us.length).toBeGreaterThan(0);
+    const us = [...new Set(groupVertices(meshes, 'plaster').map((v) => Math.round(along(v) * 1e6) / 1e6))].sort(
+      (a, b) => a - b,
+    );
+    // Three carriages contribute six body ends.
+    expect(us).toHaveLength(6);
 
-    const lower = us.filter((u) => u < centreU);
-    const upper = us.filter((u) => u > centreU);
-    expect(lower.length).toBeGreaterThan(0);
-    expect(upper.length).toBeGreaterThan(0);
-    // A clean inter-carriage gap straddles the centre.
-    const gap = Math.min(...upper) - Math.max(...lower);
-    expect(gap).toBeGreaterThan(0.15);
-    expect(gap).toBeLessThan(0.35);
+    // The six body ends alternate carriage length and inter-carriage gap.
+    const steps: number[] = [];
+    for (let i = 1; i < us.length; i++) steps.push(us[i]! - us[i - 1]!);
+    expect(steps).toHaveLength(5);
+    for (const index of [1, 3]) expect(steps[index]!).toBeCloseTo(0.22, 6);
+    for (const index of [0, 2, 4]) expect(steps[index]!).toBeGreaterThan(2.5);
 
-    // The two carriages are symmetric about the pinned centre and keep the
-    // pinned 6 m overall length.
+    // The three carriages are symmetric about the pinned centre and keep the
+    // pinned 9 m overall length.
     expect((Math.min(...us) + Math.max(...us)) / 2).toBeCloseTo(centreU, 6);
-    expect(Math.max(...us) - Math.min(...us)).toBeCloseTo(6, 6);
+    expect(Math.max(...us) - Math.min(...us)).toBeCloseTo(9, 6);
   });
 
   it('emits lit window triangles on both long sides', () => {
-    const { meshes } = fixture();
+    const { railway, meshes } = fixture();
     const windowMesh = meshes.find((mesh) => mesh.material === 'windowGlow');
     expect(windowMesh).toBeDefined();
     if (!windowMesh) return;
     let plusZ = 0;
     let minusZ = 0;
     for (let i = 0; i < windowMesh.indices.length; i += 3) {
+      const corners = [0, 1, 2].map((k) => windowMesh.indices[i + k]! * 3);
+      // Train glazing only; skip the pier-cap deck lamps below the deck.
+      if (corners.some((base) => windowMesh.positions[base + 1]! <= railway.deckY)) continue;
       const nz = triangleNormalZ(windowMesh, i);
       if (nz > EPS) plusZ++;
       if (nz < -EPS) minusZ++;
@@ -383,7 +392,7 @@ describe('buildRailwayMeshes', () => {
     // The roof slab rests on the body and stays under the height cap.
     expect(roof.minY).toBeCloseTo(body.maxY, 6);
     expect(roof.maxY).toBeLessThanOrEqual(MAX_HEIGHT);
-    const windows = aabb(groupVertices(meshes, 'windowGlow'));
+    const windows = aabb(groupVertices(meshes, 'windowGlow').filter((v) => v.y > body.minY));
     expect(windows.minY).toBeGreaterThan(body.minY);
     expect(windows.maxY).toBeLessThan(body.maxY);
   });
@@ -488,15 +497,17 @@ describe('buildRailwayMeshes', () => {
     const roof = aabb(groupVertices(meshes, 'roof'));
 
     // A metal nose protrudes beyond the plaster body on the leading (west) end
-    // only; the trailing carriage keeps a flat end.
-    const upperMetal = groupVertices(meshes, 'metal').filter((v) => v.y > deckY + 0.45);
+    // only; the trailing carriage keeps a flat end. The y band isolates the nose
+    // from the overhead catenary and contact wire.
+    const upperMetal = groupVertices(meshes, 'metal').filter((v) => v.y > deckY + 0.45 && v.y < deckY + 0.9);
     expect(upperMetal.length).toBeGreaterThan(0);
     expect(Math.min(...upperMetal.map((v) => v.x))).toBeLessThan(body.minX - 0.1);
     expect(Math.max(...upperMetal.map((v) => v.x))).toBeLessThanOrEqual(body.maxX + EPS);
 
     // The cab windscreen is taller than the passenger end window, so the two
-    // ends do not read as the same stamped box.
-    const windows = groupVertices(meshes, 'windowGlow');
+    // ends do not read as the same stamped box. Train glazing only, not the
+    // pier-cap deck lamps.
+    const windows = groupVertices(meshes, 'windowGlow').filter((v) => v.y > deckY);
     const leading = windows.filter((v) => v.x <= body.minX + EPS);
     const trailing = windows.filter((v) => v.x >= body.maxX - EPS);
     expect(leading.length).toBeGreaterThan(0);
@@ -530,8 +541,8 @@ describe('buildRailwayMeshes', () => {
       fc.constant(9.8),
       fc.constant(13),
     );
-    /** Keeps the whole 6 m train and the locomotive nose on the supported path. */
-    const trainAt = fc.double({ min: 0.36, max: 0.64, noNaN: true });
+    /** Keeps the whole 9 m train and the locomotive nose on the supported path. */
+    const trainAt = fc.double({ min: 0.44, max: 0.56, noNaN: true });
 
     const assertCandidate = (
       sx: number,
@@ -554,7 +565,8 @@ describe('buildRailwayMeshes', () => {
       (plan.railway as RailwayPlanWithApproaches).approaches = { west, east };
 
       const total = ex - sx;
-      const trainReach = 3 + 0.31;
+      // Half the 9 m train plus the locomotive nose overhang.
+      const trainReach = 4.5 + 0.31;
       // The candidate is a supported, straight north rail with a train that
       // stays on the path instead of overhanging an unprotected end.
       expect(train * total - trainReach).toBeGreaterThan(0);
