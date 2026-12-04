@@ -12,13 +12,23 @@ import type { BuiltMesh } from '../contract';
 import { PLATE } from '../../layout';
 import { buildPlacePlan } from '../place/district';
 import { buildProductionGround } from '../place/ground';
-import { buildCanal, buildRailway } from './canal';
+import { buildCanal, buildRailway, canalBridgeFrame } from './canal';
 
 const WATER_Y = PLATE - 0.12;
 const MIN_OPENING = 0.15;
 /** Mirrors the builder's ramp length; the join height is checked independently. */
 const RAMP_LENGTH = 1;
 const EPS = 1e-7;
+/** Mirror of the builder's deck thickness for under-deck clearance checks. */
+const DECK_THICKNESS = 0.08;
+/** Central share of the channel width that must stay open beneath a deck. */
+const CENTRAL_FRACTION = 0.7;
+/**
+ * Pinned fingerprint of the water meshes captured before the bridge-geometry
+ * change: a byte-identical water ribbon proves only crossing geometry moved.
+ */
+const PREVIOUS_WATER_BYTES = 2932;
+const PREVIOUS_WATER_HASH = 'b6b4c3dea58bed1c';
 
 interface Triangle {
   ax: number;
@@ -135,6 +145,37 @@ interface Frame {
   nx: number;
   nz: number;
   half: number;
+}
+
+/** Distance from the section origin along the crossing tangent. */
+function alongOf(frame: Frame, x: number, z: number): number {
+  return (x - frame.x) * frame.tx + (z - frame.z) * frame.tz;
+}
+
+/** Signed distance from the section origin across the channel normal. */
+function acrossOf(frame: Frame, x: number, z: number): number {
+  return (x - frame.x) * frame.nx + (z - frame.z) * frame.nz;
+}
+
+function centroid(triangle: Triangle): { x: number; y: number; z: number } {
+  return {
+    x: (triangle.ax + triangle.bx + triangle.cx) / 3,
+    y: (triangle.ay + triangle.by + triangle.cy) / 3,
+    z: (triangle.az + triangle.bz + triangle.cz) / 3,
+  };
+}
+
+/** Deterministic 64-bit non-cryptographic fingerprint over pinned mesh bytes. */
+function stableHash(text: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x1000193;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 = Math.imul(h2 ^ code, 0x85ebca6b);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }
 
 /** Independent arc-length sampler over the plan polyline. */
@@ -430,5 +471,146 @@ describe('buildCanal emitted geometry', () => {
       }
     }
     expect(buildRailway(plan)).toHaveLength(0);
+  });
+
+  it('opens the channel beneath both decks and leaves the central span clear', () => {
+    const plan = buildPlacePlan();
+    const out = buildCanal(plan);
+    const stone = triangles(out.stone);
+    const water = triangles(out.water);
+    const asphalt = triangles(out.stone.filter((mesh) => mesh.material === 'asphalt'));
+    expect(asphalt.length).toBeGreaterThan(0);
+    for (const bridge of plan.canal.bridges) {
+      const frame = canalBridgeFrame(plan, bridge)!;
+      const deckTop = Math.max(bridge.deckY, PLATE + 0.18);
+      const deckBottom = deckTop - DECK_THICKNESS;
+
+      // Strictly interior stations: the passage carries water and no solid
+      // triangle reaches below the deck across the central channel.
+      for (const fraction of [-0.4, -0.2, 0, 0.2, 0.4]) {
+        const along = fraction * bridge.width;
+        for (const across of [-CENTRAL_FRACTION, -0.35, 0, 0.35, CENTRAL_FRACTION]) {
+          const x = frame.x + frame.nx * frame.half * across + frame.tx * along;
+          const z = frame.z + frame.nz * frame.half * across + frame.tz * along;
+          expect(covering(water, x, z).length).toBeGreaterThan(0);
+          const blocked = covering(stone, x, z).filter((triangle) => triangle.minY < deckBottom - 1e-4);
+          expect(blocked).toHaveLength(0);
+        }
+      }
+
+      // Each portal carries a dark arched recess spanning the water width: its
+      // base sits on the water and its crown stays below the deck.
+      for (const face of [-1, 1] as const) {
+        const portal = face * (bridge.width / 2);
+        const panel = asphalt.filter((triangle) => {
+          const alongs = [
+            alongOf(frame, triangle.ax, triangle.az),
+            alongOf(frame, triangle.bx, triangle.bz),
+            alongOf(frame, triangle.cx, triangle.cz),
+          ];
+          return alongs.every((along) => Math.abs(along - portal) < 1e-6);
+        });
+        expect(panel.length).toBeGreaterThanOrEqual(2);
+        const acrosses = panel.flatMap((triangle) => [
+          acrossOf(frame, triangle.ax, triangle.az),
+          acrossOf(frame, triangle.bx, triangle.bz),
+          acrossOf(frame, triangle.cx, triangle.cz),
+        ]);
+        const ys = panel.flatMap((triangle) => [triangle.ay, triangle.by, triangle.cy]);
+        expect(Math.min(...acrosses)).toBeLessThanOrEqual(-0.9 * frame.half);
+        expect(Math.max(...acrosses)).toBeGreaterThanOrEqual(0.9 * frame.half);
+        expect(Math.min(...ys)).toBeCloseTo(WATER_Y, 6);
+        expect(Math.max(...ys)).toBeGreaterThan(WATER_Y + 0.1);
+        expect(Math.max(...ys)).toBeLessThanOrEqual(deckBottom + 1e-6);
+      }
+    }
+  });
+
+  it('adds a balustrade above the deck on both edges of each bridge', () => {
+    const plan = buildPlacePlan();
+    const stone = triangles(buildCanal(plan).stone);
+    for (const bridge of plan.canal.bridges) {
+      const frame = canalBridgeFrame(plan, bridge)!;
+      const deckTop = Math.max(bridge.deckY, PLATE + 0.18);
+      const deckHalf = frame.half + plan.canal.bankWidth + 0.15;
+      for (const side of [-1, 1] as const) {
+        // Geometry above the deck, close to one deck edge, on the normal span.
+        const rail = stone.filter((triangle) => {
+          const point = centroid(triangle);
+          const along = alongOf(frame, point.x, point.z);
+          return (
+            point.y > deckTop + 0.15 &&
+            Math.sign(along) === side &&
+            Math.abs(along) > bridge.width * 0.25
+          );
+        });
+        expect(rail.length).toBeGreaterThan(0);
+        const acrosses = rail.map((triangle) => {
+          const point = centroid(triangle);
+          return acrossOf(frame, point.x, point.z);
+        });
+        expect(Math.min(...acrosses)).toBeLessThan(-0.6 * deckHalf);
+        expect(Math.max(...acrosses)).toBeGreaterThan(0.6 * deckHalf);
+      }
+    }
+  });
+
+  it('keeps the central 70% channel volume below each deck free of bridge triangles', () => {
+    const plan = buildPlacePlan();
+    const stone = triangles(buildCanal(plan).stone);
+    for (const bridge of plan.canal.bridges) {
+      const frame = canalBridgeFrame(plan, bridge)!;
+      const deckTop = Math.max(bridge.deckY, PLATE + 0.18);
+      const deckBottom = deckTop - DECK_THICKNESS;
+      const violations: string[] = [];
+      for (const triangle of stone) {
+        // Vertices, edge midpoints and centroid: a triangle that spans the
+        // volume without placing a vertex inside it is still caught.
+        const corners = [
+          [triangle.ax, triangle.ay, triangle.az],
+          [triangle.bx, triangle.by, triangle.bz],
+          [triangle.cx, triangle.cy, triangle.cz],
+        ] as const;
+        const centre = centroid(triangle);
+        const samples = [
+          ...corners,
+          [(triangle.ax + triangle.bx) / 2, (triangle.ay + triangle.by) / 2, (triangle.az + triangle.bz) / 2],
+          [(triangle.bx + triangle.cx) / 2, (triangle.by + triangle.cy) / 2, (triangle.bz + triangle.cz) / 2],
+          [(triangle.cx + triangle.ax) / 2, (triangle.cy + triangle.ay) / 2, (triangle.cz + triangle.az) / 2],
+          [centre.x, centre.y, centre.z],
+        ] as const;
+        for (const [x, y, z] of samples) {
+          const across = acrossOf(frame, x, z);
+          const along = alongOf(frame, x, z);
+          if (
+            Math.abs(across) <= CENTRAL_FRACTION * frame.half &&
+            Math.abs(along) < bridge.width / 2 - 1e-6 &&
+            y < deckBottom - 1e-4 &&
+            y > WATER_Y - 0.5
+          ) {
+            violations.push(`${bridge.id} (${across.toFixed(3)}, ${y.toFixed(3)}, ${along.toFixed(3)})`);
+          }
+        }
+      }
+      expect(violations).toEqual([]);
+    }
+  });
+
+  it('leaves the water meshes byte-identical to the pre-bridge-change build', () => {
+    const water = buildCanal(buildPlacePlan()).water;
+    expect(water).toHaveLength(1);
+    expect(water[0]!.material).toBe('water');
+    expect(water[0]!.positions).toHaveLength(108);
+    expect(water[0]!.indices).toHaveLength(36);
+    const bytes = JSON.stringify(water);
+    expect(bytes.length).toBe(PREVIOUS_WATER_BYTES);
+    expect(stableHash(bytes)).toBe(PREVIOUS_WATER_HASH);
+  });
+
+  it('is deterministic for the same plan', () => {
+    const plan = buildPlacePlan();
+    const first = buildCanal(plan);
+    expect(buildCanal(plan)).toEqual(first);
+    expect(buildCanal(buildPlacePlan())).toEqual(first);
   });
 });

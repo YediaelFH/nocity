@@ -8,9 +8,11 @@
  *
  * The canal is one continuous ribbon: water and banks are joined with mitred
  * cross-sections through the gentle change of direction, and each declared
- * bridge is a real deck with parapets, an arched soffit and ramps that meet the
- * road approaches. Bridge `at` is a fraction of the total centreline length (the
- * same semantics the plan tests use), never a segment index.
+ * bridge is a real deck with a coping/balustrade, lit stone abutments, a dark
+ * arched portal recess and ramps that meet the road approaches. The passage
+ * between the two portal planes stays open, so water runs under the deck.
+ * Bridge `at` is a fraction of the total centreline length (the same semantics
+ * the plan tests use), never a segment index.
  *
  * Pure `BuiltMesh[]`, no PlayCanvas.
  */
@@ -30,10 +32,12 @@ const DECK_LIP = 0.15;
 const RAMP_LENGTH = 1;
 const RAMP_FOOT = PLATE + 0.02;
 const ARCH_SEGMENTS = 6;
-/** Balustrade above the deck: base wall, posts and a top rail. */
-const PARAPET_BASE = 0.16;
+/** Coping band and balustrade above the deck: coping, posts and a top rail. */
+const COPING_HEIGHT = 0.07;
+const COPING_WIDTH = 0.24;
 const PARAPET_HEIGHT = 0.5;
-const PARAPET_RAIL = 0.08;
+const PARAPET_RAIL = 0.09;
+const PARAPET_POST = PARAPET_HEIGHT - COPING_HEIGHT - PARAPET_RAIL;
 const PARAPET_POSTS = 7;
 
 interface CanalSection {
@@ -330,8 +334,7 @@ function addBridge(
     frame.z + frame.nz * across + frame.tz * along,
   ];
 
-  // Deck slab and an open balustrade: the gaps above the low base wall keep the
-  // crossing from reading as one solid slab and show the water beyond.
+  // Deck slab keeps its footprint and the pinned crown height.
   stone.orientedBox(
     'stone',
     [frame.x, deckTop - DECK_THICKNESS / 2, frame.z],
@@ -340,51 +343,35 @@ function addBridge(
     [0, 1, 0],
     tangent,
   );
-  for (const side of [-1, 1] as const) {
-    const along = side * (width / 2 - 0.09);
-    stone.orientedBox(
-      'stone',
-      at(0, along, deckTop + PARAPET_BASE / 2),
-      [deckHalf * 2, PARAPET_BASE, 0.12],
-      normal,
-      [0, 1, 0],
-      tangent,
-    );
-    stone.orientedBox(
-      'stone',
-      at(0, along, deckTop + PARAPET_HEIGHT - PARAPET_RAIL / 2),
-      [deckHalf * 2, PARAPET_RAIL, 0.13],
-      normal,
-      [0, 1, 0],
-      tangent,
-    );
-    for (let post = 0; post < PARAPET_POSTS; post++) {
-      const across = -deckHalf + (2 * deckHalf * post) / (PARAPET_POSTS - 1);
-      const height = PARAPET_HEIGHT - PARAPET_RAIL - PARAPET_BASE;
-      stone.orientedBox(
+
+  const spring = waterY + 0.06;
+  // Hairline of stone above the crown keeps the arch band off zero area.
+  const crown = deckBottom - 0.01;
+
+  // Portal planes: a lit stone abutment over each bank closes the former unlit
+  // void beside the deck, a stone arch ring spans above the opening, and a dark
+  // asphalt recess fills the arch below it. The recess lies on the portal plane
+  // only, so the passage between the two portals stays open and the channel is
+  // never blocked under the deck.
+  for (const face of [-1, 1] as const) {
+    const along = face * (width / 2);
+    const faceNormal: Vec3 = [frame.tx * face, 0, frame.tz * face];
+    for (const side of [-1, 1] as const) {
+      facingQuad(
+        stone,
         'stone',
-        at(across, along, deckTop + PARAPET_BASE + height / 2),
-        [0.1, height, 0.1],
-        normal,
-        [0, 1, 0],
-        tangent,
+        at(side * frame.half, along, PLATE),
+        at(side * deckHalf, along, PLATE),
+        at(side * deckHalf, along, deckBottom),
+        at(side * frame.half, along, deckBottom),
+        faceNormal,
       );
     }
-  }
-
-  // Arched spandrel faces and the soffit between them.
-  const spring = waterY + 0.06;
-  for (const face of [-1, 1] as const) {
-    const faceNormal: Vec3 = [frame.tx * face, 0, frame.tz * face];
     for (let k = 0; k < ARCH_SEGMENTS; k++) {
       const across0 = -frame.half + (2 * frame.half * k) / ARCH_SEGMENTS;
       const across1 = -frame.half + (2 * frame.half * (k + 1)) / ARCH_SEGMENTS;
-      // Leave a hairline of stone above the crown so the band never collapses
-      // into a zero-area triangle at the apex.
-      const crown = deckBottom - 0.01;
       const y0 = archHeight(frame.half, spring, crown, across0);
       const y1 = archHeight(frame.half, spring, crown, across1);
-      const along = face * (width / 2);
       facingQuad(
         stone,
         'stone',
@@ -396,26 +383,62 @@ function addBridge(
       );
       facingQuad(
         stone,
-        'stone',
-        at(across0, -width / 2, y0),
-        at(across1, -width / 2, y1),
-        at(across1, width / 2, y1),
-        at(across0, width / 2, y0),
-        [0, -1, 0],
-      );
-    }
-    // Spandrel over the banks, from the bank top to the deck underside.
-    for (const side of [-1, 1] as const) {
-      facingQuad(
-        stone,
-        'stone',
-        at(side * frame.half, face * (width / 2), BANK_TOP),
-        at(side * bankHalf, face * (width / 2), BANK_TOP),
-        at(side * bankHalf, face * (width / 2), deckBottom),
-        at(side * frame.half, face * (width / 2), deckBottom),
+        'asphalt',
+        at(across0, along, waterY),
+        at(across1, along, waterY),
+        at(across1, along, y1),
+        at(across0, along, y0),
         faceNormal,
       );
     }
+  }
+
+  // Lateral fascia down each deck edge closes the slot between the bank top and
+  // the deck underside, so it never shows as an unlit black notch from the bank.
+  for (const side of [-1, 1] as const) {
+    const across = side * deckHalf;
+    const faceNormal: Vec3 = [frame.nx * side, 0, frame.nz * side];
+    facingQuad(
+      stone,
+      'stone',
+      at(across, -width / 2, BANK_TOP),
+      at(across, width / 2, BANK_TOP),
+      at(across, width / 2, deckBottom),
+      at(across, -width / 2, deckBottom),
+      faceNormal,
+    );
+  }
+
+  // Coping band, posts and a continuous top rail along both deck edges.
+  for (const side of [-1, 1] as const) {
+    const along = side * (width / 2 - COPING_WIDTH / 2);
+    stone.orientedBox(
+      'stone',
+      at(0, along, deckTop + COPING_HEIGHT / 2),
+      [deckHalf * 2, COPING_HEIGHT, COPING_WIDTH],
+      normal,
+      [0, 1, 0],
+      tangent,
+    );
+    for (let post = 0; post < PARAPET_POSTS; post++) {
+      const across = -deckHalf + (2 * deckHalf * post) / (PARAPET_POSTS - 1);
+      stone.orientedBox(
+        'stone',
+        at(across, along, deckTop + COPING_HEIGHT + PARAPET_POST / 2),
+        [0.09, PARAPET_POST, 0.1],
+        normal,
+        [0, 1, 0],
+        tangent,
+      );
+    }
+    stone.orientedBox(
+      'stone',
+      at(0, along, deckTop + COPING_HEIGHT + PARAPET_POST + PARAPET_RAIL / 2),
+      [deckHalf * 2, PARAPET_RAIL, 0.12],
+      normal,
+      [0, 1, 0],
+      tangent,
+    );
   }
 
   // Sloping ramps join the deck crown to the street paving on both approaches.
