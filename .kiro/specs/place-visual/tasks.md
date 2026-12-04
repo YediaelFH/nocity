@@ -154,3 +154,11 @@ Tasks 1–4 record the original round-two approach. Its checkpoint was rejected;
   - [ ] 5.17 If warranted, try one bounded production blue-hour adjustment
     - Only if the assembled comparison identifies a remaining air/fill color problem, use `src/render/production/integration/lighting.ts` and `src/render/production/integration/lighting.test.ts` for a production-warm-only trial. Retain amber accents, material contrast, existing light budgets, neutral and comparison light, preset settings, shared Stage, and the same poses. Reassess with only the affected matched views. Record a hold if the remaining gap cannot be closed inside the approved scope.
     - _Requirements: 2.5, 4.2, 4.3, 4.5, 5.6, 5.7_
+  - [ ] 5.18 Run the real note flow on the flagged production preview
+    - Mount the existing note UI with the production scene behind `?city2&live`, leaving `/`, `?place`, `?c2` and the `target45` path unchanged. Promote a bounded, ordered subset of existing frontage masses to note-capable sites without moving reserved sites, camera anchors, the canal or its crossings, and document which masses and why.
+    - Occupying a site replaces that ambient mass instead of stacking on it; placement is stable per thread id and saving a new note never moves an existing one. Save adds the building without a reload, clicking a placed building opens the matching thread in the existing reader, and a reload reproduces the same placements. Show at least one growth state from the existing assembly contract; add no new knowledge semantics or second note model.
+    - Verify with `npx tsc --noEmit`, targeted Vitest, and a browser pass on the real store covering Save → building appears → click → reader → reload → growth. Keep the primary-route proof separate; this does not switch the default renderer.
+    - _Requirements: 5.1, 5.2, 5.3, 5.6_
+  - [ ] 5.19 Prove a reproducible clean-checkout build
+    - Track the runtime dependency closure of the preview routes and the inherited primary-renderer state that the day's primary-route evidence was produced against, without merging unrelated churn. From a detached clean checkout, run `npx tsc --noEmit`, the full Vitest suite and the release build, and record the commit, command output and file list. Do not claim a clean build from a dirty working tree.
+    - _Requirements: 5.3, 5.6_
