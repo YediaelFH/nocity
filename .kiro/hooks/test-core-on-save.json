@@ -6,10 +6,10 @@
       "trigger": "PostFileSave",
       "description": "Runs the src/core test suite (unit and property tests) whenever a file in src/core is saved.",
       "matcher": "src/core/.*\\.ts$",
+      "timeout": 120,
       "action": {
         "type": "command",
-        "command": "npx vitest run src/core",
-        "timeout": 120
+        "command": "npx vitest run src/core"
       }
     }
   ]

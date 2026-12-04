@@ -62,9 +62,10 @@ Kiro Hooks automate repeatable checks:
 | --- | --- | --- |
 | `typecheck-on-save` | any `.ts` file saved | `npx tsc --noEmit` |
 | `test-core-on-save` | any `src/core/**/*.ts` saved | `npx vitest run src/core` |
-| `spec-sync-check` | a spec `requirements.md` saved | reconcile `design.md`, `tasks.md`, and `docs/decisions.md` |
+| `spec-sync-check` | a spec `requirements.md` saved | report drift and propose exact edits without writing to the spec or decision log |
 
-Tests always run once, never in watch mode.
+Command hooks have a 120-second timeout. Tests always run once, never in watch
+mode.
 
 ## Correctness and property-based testing
 
