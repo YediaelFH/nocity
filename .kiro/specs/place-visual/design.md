@@ -97,6 +97,16 @@ Use an additive candidate plan in `production/place/district.ts` until the scene
 
 Use the existing release-engine alias and capture helpers. Record actual poses and source provenance for matched neutral/warm overview and street, and the smallest extra approach set needed to show the corrected canal, plaza use and tower/rail relation. Include static clearance results for the new geometry and keep primary-page Save, real canvas selection and reload evidence separate. Neither fixture preview nor static pose clearance closes City Renderer 11.1 or the occupied and zero-note motion protocol.
 
+### Bounded composition and live-preview follow-up
+
+The integrated preview remains the baseline. Keep its reserved and promoted note sites, frontage entrances, main review poses, canal geometry and crossings, and tower threshold. The 17:15 overview shows an apron rather than a south street wall, the street view ends visually against a row instead of carrying into the next block, and the existing canal frame reads as stone. Separate three causes before adjusting style:
+
+- **Visible wet channel.** The opaque base in `production/scene.ts` intersects the sightline above the negative-height water. Split the production-only base so its upper surface stops at the bank and any bed is below the water. Use the actual canal section geometry for the cut or prove an equivalent open envelope at bends and crossings. Preserve the banks, bridge deck and landings; leave the comparison sources' base and the reflection flag untouched. Inspect the existing material after removing occlusion before considering any tint change.
+- **Public-room hierarchy.** Keep the through-street visually continuous; place the pocket focus beside it and treat the opposite sidewalk, narrow market edge, south room and canal connection as different spaces. Reuse the existing clusters by spatial function, declining decoration that interrupts circulation or has no frontage, seat or path to serve. Leave existing building identity and anchors alone. The district owns room and route placement; dressing consumes that plan rather than owning a second set of incompatible offsets.
+- **Outer fabric and rail.** Replace repetitive scene-level context rows where visible with economical staggered blocks and a defined outlet, not the same kit at greater quantity. Maintain at least one clear playable sightline through to the north railway and tower; protect the actual rail solids and keep the existing overview's main composition clear. A diagnostic approach may be added without changing existing review poses. Reuse grouped geometry and materials with a cost no higher than the replaced context for the first pass. Keep the train static. A tighter crop, an isolated rail render, or additional clutter could satisfy mesh checks yet leave the neighborhood looking sealed; retain the matched gameplay views and use the approach only as complementary evidence.
+
+The live preview consumes the full read-only Markdown snapshot for projection; the note list still shows starts. Preserve the repository's record validation and merge committed Saves without adding an editor, a continuation command, a state-changing Reopen action, or a second note model. Browser proof uses ordinary Save and canvas selection, dismisses and reselects the reader, then reloads. For growth only, insert a valid stored continuation through the test harness into the same local Markdown store and reload through the normal route. Compare actual meshes and entrance/placement at the same camera, not just diagnostic growth counters. Assess the existing notebook beside the city without retheming it in this pass.
+
 ## Correctness Properties
 
 ### Property 1: Composition is deterministic and placement-preserving
@@ -128,6 +138,18 @@ Use the existing release-engine alias and capture helpers. Record actual poses a
 *For any* supported tower footprint, cardinal facing, and world anchor, the world-space mesh after the scene's vertical placement SHALL remain within its registered camera protected volume, and the front entrance SHALL stay at the supplied approach.
 
 **Validates: Requirements 1.6, 3.4, 5.9**
+
+### Property 6: Live note placement is append-only and one note per site
+
+*For any* ordered list of stored threads and any prefix of that list, note-site assignment SHALL be deterministic, SHALL leave every thread already assigned on its existing site, and SHALL place at most one thread per note site in the fixed site order.
+
+**Validates: Requirements 5.2, 5.3, 5.6**
+
+### Property 7: An open-channel sight column is free of base terrain
+
+*For any* interior station and sampled point within the central 70 percent of the integrated canal width, no production base terrain SHALL intersect the vertical sight column at or above the water plane. The separate bridge geometry may cover that column.
+
+**Validates: Requirements 1.5, 4.6**
 
 ## Testing strategy
 

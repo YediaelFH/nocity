@@ -152,7 +152,7 @@ describe('assignNoteSites', () => {
     }
   });
 
-  // Feature: production-live-notes, Property A: Note assignment is deterministic, prefix-stable and follows the fixed site order
+  // Feature: place-visual, Property 6: Live note placement is append-only and one note per site
   it('is deterministic and prefix-stable for any thread list and prefix length', () => {
     fc.assert(
       fc.property(

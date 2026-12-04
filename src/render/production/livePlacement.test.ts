@@ -72,6 +72,21 @@ describe('placementsForEntries', () => {
     expect(live.placements[0]!.storeys).toBe(0);
   });
 
+  it('grows one stage when a stored continue entry is present (floors 2)', () => {
+    const entries = [
+      startEntry('cafe', iso(0), 'Café'),
+      continueEntry('cafe', iso(1), 'cafe:c1'),
+      startEntry('apt', iso(10), 'Apartment'),
+      continueEntry('apt', iso(11), 'apt:c1'),
+    ];
+
+    const live = placementsForEntries(entries);
+    expect(live.placements[0]!.kind).toBe('cafe');
+    expect(live.placements[0]!.bays).toBe(1);
+    expect(live.placements[1]!.kind).toBe('apartment');
+    expect(live.placements[1]!.storeys).toBe(1);
+  });
+
   it('grows the café one bay and caps it with further entries', () => {
     const base = [
       startEntry('cafe', iso(0), 'Café'),
@@ -122,7 +137,7 @@ describe('placementsForEntries', () => {
     expect(siteKeys).toEqual(NOTE_SITE_ORDER.map((site) => site.siteKey));
   });
 
-  // Feature: production-live-notes, Property C: Placements are deterministic, prefix-stable and bounded by the fixed site order
+  // Feature: place-visual, Property 6: Live note placement is append-only and one note per site
   it('is deterministic, prefix-stable and bounded by the fixed site order', () => {
     fc.assert(
       fc.property(

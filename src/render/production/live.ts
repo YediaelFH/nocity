@@ -9,7 +9,7 @@
  * `source`/`preset` comparison flags are deliberately ignored.
  */
 import type { Entry } from '../../core';
-import { listNotes } from '../../notes';
+import { backfillLots } from '../../notes';
 import type { RawMarkdownStore } from '../../notes';
 import type { ThoughtCaptureController } from '../../ui/thoughtCapture';
 import { mergeCommittedEntries } from '../cityProjection';
@@ -100,10 +100,14 @@ export async function createProductionLivePage(
   });
 
   try {
-    const read = await listNotes(options.store);
+    // The primary renderer's read path: every valid entry, including
+    // `continue`/`reopen`, with missing lots backfilled. `listNotes` would only
+    // return start entries, which would pin every thread to floors 1.
+    const read = await backfillLots(options.store);
     baselineEntries = read.entries;
   } catch (error) {
-    // The note UI still works; only the saved placements are unavailable.
+    // A rejected read or a `LotBackfillError` leaves the note UI working; only
+    // the saved placements are unavailable.
     console.error(error);
     storageUnavailable = true;
     baselineEntries = [];

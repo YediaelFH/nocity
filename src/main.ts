@@ -109,6 +109,10 @@ async function main(): Promise<void> {
         // instead of crashing.
         const { createProductionPage } = await import('./render/production');
         const { deviceType } = await createProductionPage(canvas);
+        // `createProductionPage` hides the status line; restore it so this
+        // fallback message is actually readable.
+        status.style.display = '';
+        status.classList.add('notes-status');
         status.textContent = `Production live notes unavailable · ${deviceType}`;
         return;
       }
