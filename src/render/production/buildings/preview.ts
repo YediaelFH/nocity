@@ -40,7 +40,7 @@ export interface ArchPreviewHandle {
   variants(): string[];
   show(id: string): Promise<void>;
   signScreenRect(): { x: number; y: number; width: number; height: number } | null;
-  signInfo(): { materialIsBaseSign: boolean; hasDiffuseMap: boolean; meshCount: number };
+  signInfo(): { materialIsBaseSign: boolean; hasDiffuseMap: boolean; meshCount: number; onScreen: boolean };
   brandAudit(): { total: number; branded: { id: string; signMeshes: number }[]; ok: boolean };
   boardScreenRect(): { x: number; y: number; width: number; height: number } | null;
   tintAudit(): { id: string; cloth: [number, number, number]; paintedWood: [number, number, number] }[];
@@ -67,6 +67,10 @@ interface Preset {
   pose: ReviewPose;
   /** Frontage line of the main subject, used for the sidewalk band. */
   frontZ: number;
+  /** Initial/grown stages share one offset so the site/entrance do not move. */
+  pair?: string;
+  /** Center only the first N specs (street: café + row, not the fabric behind). */
+  centreCount?: number;
 }
 
 interface TintRecord {
@@ -83,24 +87,34 @@ interface TintRecord {
  * - WIDE fits the 35.2 m neighbour row.
  */
 const DETAIL_CAMERA: ReviewPose = {
-  eye: [12.66, 6.22, 15.4],
-  target: [0, 4.2, 0],
+  eye: [12.17, 5.55, 14.8],
+  target: [0, 3.6, 0],
   fov: 42,
   near: 0.1,
   far: 200,
 };
 
 const TALL_CAMERA: ReviewPose = {
-  eye: [17.72, 8.83, 21.56],
-  target: [0, 6, 0],
+  eye: [18.05, 9.89, 21.95],
+  target: [0, 7.0, 0],
   fov: 42,
   near: 0.1,
   far: 200,
 };
 
+// Same C2 direction; distance chosen so the centred oblique row/street land
+// inside the 80–85% balanced-margin window rather than clipping.
 const WIDE_CAMERA: ReviewPose = {
-  eye: [18.36, 7.53, 22.33],
-  target: [0, 4.6, 0],
+  eye: [13.24, 8.01, 16.11],
+  target: [0, 5.9, 0],
+  fov: 42,
+  near: 0.1,
+  far: 200,
+};
+
+const STREET_CAMERA: ReviewPose = {
+  eye: [16.4, 8.12, 19.94],
+  target: [0, 5.5, 0],
   fov: 42,
   near: 0.1,
   far: 200,
@@ -190,15 +204,6 @@ function boardBandCorners(spec: BuildingSpec): Vec3[] {
   }
 }
 
-/**
- * Frame-centre x on the front plane `zf` for a pose aimed at the origin:
- * `eye.x / eye.z * zf`. Subjects are placed on this line so they sit in the
- * middle of the frame instead of right of it.
- */
-function frameCentreX(pose: ReviewPose, zf: number): number {
-  return (pose.eye[0] * zf) / pose.eye[2];
-}
-
 function clearColor(light: SliceLight): Color {
   return light === 'warm' ? new Color(0.47, 0.42, 0.55) : new Color(0.6, 0.68, 0.76);
 }
@@ -225,41 +230,36 @@ function boundsOf(mesh: BuiltMesh): SignRecord {
 
 /** Resolve the review presets once from the identity specs. */
 function buildPresets(): Preset[] {
-  const cafeFront = -4;
-  const apartmentFront = -12;
-  const rowFront = -6;
-  const cafeX = frameCentreX(DETAIL_CAMERA, cafeFront);
-  const apartmentX = frameCentreX(TALL_CAMERA, apartmentFront);
-  const rowCentreX = frameCentreX(WIDE_CAMERA, rowFront);
-  // The near east end projects larger, so a small west bias balances the
-  // screen envelope (the front-centre formula alone leaves it right-heavy).
-  const rowOriginX = rowCentreX - NEIGHBOUR_ROW_WIDTH / 2 - 2.5;
+  const front = 0;
+  const rowOriginX = -NEIGHBOUR_ROW_WIDTH / 2;
 
   // The identity specs use the kit's front-anchored convention: z is the façade line.
-  const cafe = poseIdentity(CAFE_SPEC, 'cafe-initial', cafeX, cafeFront);
+  const cafe = poseIdentity(CAFE_SPEC, 'cafe-initial', 0, front);
   const cafeGrown: BuildingSpec = { ...GROWTH.extendFrontage(cafe, 3), id: 'cafe-grown' };
-  const apartment = poseIdentity(APARTMENT_SPEC, 'apartment-initial', apartmentX, apartmentFront);
+  const apartment = poseIdentity(APARTMENT_SPEC, 'apartment-initial', 0, front);
   const apartmentGrown: BuildingSpec = { ...GROWTH.addStoreys(apartment, 2), id: 'apartment-grown' };
 
   const neighbourRow = placeNeighbourRow(NEIGHBOUR_VARIANTS, {
     x: rowOriginX,
-    z: rowFront,
+    z: front,
     facing: 2,
   }).map(toKitAnchor);
 
-  // Street: the branded café anchors the west end, the neighbour row starts at
-  // its east edge (2 m back), and the two fabric layers sit behind both. The
-  // row here is not shifted: it must start east of the café.
-  const streetCafe: BuildingSpec = { ...cafe, id: 'street-cafe' };
-  const streetRowStart = cafe.x + cafe.width / 2;
+  // Street: the branded café stands proud at the west end (no overlap), the
+  // row runs east 0.8 m behind it, and the two fabric layers sit behind with
+  // their western ends exposed beside the café.
+  // Street: the branded café stands on the view axis at the west end, the row
+  // runs east 0.8 m behind it, and the fabric layers start west of the café so
+  // both depths stay visible past its flanks.
+  const streetCafe = poseIdentity(cafe, 'street-cafe', 0, front);
   const streetNeighbours = placeNeighbourRow(NEIGHBOUR_VARIANTS, {
-    x: streetRowStart,
-    z: rowFront,
+    x: cafe.width / 2,
+    z: front - 0.8,
     facing: 2,
   }).map(toKitAnchor);
   const streetBackground = placeBackgroundRow(BACKGROUND_SPECS, {
-    x: cafe.x - cafe.width / 2,
-    z: rowFront,
+    x: -8,
+    z: front - 0.8,
     facing: 2,
   }).map(toKitAnchor);
 
@@ -270,24 +270,25 @@ function buildPresets(): Preset[] {
   const neighbourBoard: BuildingSpec = {
     ...inn,
     id: 'neighbour-board',
-    x: frameCentreX(GAMEPLAY, -4),
-    z: -4,
+    x: 0,
+    z: front,
     features: [...inn.features, 'sign'],
   };
 
   return [
-    { id: 'cafe-initial', specs: [cafe], pose: DETAIL_CAMERA, frontZ: cafeFront },
-    { id: 'cafe-grown', specs: [cafeGrown], pose: DETAIL_CAMERA, frontZ: cafeFront },
-    { id: 'apartment-initial', specs: [apartment], pose: TALL_CAMERA, frontZ: apartmentFront },
-    { id: 'apartment-grown', specs: [apartmentGrown], pose: TALL_CAMERA, frontZ: apartmentFront },
-    { id: 'neighbours', specs: neighbourRow, pose: WIDE_CAMERA, frontZ: rowFront },
+    { id: 'cafe-initial', specs: [cafe], pose: DETAIL_CAMERA, frontZ: front, pair: 'cafe' },
+    { id: 'cafe-grown', specs: [cafeGrown], pose: DETAIL_CAMERA, frontZ: front, pair: 'cafe' },
+    { id: 'apartment-initial', specs: [apartment], pose: TALL_CAMERA, frontZ: front, pair: 'apartment' },
+    { id: 'apartment-grown', specs: [apartmentGrown], pose: TALL_CAMERA, frontZ: front, pair: 'apartment' },
+    { id: 'neighbours', specs: neighbourRow, pose: WIDE_CAMERA, frontZ: front },
     {
       id: 'street',
       specs: [streetCafe, ...streetNeighbours, ...streetBackground],
-      pose: WIDE_CAMERA,
-      frontZ: cafeFront,
+      pose: STREET_CAMERA,
+      frontZ: front,
+      centreCount: 1,
     },
-    { id: 'neighbour-board', specs: [neighbourBoard], pose: GAMEPLAY, frontZ: -4 },
+    { id: 'neighbour-board', specs: [neighbourBoard], pose: GAMEPLAY, frontZ: front },
   ];
 }
 
@@ -351,6 +352,7 @@ export async function createArchPreview(container: HTMLElement, light: SliceLigh
   let signCount = 0;
   let signMaterialOk = true;
   let disposed = false;
+  const pairOffsets = new Map<string, number>();
 
   function makeMesh(data: BuiltMesh): Mesh {
     const mesh = new Mesh(stage.device);
@@ -490,6 +492,74 @@ export async function createArchPreview(container: HTMLElement, light: SliceLigh
     return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
   }
 
+  /**
+   * Project the front/back bottom corners of every building and return the
+   * remaining left/right frame margins for a candidate world-x offset.
+   */
+  function screenMargins(specs: readonly BuildingSpec[], offset: number): { left: number; right: number } {
+    const cameraComponent = stage.camera.camera;
+    if (!cameraComponent) return { left: 0, right: 0 };
+    const width = canvas.clientWidth || canvas.width;
+    const height = canvas.clientHeight || canvas.height;
+    const screen = new Vec3();
+    let left = Infinity;
+    let right = -Infinity;
+    for (const spec of specs) {
+      for (const z of [spec.z, spec.z - spec.depth]) {
+        for (const x of [spec.x - spec.width / 2 + offset, spec.x + spec.width / 2 + offset]) {
+          cameraComponent.worldToScreen(new Vec3(x, 0, z), screen, width, height);
+          left = Math.min(left, screen.x);
+          right = Math.max(right, screen.x);
+        }
+      }
+    }
+    return { left, right: width - right };
+  }
+
+  /** Equalise the projected side margins by translating the buildings in x. */
+  function centreOffset(specs: readonly BuildingSpec[]): number {
+    const cameraComponent = stage.camera.camera;
+    if (!cameraComponent) return 0;
+    const width = canvas.clientWidth || canvas.width;
+    const height = canvas.clientHeight || canvas.height;
+    const screen = new Vec3();
+    const at = (x: number): number => {
+      cameraComponent.worldToScreen(new Vec3(x, 0, 0), screen, width, height);
+      return screen.x;
+    };
+    const scale = Math.max(1, Math.abs(at(1) - at(0)));
+    let offset = 0;
+    for (let i = 0; i < 6; i++) {
+      const margins = screenMargins(specs, offset);
+      if (margins.left >= 40 && margins.right >= 40 && Math.abs(margins.left - margins.right) <= 12) break;
+      offset -= (margins.left - margins.right) / 2 / scale;
+    }
+    return offset;
+  }
+
+  function shiftSpec(spec: BuildingSpec, dx: number): BuildingSpec {
+    if (dx === 0) return spec;
+    return {
+      ...spec,
+      x: spec.x + dx,
+      ...(spec.entrance ? { entrance: { x: spec.entrance.x + dx, z: spec.entrance.z } } : {}),
+    };
+  }
+
+  function cafeSignRect(): { x: number; y: number; width: number; height: number } | null {
+    if (cafeSigns.length === 0) return null;
+    const corners: Vec3[] = [];
+    for (const sign of cafeSigns) {
+      corners.push(
+        new Vec3(sign.minX, sign.minY, sign.frontZ),
+        new Vec3(sign.maxX, sign.minY, sign.frontZ),
+        new Vec3(sign.maxX, sign.maxY, sign.frontZ),
+        new Vec3(sign.minX, sign.maxY, sign.frontZ),
+      );
+    }
+    return screenRectFor(corners);
+  }
+
   function waitFrames(count: number): Promise<void> {
     return new Promise((resolve) => {
       let remaining = count;
@@ -529,22 +599,43 @@ export async function createArchPreview(container: HTMLElement, light: SliceLigh
       stage.app.root.addChild(root);
       presetRoot = root;
       root.addChild(buildGround(preset));
-      for (const spec of preset.specs) addBuilding(root, spec);
+      const key = preset.pair ?? preset.id;
+      let dx = pairOffsets.get(key);
+      if (dx === undefined) {
+        const basePair = preset.pair
+          ? presets.find((candidate) => candidate.pair === preset.pair && candidate.id.endsWith('-initial'))
+          : undefined;
+        const groupSpecs = basePair
+          ? basePair.specs
+          : preset.centreCount
+            ? preset.specs.slice(0, preset.centreCount)
+            : preset.specs;
+        dx = centreOffset(groupSpecs);
+        pairOffsets.set(key, dx);
+      }
+      for (const spec of preset.specs) addBuilding(root, shiftSpec(spec, dx));
+      const finalMargins = screenMargins(preset.specs, dx);
+      const anchorSpec = preset.specs[0];
+      const cameraComponent = stage.camera.camera;
+      if (anchorSpec && cameraComponent) {
+        const anchor = anchorSpec.entrance
+          ? { x: anchorSpec.entrance.x + dx, z: anchorSpec.entrance.z }
+          : { x: anchorSpec.x + dx, z: anchorSpec.z };
+        const screen = new Vec3();
+        cameraComponent.worldToScreen(
+          new Vec3(anchor.x, 0, anchor.z),
+          screen,
+          canvas.clientWidth || canvas.width,
+          canvas.clientHeight || canvas.height,
+        );
+        console.debug(`arch-pair ${id}`, JSON.stringify({ dx, anchorX: screen.x }));
+      }
+      console.debug(`arch-margins ${id}`, JSON.stringify(finalMargins));
       stage.markSceneChanged('arch-preview');
       await waitFrames(2);
     },
     signScreenRect(): { x: number; y: number; width: number; height: number } | null {
-      if (cafeSigns.length === 0) return null;
-      const corners: Vec3[] = [];
-      for (const sign of cafeSigns) {
-        corners.push(
-          new Vec3(sign.minX, sign.minY, sign.frontZ),
-          new Vec3(sign.maxX, sign.minY, sign.frontZ),
-          new Vec3(sign.maxX, sign.maxY, sign.frontZ),
-          new Vec3(sign.minX, sign.maxY, sign.frontZ),
-        );
-      }
-      return screenRectFor(corners);
+      return cafeSignRect();
     },
     brandAudit(): { total: number; branded: { id: string; signMeshes: number }[]; ok: boolean } {
       const grouped = new Map<string, number>();
@@ -568,11 +659,28 @@ export async function createArchPreview(container: HTMLElement, light: SliceLigh
         paintedWood: [...entry.paintedWood] as [number, number, number],
       }));
     },
-    signInfo(): { materialIsBaseSign: boolean; hasDiffuseMap: boolean; meshCount: number } {
+    signInfo(): {
+      materialIsBaseSign: boolean;
+      hasDiffuseMap: boolean;
+      meshCount: number;
+      onScreen: boolean;
+    } {
+      const rect = cafeSignRect();
+      const width = canvas.clientWidth || canvas.width;
+      const height = canvas.clientHeight || canvas.height;
+      const onScreen =
+        rect !== null &&
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.x >= 0 &&
+        rect.y >= 0 &&
+        rect.x + rect.width <= width &&
+        rect.y + rect.height <= height;
       return {
         materialIsBaseSign: signCount > 0 && signMaterialOk,
         hasDiffuseMap: base.sign.diffuseMap !== null,
         meshCount: signCount,
+        onScreen,
       };
     },
     dispose(): void {

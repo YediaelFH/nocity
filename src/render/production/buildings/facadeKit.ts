@@ -25,7 +25,7 @@ import type {
   UV,
   Vec3,
 } from './contract';
-import { awningRuns, deriveBuilding } from './contract';
+import { awningRuns, deriveBuilding, entranceLocal } from './contract';
 import { buildRoof } from './roof';
 
 type P2 = [number, number];
@@ -721,25 +721,30 @@ function buildShopFront(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext)
   const wantsSign = spec.features.includes('sign');
   const signWidth = wantsSign ? d.front.signWidth : 0;
   if (signWidth > 0) {
-    const signW = Math.min(signWidth, width - 0.5);
+    // The board belongs to the entrance bay: keep the design width and clamp
+    // its centre so it stays fully on the frontage.
+    const anchor = entranceLocal(spec).x;
+    const signW = Math.min(signWidth, width - 1.2);
+    const limit = Math.max(0, halfWidth - 0.3 - signW / 2);
+    const signCentre = clamp(anchor, -limit, limit);
     const signH = clamp(signW * 0.2, 0.75, 0.95);
     const signY = g + Math.min(floorH - 0.12 - signH / 2, shopTop + 0.24 + signH / 2);
-    b.box('timber', [0, signY, 0.02], [signW + 0.16, signH + 0.14, 0.08]);
+    b.box('timber', [signCentre, signY, 0.02], [signW + 0.16, signH + 0.14, 0.08]);
     if (branded) {
-      signQuad(b, 0, signY, 0.075, signW, signH);
+      signQuad(b, signCentre, signY, 0.075, signW, signH);
     } else {
       // Generic shop board: painted inset panel and a thin border, no text and
       // no `sign` bucket, so the café canvas cannot leak onto other buildings.
-      b.box('paintedWood', [0, signY, 0.07], [signW - 0.14, signH - 0.14, 0.02]);
+      b.box('paintedWood', [signCentre, signY, 0.07], [signW - 0.14, signH - 0.14, 0.02]);
       for (const sy of [-1, 1]) {
-        b.box('paintedWood', [0, signY + sy * (signH / 2 - 0.04), 0.082], [signW - 0.14, 0.05, 0.02]);
+        b.box('paintedWood', [signCentre, signY + sy * (signH / 2 - 0.04), 0.082], [signW - 0.14, 0.05, 0.02]);
       }
       for (const sx of [-1, 1]) {
-        b.box('paintedWood', [sx * (signW / 2 - 0.07), signY, 0.082], [0.05, signH - 0.14, 0.02]);
+        b.box('paintedWood', [signCentre + sx * (signW / 2 - 0.07), signY, 0.082], [0.05, signH - 0.14, 0.02]);
       }
     }
     for (const sy of [-1, 1]) {
-      b.box('paintedWood', [0, signY + sy * (signH / 2 + 0.09), 0.06], [signW + 0.24, 0.05, 0.1]);
+      b.box('paintedWood', [signCentre, signY + sy * (signH / 2 + 0.09), 0.06], [signW + 0.24, 0.05, 0.1]);
     }
   }
 

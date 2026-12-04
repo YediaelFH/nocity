@@ -95,6 +95,26 @@ describe('café growth contract', () => {
     expect(JSON.stringify(buildCafe(CAFE_SPEC))).toBe(JSON.stringify(buildCafe({ ...CAFE_SPEC })));
   });
 
+  it('keeps the design-width sign clamped toward the entrance bay for 0..4 bays', () => {
+    for (let bays = 0; bays <= 4; bays++) {
+      const spec = bays === 0 ? CAFE_SPEC : GROWTH.extendFrontage(CAFE_SPEC, bays);
+      const built = buildCafe(spec);
+      const sign = (built.meshes ?? []).find((mesh) => mesh.material === 'sign');
+      expect(sign).toBeDefined();
+      const xs = sign!.positions.filter((_, index) => index % 3 === 0);
+      const centre = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const signW = Math.max(...xs) - Math.min(...xs);
+      const halfWidth = spec.width / 2;
+      const designWidth = Math.min(deriveBuilding(spec).front.signWidth, spec.width - 1.2);
+      const limit = Math.max(0, halfWidth - 0.3 - designWidth / 2);
+      const expected = spec.x + Math.max(-limit, Math.min(limit, entranceLocal(spec).x));
+      expect(Math.abs(centre - expected)).toBeLessThanOrEqual(1e-6);
+      expect(signW).toBeCloseTo(designWidth, 9);
+      expect(Math.abs(centre - spec.x) + signW / 2).toBeLessThanOrEqual(halfWidth - 0.3 + 1e-9);
+      if (bays === 0) expect(signW).toBeGreaterThanOrEqual(5);
+    }
+  });
+
   it('keeps the built door on the entrance anchor for 1..6 bays', () => {
     const doorCentreX = (built: BuiltBuilding): number => {
       const xs: number[] = [];
