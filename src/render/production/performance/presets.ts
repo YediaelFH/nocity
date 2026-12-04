@@ -1,5 +1,8 @@
 /**
- * Machine-readable production quality presets (pure data).
+ * Machine-readable production quality presets and their runtime application.
+ *
+ * The preset data is pure; `applyProductionPreset` writes only the useful knobs
+ * through the public Stage surface so a preview flag cannot touch scene data.
  *
  * The three presets are the measured state of the production scene on the
  * acceptance device (Intel HD 520, 1366 × 768, WebGL2) and the design-aligned
@@ -154,6 +157,139 @@ export const leanReservePreset: ProductionPreset = {
       'docs/research/graphics-findings.md:48). The 0.6 knob itself was not re-measured in perf.json.',
   },
 };
+
+/** Preview presets a route may select by id. Only `target45` is wired today. */
+export const productionPresets = Object.freeze({ target45: target45Preset });
+
+export type ProductionPresetId = keyof typeof productionPresets;
+
+/**
+ * The reversible preview flag: `?city2&source=production&preset=target45`.
+ *
+ * Returns `null` for every other source, an unknown id, or no id, so the C2
+ * slice, the `place` before-state, the primary page, and unflagged production
+ * keep their existing rendering settings.
+ */
+export function previewPresetFor(source: string, value: string | null): ProductionPreset | null {
+  if (source !== 'production' || value === null) return null;
+  return Object.hasOwn(productionPresets, value) ? productionPresets[value as ProductionPresetId] : null;
+}
+
+/** The knobs a preview preset owns at runtime. */
+export interface AppliedPresetSettings {
+  readonly id: string;
+  /** Pooled non-directional light budget. Scene-owned direct lights stay as authored. */
+  readonly realLights: number;
+  readonly volumetricFog: {
+    readonly enabled: boolean;
+    readonly scale: number;
+    readonly steps: number;
+    readonly localOmniLights: boolean;
+    /** `spot-only` keeps spot scattering and drops omni scattering. */
+    readonly localSpotLights: boolean;
+  };
+  readonly ssao: { readonly type: 'lighting' | 'none'; readonly scale: number };
+}
+
+/** Runtime render state, read from the public Stage surface for verification. */
+export interface ProductionRenderSettings {
+  readonly realLights: number;
+  readonly volumetricFog: AppliedPresetSettings['volumetricFog'];
+  readonly ssao: { readonly type: string; readonly scale: number };
+  readonly taa: { readonly enabled: boolean; readonly renderScale: number; readonly sharpness: number };
+  readonly bloom: { readonly enabled: boolean; readonly intensity: number };
+  readonly sunShadows: { readonly enabled: boolean };
+}
+
+/**
+ * The minimal public `Stage` surface the preset uses. No inspector or private
+ * field is touched, and no scene data, camera pose, or authored light changes.
+ */
+export interface ProductionRenderTarget {
+  readonly lamps: {
+    readonly budget: number;
+    setBudget(budget: number): void;
+  };
+  readonly frame: {
+    readonly volumetricFog: {
+      enabled: boolean;
+      scale: number;
+      steps: number;
+      localOmniLights: boolean;
+      localSpotLights: boolean;
+    };
+    readonly ssao: { type: string; scale: number };
+    readonly taa: { enabled: boolean };
+    readonly rendering: { renderTargetScale: number; sharpness: number };
+    readonly bloom: { intensity: number };
+    update(): void;
+  };
+  readonly sun: { readonly light: { castShadows: boolean } | null | undefined };
+}
+
+/** The runtime knobs `applyProductionPreset` owns, derived from the preset. */
+export function appliedPresetSettings(preset: ProductionPreset): AppliedPresetSettings {
+  return {
+    id: preset.id,
+    realLights: preset.realLights,
+    volumetricFog: {
+      enabled: preset.volumetricFog.enabled,
+      scale: preset.volumetricFog.scale,
+      steps: preset.volumetricFog.steps,
+      localOmniLights: preset.volumetricFog.localOmniLights,
+      // The preset stores omni scattering; `false` is its documented spot-only state.
+      localSpotLights: true,
+    },
+    ssao: { type: preset.ssao.type, scale: preset.ssao.scale },
+  };
+}
+
+/**
+ * Applies the useful knobs of a measured preset through the public `Stage`.
+ *
+ * TAA/upscale, bloom, sun shadows, and batching are deliberately not written:
+ * `target45` keeps them at the shipped semantics, and Stage re-derives them
+ * from the environment or quality tier every frame. Writing them here would
+ * either duplicate Stage ownership or drift the unflagged look.
+ */
+export function applyProductionPreset(target: ProductionRenderTarget, preset: ProductionPreset): AppliedPresetSettings {
+  const applied = appliedPresetSettings(preset);
+  target.lamps.setBudget(applied.realLights);
+  const fog = target.frame.volumetricFog;
+  fog.enabled = applied.volumetricFog.enabled;
+  fog.scale = applied.volumetricFog.scale;
+  fog.steps = applied.volumetricFog.steps;
+  fog.localOmniLights = applied.volumetricFog.localOmniLights;
+  fog.localSpotLights = applied.volumetricFog.localSpotLights;
+  target.frame.ssao.type = applied.ssao.type;
+  target.frame.ssao.scale = applied.ssao.scale;
+  target.frame.update();
+  return applied;
+}
+
+/** Reads the live render settings, for the route API and smoke evidence. */
+export function readProductionRenderSettings(target: ProductionRenderTarget): ProductionRenderSettings {
+  const fog = target.frame.volumetricFog;
+  const rendering = target.frame.rendering;
+  return {
+    realLights: target.lamps.budget,
+    volumetricFog: {
+      enabled: fog.enabled,
+      scale: fog.scale,
+      steps: fog.steps,
+      localOmniLights: fog.localOmniLights,
+      localSpotLights: fog.localSpotLights,
+    },
+    ssao: { type: target.frame.ssao.type, scale: target.frame.ssao.scale },
+    taa: {
+      enabled: target.frame.taa.enabled,
+      renderScale: rendering.renderTargetScale,
+      sharpness: rendering.sharpness,
+    },
+    bloom: { enabled: target.frame.bloom.intensity > 0, intensity: target.frame.bloom.intensity },
+    sunShadows: { enabled: target.sun.light?.castShadows ?? false },
+  };
+}
 
 /** One line for reports and logs, e.g. `target45: 8 lights, fog 0.35/8 spot-only, ...`. */
 export function summarizePreset(preset: ProductionPreset): string {

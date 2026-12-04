@@ -9,24 +9,31 @@
  * one city-wide anchor and one gameplay-like street anchor) and two are the C2
  * review slice in its two light states. The A/B combos are the development
  * switches from `src/render/devSwitches.ts` plus the production quality tier.
+ *
+ * `CITY2_TARGETS` is the opt-in Requirement 5.8 set: the `?city2` production
+ * preview at street and overview in both lights, compared with and without the
+ * URL-selected `preset=target45` preview. It is not part of the default run set.
  */
 import type { DevSwitchName } from '../../devSwitches';
 
-export type PerfSuite = 'production' | 'c2';
+export type PerfSuite = 'production' | 'c2' | 'city2';
 
 /** How the harness decides a page is ready to sample. */
-export type ReadinessMode = 'place' | 'slice';
+export type ReadinessMode = 'place' | 'slice' | 'city2';
 
 /**
  * One A/B switch combo. `off` is the `?off=` set; `quality` overrides the
  * production tier. The C2 slice has no quality parameter, so quality overrides
- * only apply to production targets.
+ * only apply to production targets. `preset` is the URL-selected preview preset
+ * of the `?city2` route; it is applied by the page, never by the inspector.
  */
 export interface AbVariant {
   id: string;
   label: string;
   off: readonly DevSwitchName[];
   quality: 'low' | null;
+  /** `?preset=` value for `?city2&source=production`; absent means the shipped rendering. */
+  preset?: 'target45';
 }
 
 /** One measured page: its route, readiness contract and camera pose. */
@@ -74,6 +81,79 @@ function c2Url(base: string, light: 'warm' | 'neutral', variant?: AbVariant): st
   url.search = params.toString();
   return url.toString();
 }
+
+/**
+ * `?city2` production preview route, WebGL2. The camera anchor is applied at
+ * runtime through `window.nocityCity2.show(anchor)`, so it is not a parameter
+ * here. `preset=target45` is the only URL-selectable preview preset; omitting the
+ * variant keeps the shipped rendering.
+ */
+function city2Url(base: string, light: 'warm' | 'neutral', variant?: AbVariant): string {
+  const url = new URL(base);
+  const params = new URLSearchParams();
+  params.set('city2', '');
+  params.set('source', 'production');
+  params.set('light', light);
+  params.set('device', 'webgl2');
+  if (variant?.preset !== undefined) params.set('preset', variant.preset);
+  // `?city2` reads better than `?city2=`; URLSearchParams always writes the `=`.
+  url.search = params.toString().replace(/(^|&)city2=(?=&|$)/, '$1city2');
+  return url.toString();
+}
+
+/**
+ * The opt-in `--city2` comparison: the shipped production preview versus the
+ * URL-selected `target45` preset, at the same named anchors, in both lights.
+ * The harness pairs each baseline run with a preset run of the same target.
+ */
+export const CITY2_PRESET_VARIANT: AbVariant = {
+  id: 'preset-target45',
+  label: 'target45 preset (URL)',
+  off: [],
+  quality: null,
+  preset: 'target45',
+};
+
+export const CITY2_TARGETS: readonly PerfTarget[] = [
+  {
+    id: 'city2-street-warm',
+    suite: 'city2',
+    label: 'City2 production · street warm',
+    readiness: 'city2',
+    anchor: 'street',
+    light: 'warm',
+    url: (base, variant) => city2Url(base, 'warm', variant),
+  },
+  {
+    id: 'city2-street-neutral',
+    suite: 'city2',
+    label: 'City2 production · street neutral',
+    readiness: 'city2',
+    anchor: 'street',
+    light: 'neutral',
+    url: (base, variant) => city2Url(base, 'neutral', variant),
+  },
+  {
+    id: 'city2-overview-warm',
+    suite: 'city2',
+    label: 'City2 production · overview warm',
+    readiness: 'city2',
+    anchor: 'overview',
+    light: 'warm',
+    url: (base, variant) => city2Url(base, 'warm', variant),
+  },
+  {
+    id: 'city2-overview-neutral',
+    suite: 'city2',
+    label: 'City2 production · overview neutral',
+    readiness: 'city2',
+    anchor: 'overview',
+    light: 'neutral',
+    url: (base, variant) => city2Url(base, 'neutral', variant),
+  },
+];
+
+export const CITY2_TARGET_IDS = CITY2_TARGETS.map((target) => target.id);
 
 /**
  * The default run set, in order: city-wide overview, gameplay-like street,

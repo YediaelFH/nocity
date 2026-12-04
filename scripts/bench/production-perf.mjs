@@ -29,9 +29,22 @@
  *   node scripts/bench/production-perf.mjs --matrix --repeats=3
  *   node scripts/bench/production-perf.mjs --matrix --probes --only=production
  *   node scripts/bench/production-perf.mjs --profile --only=production,c2
+ *   node scripts/bench/production-perf.mjs --city2
+ *   node scripts/bench/production-perf.mjs --city2 --pairs=3 --only=city2-street-warm
  *   node scripts/bench/production-perf.mjs --url=http://127.0.0.1:5173/nocity/
  *
- * Each invocation is one batch under `sections[baseline | matrix | profile]` of
+ * `--city2` is the opt-in Requirement 5.8 comparison: the shipped
+ * `?city2&source=production&light=...&device=webgl2` page versus the same page
+ * with `&preset=target45`, interleaved baseline/preset for `--pairs` pairs
+ * (default 3). Camera anchors are applied through `window.nocityCity2.show()`,
+ * never through the inspector. The run records the live `renderSettings()` and
+ * `cameraState()` of both sides; a shipped/preset settings mismatch fails the
+ * run, and a paired pose mismatch fails the batch. Screenshots are deliberately
+ * outside this timed tool: use the release server and the existing Playwright
+ * capture harness (`scripts/bench/place-shots.mjs` is the template) as a
+ * separate step.
+ *
+ * Each invocation is one batch under `sections[baseline | matrix | profile | city2]` of
  * `<out>/perf.json`, so a killed process leaves partial evidence and earlier
  * batches survive. `--profile` switches to the profiler build and `?gpu`; its
  * absolute numbers are attribution only and are not comparable to release.
@@ -58,10 +71,13 @@ import {
   waitForHttp,
 } from './common.mjs';
 import {
+  CITY2_PRESET_VARIANT,
+  CITY2_TARGETS,
   MATRIX_TARGET_IDS,
   PRODUCTION_TARGETS,
   variantsForTarget,
 } from '../../src/render/production/performance/matrix.ts';
+import { shippedProductionPreset, target45Preset } from '../../src/render/production/performance/presets.ts';
 import { PRODUCTION_BUDGET, classifyPacing } from '../../src/render/production/perf.ts';
 import {
   framesAtOrBelow,
@@ -122,11 +138,12 @@ function usageError(message) {
 function usage() {
   return [
     'usage: node scripts/bench/production-perf.mjs [options]',
-    '  --only=production,c2   restrict the suites (default: all)',
+    '  --only=production,c2   restrict the suites (default: all); city2 accepts --only=city2 or a city2-* id',
     '  --matrix               also run the A/B switch combos',
     '  --probes               add the runtime light/shadow/target45 probes to the baseline run set',
     '  --pair                 interleaved A/B: baseline, probe-target45, baseline, probe-target45 per target',
-    '  --pairs=<n>            pairs for --pair (default 2)',
+    '  --pairs=<n>            pairs for --pair (default 2) or --city2 (default 3)',
+    '  --city2                opt-in: shipped vs URL preset=target45 on the City2 preview (street/overview, both lights)',
     '  --profile              profiler build + ?gpu (attribution only, not comparable to release)',
     '  --out=<dir>            evidence directory',
     '  --samples=<n>          kept rAF intervals per run (default 300)',
@@ -148,6 +165,8 @@ function parseArgs(argv) {
     probes: false,
     pair: false,
     pairs: 2,
+    pairsExplicit: false,
+    city2: false,
     profile: false,
     out: DEFAULT_OUT,
     samples: 300,
@@ -159,6 +178,7 @@ function parseArgs(argv) {
     if (arg === '--matrix') options.matrix = true;
     else if (arg === '--probes') options.probes = true;
     else if (arg === '--pair') options.pair = true;
+    else if (arg === '--city2') options.city2 = true;
     else if (arg === '--profile') options.profile = true;
     else if (arg === '--headless') options.headless = true;
     else if (arg.startsWith('--only=')) {
@@ -167,8 +187,14 @@ function parseArgs(argv) {
         .split(',')
         .map((suite) => suite.trim())
         .filter(Boolean);
-      const unknown = suites.filter((suite) => suite !== 'production' && suite !== 'c2');
-      if (unknown.length > 0) usageError(`--only accepts production and c2, got "${unknown.join(',')}"`);
+      // Target ids are also accepted so `--city2 --only=city2-street-warm` can
+      // narrow the comparison without adding a second selector.
+      const unknown = suites.filter(
+        (suite) => !['production', 'c2', 'city2'].includes(suite) && !/^(production|c2|city2)-/.test(suite),
+      );
+      if (unknown.length > 0) {
+        usageError(`--only accepts production, c2, city2, or a target id, got "${unknown.join(',')}"`);
+      }
       options.only = suites;
     } else if (arg.startsWith('--out=')) {
       options.out = arg.slice('--out='.length);
@@ -179,6 +205,7 @@ function parseArgs(argv) {
       options.repeats = parsePositiveInt(arg.slice('--repeats='.length), '--repeats');
     } else if (arg.startsWith('--pairs=')) {
       options.pairs = parsePositiveInt(arg.slice('--pairs='.length), '--pairs');
+      options.pairsExplicit = true;
     } else if (arg.startsWith('--url=')) {
       options.url = arg.slice('--url='.length);
       if (options.url === '') usageError('--url needs a server URL');
@@ -186,6 +213,11 @@ function parseArgs(argv) {
       if (!options.url.endsWith('/')) options.url += '/';
     } else usageError(`unknown argument "${arg}"`);
   }
+  if (options.city2 && (options.pair || options.matrix || options.probes)) {
+    usageError('--city2 is its own comparison; it cannot be combined with --pair, --matrix, or --probes');
+  }
+  // The City2 comparison is three interleaved pairs unless --pairs is explicit.
+  if (options.city2 && !options.pairsExplicit) options.pairs = 3;
   return options;
 }
 
@@ -330,6 +362,7 @@ function readPageState() {
   const canvas = document.querySelector('canvas#city') ?? document.querySelector('canvas');
   const place = globalThis.nocityPlace ?? null;
   const slice = globalThis.nocitySlice ?? null;
+  const city2 = globalThis.nocityCity2 ?? null;
   let vendor = null;
   let renderer = null;
   let glVersion = null;
@@ -349,8 +382,20 @@ function readPageState() {
   } catch {
     // Leave the renderer unknown: the guard then fails the run instead of guessing.
   }
+  const city2State =
+    city2 === null
+      ? null
+      : {
+          ready: city2.ready,
+          source: city2.source,
+          deviceType: city2.deviceType,
+          cameraState: city2.cameraState(),
+          preset: city2.preset(),
+          renderSettings: city2.renderSettings(),
+          clearance: city2.clearance(),
+        };
   return {
-    deviceType: place?.deviceType ?? slice?.deviceType ?? 'unknown',
+    deviceType: place?.deviceType ?? slice?.deviceType ?? city2?.deviceType ?? 'unknown',
     renderer,
     vendor,
     glVersion,
@@ -365,6 +410,7 @@ function readPageState() {
     placeReady: place?.ready ?? null,
     sliceSceneReady: slice?.sceneReady ?? null,
     renderedFrames: slice?.renderedFrames ?? null,
+    city2: city2State,
   };
 }
 
@@ -372,6 +418,7 @@ function readPageState() {
 function readAfterState() {
   const place = globalThis.nocityPlace ?? null;
   const slice = globalThis.nocitySlice ?? null;
+  const city2 = globalThis.nocityCity2 ?? null;
   return {
     visibility: document.visibilityState,
     place:
@@ -392,6 +439,18 @@ function readAfterState() {
             light: slice.light,
             view: slice.view,
             deviceType: slice.deviceType,
+          },
+    city2:
+      city2 === null
+        ? null
+        : {
+            ready: city2.ready,
+            source: city2.source,
+            deviceType: city2.deviceType,
+            cameraState: city2.cameraState(),
+            preset: city2.preset(),
+            renderSettings: city2.renderSettings(),
+            clearance: city2.clearance(),
           },
   };
 }
@@ -830,6 +889,18 @@ async function applyTarget45Probe() {
 
 /** Waits for the target's readiness contract; production then applies its camera anchor. */
 async function waitForReady(page, target) {
+  if (target.readiness === 'city2') {
+    await page.waitForFunction(() => globalThis.nocityCity2?.ready === true, null, {
+      timeout: READY_TIMEOUT,
+      polling: 100,
+    });
+    if (target.anchor !== null) {
+      // The anchor is runtime state, not a URL parameter; `show` awaits one frame.
+      await page.evaluate((anchor) => globalThis.nocityCity2.show(anchor), target.anchor);
+      await page.evaluate(nextRenderedFrame);
+    }
+    return;
+  }
   if (target.readiness === 'place') {
     await page.waitForFunction(() => globalThis.nocityPlace?.ready === true, null, {
       timeout: READY_TIMEOUT,
@@ -862,6 +933,76 @@ function deviceProblems(pageState) {
 
 function buildProblems(build, expectedBuild) {
   return build === expectedBuild ? [] : [`PlayCanvas build is "${build}", expected "${expectedBuild}"`];
+}
+
+/**
+ * Requirement 5.8 needs the live render settings, not just the flag: compare the
+ * `window.nocityCity2` snapshot with the preset the URL asked for. `null` means
+ * the shipped configuration. Only the knobs the preview preset owns are checked;
+ * TAA/bloom/shadows parity is checked across each pair.
+ */
+function city2SettingsProblems(city2State, presetId) {
+  if (city2State === null || city2State === undefined) return ['window.nocityCity2 is missing'];
+  const problems = [];
+  if (city2State.ready !== true) problems.push('window.nocityCity2.ready is not true');
+  if (city2State.source !== 'production') problems.push(`source "${city2State.source}" is not production`);
+  const settings = city2State.renderSettings;
+  if (settings === null || settings === undefined) {
+    return [...problems, 'window.nocityCity2.renderSettings() returned null'];
+  }
+  const expected = presetId === 'target45' ? target45Preset : shippedProductionPreset;
+  if (settings.realLights !== expected.realLights) {
+    problems.push(`realLights ${settings.realLights} != expected ${expected.realLights}`);
+  }
+  const fog = settings.volumetricFog;
+  if (fog === undefined || fog === null) {
+    problems.push('volumetricFog settings are missing');
+  } else {
+    if (fog.enabled !== expected.volumetricFog.enabled)
+      problems.push(`fog.enabled ${fog.enabled} != expected ${expected.volumetricFog.enabled}`);
+    if (fog.scale !== expected.volumetricFog.scale)
+      problems.push(`fog.scale ${fog.scale} != expected ${expected.volumetricFog.scale}`);
+    if (fog.steps !== expected.volumetricFog.steps)
+      problems.push(`fog.steps ${fog.steps} != expected ${expected.volumetricFog.steps}`);
+    if (fog.localOmniLights !== expected.volumetricFog.localOmniLights) {
+      problems.push(`fog.localOmniLights ${fog.localOmniLights} != expected ${expected.volumetricFog.localOmniLights}`);
+    }
+  }
+  if (settings.ssao?.type !== expected.ssao.type) {
+    problems.push(`ssao.type "${settings.ssao?.type}" != expected "${expected.ssao.type}"`);
+  }
+  if (settings.ssao?.scale !== expected.ssao.scale) {
+    problems.push(`ssao.scale ${settings.ssao?.scale} != expected ${expected.ssao.scale}`);
+  }
+  if (presetId === null) {
+    if (city2State.preset !== null) problems.push('preset() is not null on an unflagged run');
+  } else {
+    if (city2State.preset?.id !== presetId) {
+      problems.push(`preset() id "${city2State.preset?.id}" != "${presetId}"`);
+    } else if (JSON.stringify(city2State.preset.settings) !== JSON.stringify(settings)) {
+      problems.push('preset().settings does not match renderSettings()');
+    }
+  }
+  return problems;
+}
+
+/** Render settings the preview preset deliberately does not own; they must match across a pair. */
+function sharedCity2Settings(settings) {
+  if (settings === null || settings === undefined) return null;
+  return { taa: settings.taa, bloom: settings.bloom, sunShadows: settings.sunShadows };
+}
+
+/** Same orbit pose within float serialization noise. */
+function sameCameraPose(a, b) {
+  if (a === null || b === null || a === undefined || b === undefined) return false;
+  if (!Array.isArray(a.target) || !Array.isArray(b.target)) return false;
+  const close = (left, right) => Math.abs(left - right) <= 1e-6;
+  return (
+    a.target.every((value, index) => close(value, b.target[index])) &&
+    close(a.yaw, b.yaw) &&
+    close(a.pitch, b.pitch) &&
+    close(a.distance, b.distance)
+  );
 }
 
 /** `?gpu` enables the profiler build's GPU pass timings; the flag is valueless. */
@@ -903,6 +1044,7 @@ async function runOne(context, plan, options, base) {
     anchor: target.anchor,
     variant: variant === null ? null : variant.id,
     variantLabel: variant === null ? null : variant.label,
+    variantPreset: variant?.preset ?? null,
     probe: plan.probe ?? null,
     pair: plan.pair ?? null,
     profile: options.profile,
@@ -934,6 +1076,14 @@ async function runOne(context, plan, options, base) {
         entry.status = 'invalid';
         entry.error = earlyProblems.join('; ');
         break;
+      }
+      if (target.suite === 'city2') {
+        const city2Problems = city2SettingsProblems(pageState.city2, variant?.preset ?? null);
+        if (city2Problems.length > 0) {
+          entry.status = 'invalid';
+          entry.error = city2Problems.join('; ');
+          break;
+        }
       }
 
       if (plan.probe === 'lights-6' || plan.probe === 'shadow-1024' || plan.probe === 'target45') {
@@ -977,7 +1127,13 @@ async function runOne(context, plan, options, base) {
       entry.geometry = await page.evaluate(readGeometryCensus);
       entry.after = await page.evaluate(readAfterState);
 
-      const problems = [...deviceProblems(pageState), ...buildProblems(entry.build, expectedBuild)];
+      const afterCity2Problems =
+        target.suite === 'city2' ? city2SettingsProblems(entry.after.city2, variant?.preset ?? null) : [];
+      const problems = [
+        ...deviceProblems(pageState),
+        ...buildProblems(entry.build, expectedBuild),
+        ...afterCity2Problems,
+      ];
       if (problems.length > 0) {
         entry.status = 'invalid';
         entry.error = problems.join('; ');
@@ -1026,6 +1182,23 @@ async function runOne(context, plan, options, base) {
 
 /** One schedule entry per page load, in execution order. */
 function buildSchedule(options) {
+  // `--city2` is its own comparison set. Each target alternates the unflagged
+  // page with the URL-selected preset, so host drift hits both sides of a pair.
+  if (options.city2) {
+    const city2Targets = CITY2_TARGETS.filter(
+      (target) => options.only === null || options.only.includes('city2') || options.only.includes(target.id),
+    );
+    if (city2Targets.length === 0) throw new Error('--city2 --only selected no city2 target');
+    const schedule = [];
+    for (const target of city2Targets) {
+      for (let pair = 1; pair <= options.pairs; pair++) {
+        schedule.push({ target, variant: null, repeat: pair, pair });
+        schedule.push({ target, variant: CITY2_PRESET_VARIANT, repeat: pair, pair });
+      }
+    }
+    return schedule;
+  }
+
   const targets = PRODUCTION_TARGETS.filter((target) => options.only === null || options.only.includes(target.suite));
   const byId = new Map(targets.map((target) => [target.id, target]));
 
@@ -1289,6 +1462,125 @@ function summarizePairs(runs) {
   return { pairs, summary };
 }
 
+/** Per-target aggregate of the City2 pairs; shared by one batch and the merged file. */
+function summarizeCity2Pairs(pairs) {
+  const summary = {};
+  for (const target of new Set(pairs.map((entry) => entry.target))) {
+    const compared = pairs.filter((entry) => entry.target === target && entry.status === 'compared');
+    const deltas = compared.map((entry) => entry.deltaMs);
+    const direction =
+      deltas.length === 0
+        ? 'none'
+        : deltas.every((delta) => delta < 0)
+          ? 'faster'
+          : deltas.every((delta) => delta > 0)
+            ? 'slower'
+            : deltas.every((delta) => delta === 0)
+              ? 'flat'
+              : 'mixed';
+    const targetPairs = pairs.filter((entry) => entry.target === target);
+    summary[target] = {
+      pairs: compared.length,
+      droppedPairs: targetPairs.length - compared.length,
+      poseMatch: targetPairs.every((entry) => entry.poseMatch === true),
+      sharedSettingsMatch: targetPairs.every((entry) => entry.sharedSettingsMatch === true),
+      medianDeltaMs: deltas.length === 0 ? null : round2(median(deltas)),
+      medianDeltaMedianMs: compared.length === 0 ? null : round2(median(compared.map((entry) => entry.deltaMedianMs))),
+      allSameDirection: direction === 'faster' || direction === 'slower' || direction === 'flat',
+      direction,
+    };
+  }
+  return summary;
+}
+
+/**
+ * Requirement 5.8 paired comparison: every preset run is matched with the
+ * unflagged run of the same target and pair index. Settings were already
+ * required to match the URL configuration in `runOne`; here the pair must also
+ * render the same pose and keep the preset's unowned knobs identical.
+ */
+function summarizeCity2(runs) {
+  const city2Runs = runs.filter((run) => run.target?.startsWith('city2-'));
+  if (city2Runs.length === 0) return null;
+  const pairs = [];
+  const problems = [];
+  for (const presetRun of city2Runs) {
+    if (presetRun.variant !== CITY2_PRESET_VARIANT.id) continue;
+    if (presetRun.pair === null || presetRun.pair === undefined) continue;
+    const baseline = city2Runs.find(
+      (run) => run.target === presetRun.target && run.pair === presetRun.pair && run.variant === null,
+    );
+    const baselineState = baseline?.after?.city2 ?? null;
+    const presetState = presetRun.after?.city2 ?? null;
+    const baselineSettings = baselineState?.renderSettings ?? null;
+    const presetSettings = presetState?.renderSettings ?? null;
+    const baselinePose = baselineState?.cameraState ?? null;
+    const presetPose = presetState?.cameraState ?? null;
+    const poseMatch = sameCameraPose(baselinePose, presetPose);
+    const sharedSettingsMatch =
+      sharedCity2Settings(baselineSettings) !== null &&
+      JSON.stringify(sharedCity2Settings(baselineSettings)) === JSON.stringify(sharedCity2Settings(presetSettings));
+    const usable =
+      presetRun.status === 'ok' &&
+      presetRun.summary !== undefined &&
+      baseline !== undefined &&
+      baseline.status === 'ok' &&
+      baseline.summary !== undefined &&
+      poseMatch &&
+      sharedSettingsMatch;
+    const reason = usable
+      ? null
+      : (presetRun.error ??
+        baseline?.error ??
+        (baseline === undefined
+          ? 'baseline run unavailable'
+          : !poseMatch
+            ? 'paired camera poses differ'
+            : !sharedSettingsMatch
+              ? 'unowned render settings differ across the pair'
+              : 'run failed before sampling'));
+    if (!usable) {
+      problems.push({ target: presetRun.target, pair: presetRun.pair, reason });
+    }
+    pairs.push({
+      target: presetRun.target,
+      pair: presetRun.pair,
+      status: usable ? 'compared' : 'not-compared',
+      baselineId: baseline?.id ?? null,
+      presetId: presetRun.id,
+      baselineMeanMs: baseline?.summary?.ms.mean ?? null,
+      presetMeanMs: presetRun.summary?.ms.mean ?? null,
+      deltaMs: usable ? round2(presetRun.summary.ms.mean - baseline.summary.ms.mean) : null,
+      baselineMedianMs: baseline?.summary?.ms.median ?? null,
+      presetMedianMs: presetRun.summary?.ms.median ?? null,
+      deltaMedianMs: usable ? round2(presetRun.summary.ms.median - baseline.summary.ms.median) : null,
+      poseMatch,
+      sharedSettingsMatch,
+      baselineCameraState: baselinePose,
+      presetCameraState: presetPose,
+      baselineSettings,
+      presetSettings,
+      baselineLoad: baseline?.loadBefore ?? null,
+      presetLoad: presetRun.loadBefore ?? null,
+      reason,
+    });
+  }
+  if (pairs.length === 0) return null;
+  return { pairs, summary: summarizeCity2Pairs(pairs), problems };
+}
+
+/** Merge every batch's City2 pairs; each entry names its batch. */
+function mergeCity2(batches) {
+  const pairs = [];
+  const problems = [];
+  for (const batch of batches) {
+    if (batch.city2 === null || batch.city2 === undefined) continue;
+    for (const entry of batch.city2.pairs ?? []) pairs.push({ ...entry, batchStartedAt: batch.startedAt });
+    for (const entry of batch.city2.problems ?? []) problems.push({ ...entry, batchStartedAt: batch.startedAt });
+  }
+  return pairs.length === 0 && problems.length === 0 ? null : { pairs, summary: summarizeCity2Pairs(pairs), problems };
+}
+
 function computeResult(runs, errors) {
   if (runs.length === 0) return errors.length > 0 ? 'invalid' : 'running';
   if (runs.some((run) => run.status === 'invalid') || errors.length > 0) return 'invalid';
@@ -1346,6 +1638,7 @@ function buildMethod(options) {
     readiness: {
       production: 'window.nocityPlace.ready === true, then window.nocityPlace.show(anchor) and one more frame',
       c2: 'window.nocitySlice.sceneReady === true && window.nocitySlice.renderedFrames >= 2',
+      city2: 'window.nocityCity2.ready === true, then window.nocityCity2.show(anchor) and one more frame',
     },
     engineStats: profile
       ? 'Read through the PlayCanvas inspector hook (first app), plain values only. The profiler build calls ' +
@@ -1400,9 +1693,19 @@ function buildMethod(options) {
       'loadBefore of both runs, plus a per-target summary with the median delta and a direction-stability flag ' +
       '(allSameDirection/direction). Pairs with a failed run or an unsupported probe are not compared.';
   }
+  if (options.city2) {
+    method.city2 =
+      '`--city2` compares the shipped `?city2&source=production&light=...&device=webgl2` page with the same page ' +
+      'plus `&preset=target45`. The preset is selected by the URL, never by an inspector mutation. Each target ' +
+      `runs baseline, preset, baseline, preset ... for ${options.pairs} interleaved pairs; camera anchors are ` +
+      'applied through `window.nocityCity2.show(anchor)` and the recorded renderSettings()/cameraState() prove the ' +
+      'actual configuration and the same pose. A shipped/preset settings mismatch fails the run; a paired pose or ' +
+      'unowned-settings mismatch fails the batch. Screenshots are outside this timed tool: use the separate ' +
+      'Playwright capture step with the release server (place-shots.mjs is the template).';
+  }
   method.aggregate =
-    'Top-level runs/summary/probe/pair aggregate every batch in perf.json in startedAt order; the per-batch detail ' +
-    'stays intact in sections[].batches[] and is never overwritten by a later invocation.';
+    'Top-level runs/summary/probe/pair/city2 aggregate every batch in perf.json in startedAt order; ' +
+    'the per-batch detail stays intact in sections[].batches[] and is never overwritten by a later invocation.';
   return method;
 }
 
@@ -1410,7 +1713,7 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   mkdirSync(options.out, { recursive: true });
   const outFile = join(options.out, 'perf.json');
-  const section = options.profile ? 'profile' : options.matrix ? 'matrix' : 'baseline';
+  const section = options.profile ? 'profile' : options.city2 ? 'city2' : options.matrix ? 'matrix' : 'baseline';
 
   const startedAt = new Date().toISOString();
   const host = await waitForQuietHost();
@@ -1432,6 +1735,7 @@ async function main() {
     summary: summarizeRuns([]),
     probe: null,
     pair: null,
+    city2: null,
     result: null,
     errors: [],
   };
@@ -1447,6 +1751,7 @@ async function main() {
       probes: options.probes,
       pair: options.pair,
       pairs: options.pairs,
+      city2: options.city2,
       profile: options.profile,
       samples: options.samples,
       repeats: options.repeats,
@@ -1461,6 +1766,7 @@ async function main() {
     summary: summarizeRuns([]),
     probe: null,
     pair: null,
+    city2: null,
     result: null,
     errors: [],
   };
@@ -1478,7 +1784,11 @@ async function main() {
     batch.summary = summarizeRuns(batch.runs);
     batch.probe = summarizeProbes(batch.runs);
     batch.pair = summarizePairs(batch.runs);
-    batch.result = computeResult(batch.runs, batch.errors);
+    batch.city2 = summarizeCity2(batch.runs);
+    // A City2 pair that did not keep the same pose or the unowned settings is a
+    // failed comparison, even when every individual run measured a valid frame.
+    batch.result =
+      batch.city2 !== null && batch.city2.problems.length > 0 ? 'invalid' : computeResult(batch.runs, batch.errors);
 
     // The top level mirrors the whole file, not just this invocation: every
     // earlier batch keeps its runs (also in sections[].batches[]) and the
@@ -1493,6 +1803,7 @@ async function main() {
     report.summary = summarizeRuns(report.runs);
     report.probe = mergeProbes(batches);
     report.pair = mergePairs(batches);
+    report.city2 = mergeCity2(batches);
     report.result = combineResults(batches);
     report.errors = batches.flatMap((entry) => entry.errors);
     writeFileSync(outFile, `${JSON.stringify(report, null, 2)}\n`);
@@ -1560,6 +1871,7 @@ async function main() {
         quiet: batch.load.hostBefore.quiet,
         host: batch.load.hostBefore,
         runs: batch.summary.lines,
+        city2: batch.city2,
         errors: batch.errors,
       },
       null,
