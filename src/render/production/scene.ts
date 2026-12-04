@@ -43,6 +43,7 @@ import type { ProtectedVolume, ResolvedExteriorPose } from './integration/cleara
 import { applyProductionLighting } from './integration/lighting';
 import { buildCanal, buildRailway } from './integration/canal';
 import { buildDesignGround } from './integration/designGround';
+import { buildBaseTerrain } from './integration/terrain';
 import { buildDressingMeshes, dressingCanopies } from './integration/dressing';
 import { buildRailwayMeshes, railwayProtection } from './integration/railway';
 import { createProductionMaterials, designSurface, groundSurfaceFor, surfaceFor } from './integration/materials';
@@ -302,19 +303,29 @@ export async function createProductionScene(
   let boxCount = 0;
 
   // --- base plate: muted warm-grey apron under the whole district -----------
+  // Production cuts the apron around the actual bent canal so the sunken water
+  // is not overlaid by ground. The comparison sources keep the original single
+  // box byte-for-byte.
   {
-    const { x0, z0, x1, z1 } = plan.bounds;
-    const base: Box = {
-      x: (x0 + x1) / 2,
-      y: -0.325,
-      z: (z0 + z1) / 2,
-      w: x1 - x0 + 160,
-      h: 0.55,
-      d: z1 - z0 + 160,
-      material: 'stone',
-    };
-    root.addChild(boxesToEntity(stage.device, [base], () => designSurface('apron', materials), 'ground-base'));
-    boxCount += 1;
+    if (integrated) {
+      const terrain = buildBaseTerrain(plan);
+      const entity = meshesToEntity(stage.device, terrain, () => designSurface('apron', materials), 'ground-base');
+      if (entity.drawCalls > 0) root.addChild(entity.entity);
+      boxCount += 1;
+    } else {
+      const { x0, z0, x1, z1 } = plan.bounds;
+      const base: Box = {
+        x: (x0 + x1) / 2,
+        y: -0.325,
+        z: (z0 + z1) / 2,
+        w: x1 - x0 + 160,
+        h: 0.55,
+        d: z1 - z0 + 160,
+        material: 'stone',
+      };
+      root.addChild(boxesToEntity(stage.device, [base], () => designSurface('apron', materials), 'ground-base'));
+      boxCount += 1;
+    }
   }
 
   // Water reflection is opt-in per scene. The material, the surfaces it binds,
