@@ -162,6 +162,7 @@ class FakeThoughts {
   private listener: ((entry: Entry) => void) | null = null;
   openCount = 0;
   readonly feedback: { entryId: string; text: string }[] = [];
+  readonly places: { threadId: string; label: string; detail?: string }[][] = [];
 
   onCommitted(listener: (entry: Entry) => void): () => void {
     this.listener = listener;
@@ -177,6 +178,10 @@ class FakeThoughts {
 
   noteFeedback(entryId: string, text: string): void {
     this.feedback.push({ entryId, text });
+  }
+
+  setPlaces(places: ReadonlyArray<{ threadId: string; label: string; detail?: string }>): void {
+    this.places.push(places.map((place) => ({ ...place })));
   }
 
   /** Simulate the controller announcing an Entry only after storage committed. */
@@ -304,7 +309,7 @@ describe('live continuation boundary', () => {
     expect(updateNote).toHaveBeenCalledTimes(1);
     expect(api.placements()).toHaveLength(1);
     expect(api.placements()[0]).toMatchObject({ threadId: 'cafe', bays: 0, storeys: 0 });
-    expect(statuses.at(-1)).toContain('follow-up render failed');
+    expect(statuses.at(-1)).toBe("A building couldn't update. Your follow-up is saved.");
     // A failed rebuild is never acknowledged as a visible change.
     expect(acknowledgeNote).not.toHaveBeenCalled();
 
@@ -337,7 +342,7 @@ describe('live continuation boundary', () => {
 });
 
 describe('live acknowledgement feedback', () => {
-  it('acknowledges a committed Save and names the placed form in the status and panel', async () => {
+  it('acknowledges a committed Save and names the placed form in the panel only', async () => {
     const { api, thoughts, addNote, acknowledgeNote, statuses } = await mountLive([]);
     expect(api.placements()).toEqual([]);
 
@@ -345,22 +350,27 @@ describe('live acknowledgement feedback', () => {
 
     expect(addNote).toHaveBeenCalledTimes(1);
     expect(acknowledgeNote).toHaveBeenCalledWith('cafe');
-    expect(statuses.at(-1)).toBe('Saved · café placed');
-    expect(thoughts.feedback.at(-1)).toEqual({ entryId: 'cafe:start', text: 'Saved · café placed' });
+    expect(thoughts.feedback.at(-1)).toEqual({
+      entryId: 'cafe:start',
+      text: 'Thought saved. It now lives in the café.',
+    });
+    // The panel owns the confirmation; the status line stays empty on success.
+    expect(statuses.at(-1)).toBe('');
+    expect(statuses).not.toContain('Thought saved. It now lives in the café.');
   });
 
-  it('acknowledges an updated continuation and names the growth', async () => {
+  it('acknowledges an updated continuation and names the growth in the panel only', async () => {
     const { thoughts, acknowledgeNote, statuses } = await mountLive([startEntry('cafe', iso(0), 'Café')]);
 
     thoughts.emit(continueEntry('cafe', iso(1), 'cafe:c1'));
 
     expect(acknowledgeNote).toHaveBeenCalledTimes(1);
     expect(acknowledgeNote).toHaveBeenCalledWith('cafe');
-    expect(statuses.at(-1)).toBe('Follow-up added · café frontage widened');
     expect(thoughts.feedback.at(-1)).toEqual({
       entryId: 'cafe:c1',
-      text: 'Follow-up added · café frontage widened',
+      text: 'Follow-up saved. The café opened a new bay.',
     });
+    expect(statuses.at(-1)).toBe('');
   });
 
   it('confirms a capped continuation without claiming or acknowledging a scene change', async () => {
@@ -371,13 +381,13 @@ describe('live acknowledgement feedback', () => {
     expect(acknowledgeNote).toHaveBeenCalledTimes(1);
 
     // The second is capped: history saves, the building stays put, and the
-    // aggregate status line is kept rather than replaced by a growth claim.
+    // panel says so without a scene-change claim.
     thoughts.emit(continueEntry('cafe', iso(2), 'cafe:c2'));
     expect(acknowledgeNote).toHaveBeenCalledTimes(1);
-    expect(statuses.at(-1)).toContain('Production live');
+    expect(statuses.at(-1)).toBe('');
     expect(thoughts.feedback.at(-1)).toEqual({
       entryId: 'cafe:c2',
-      text: 'Follow-up added · café saved',
+      text: 'Follow-up saved. The café keeps its shape.',
     });
   });
 
@@ -391,7 +401,35 @@ describe('live acknowledgement feedback', () => {
     thoughts.emit(startEntry('t8', iso(100), 'Overflow'));
 
     expect(acknowledgeNote).not.toHaveBeenCalled();
-    expect(statuses.at(-1)).toContain('waiting on a free site');
+    expect(statuses.at(-1)).toBe('1 thought is saved and waiting for room in the city.');
     expect(thoughts.feedback).toHaveLength(0);
+  });
+});
+
+describe('live place reporting', () => {
+  it('publishes each hosted place with its growth and every unplaced thread', async () => {
+    const entries = [
+      startEntry('cafe', iso(0), 'Café'),
+      startEntry('apt', iso(1), 'Apartment'),
+      ...Array.from({ length: NOTE_SITE_ORDER.length - 1 }, (_, index) =>
+        startEntry(`overflow${index}`, iso(index + 2), `Overflow ${index}`),
+      ),
+    ];
+    const { thoughts } = await mountLive(entries);
+
+    thoughts.emit(continueEntry('cafe', iso(50), 'cafe:c1'));
+    thoughts.emit(continueEntry('apt', iso(51), 'apt:c1'));
+
+    const places = thoughts.places.at(-1);
+    expect(places).toBeDefined();
+    expect(places).toEqual(
+      expect.arrayContaining([
+        { threadId: 'cafe', label: 'café', detail: 'grown by a bay' },
+        { threadId: 'apt', label: 'apartment', detail: 'grown by 1 floor' },
+        { threadId: 'overflow6', label: 'waiting for room' },
+      ]),
+    );
+    // Every stored thread has a chip, hosted or waiting; none is dropped.
+    expect(places).toHaveLength(entries.length);
   });
 });

@@ -36,6 +36,7 @@ function mountNotes(continuation: boolean): ThoughtCaptureController | null {
     now: () => new Date().toISOString(),
     createId: newEntryId,
     continuation,
+    onExport: async () => (await import('./storage/exportMarkdown')).downloadMarkdownArchive(markdownStore),
   });
 }
 
@@ -106,29 +107,26 @@ async function main(): Promise<void> {
           // page, with saved threads claiming the production note sites.
           status.classList.add('notes-status');
           const { createProductionLivePage } = await import('./render/production/live');
-          const { deviceType } = await createProductionLivePage(canvas, {
+          await createProductionLivePage(canvas, {
             thoughts,
             store: markdownStore,
             onStatus: (text) => {
               status.textContent = text;
             },
           });
-          // The live page reports its own note/site status; keep a device line as
-          // a fallback when it could not report one.
-          if (status.textContent === '') {
-            status.textContent = `Production live · ${deviceType}`;
-          }
+          // The live page reports only exceptions; an empty status line stays
+          // hidden, so no device fallback is written here.
           return;
         }
         // The note UI failed to mount; keep the fixed preview usable and say so
         // instead of crashing.
         const { createProductionPage } = await import('./render/production');
-        const { deviceType } = await createProductionPage(canvas);
+        await createProductionPage(canvas);
         // `createProductionPage` hides the status line; restore it so this
         // fallback message is actually readable.
         status.style.display = '';
         status.classList.add('notes-status');
-        status.textContent = `Production live notes unavailable · ${deviceType}`;
+        status.textContent = "Notes couldn't start here. You can still look around.";
         return;
       }
       case 'primary':

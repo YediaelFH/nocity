@@ -57,7 +57,7 @@ describe('availableViews', () => {
     const views = availableViews(['gameplay', 'topdown', 'street', 'canal', 'opening', 'cafe', 'apartment']);
 
     expect(views.map((view) => view.id)).toEqual(['opening', 'street', 'canal']);
-    expect(views.map((view) => view.label)).toEqual(['Opening', 'Street', 'Canal']);
+    expect(views.map((view) => view.label)).toEqual(['Home', 'Street', 'Canal']);
   });
 
   it('keeps opening first and never offers the baseline gameplay or topdown anchors', () => {

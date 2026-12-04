@@ -60,18 +60,28 @@ interface CommitmentFeedback {
   acknowledge: boolean;
 }
 
-/** The place name used by the status line and the note-panel confirmation. */
+/** The place name used by the note-panel confirmation. */
 function placeName(kind: NotePlacement['kind']): string {
   if (kind === 'cafe') return 'café';
   if (kind === 'apartment') return 'apartment';
   return 'street frontage';
 }
 
-/** What changed for an updated form, in the same vocabulary as the site. */
-function growthName(kind: NotePlacement['kind']): string {
-  if (kind === 'cafe') return 'café frontage widened';
-  if (kind === 'apartment') return 'apartment raised';
-  return `${placeName(kind)} updated`;
+/** Player-facing place label for the note panel's destination chip. */
+function placeLabel(kind: NotePlacement['kind']): string {
+  if (kind === 'cafe') return 'café';
+  if (kind === 'apartment') return 'apartment';
+  return 'street house';
+}
+
+/** The growth a placed building shows, or undefined when it has not grown. */
+function placeDetail(placement: NotePlacement): string | undefined {
+  if (placement.kind === 'cafe' && placement.bays > 0) return 'grown by a bay';
+  if (placement.kind === 'apartment' && placement.storeys > 0) {
+    const floors = placement.storeys;
+    return `grown by ${floors} ${floors === 1 ? 'floor' : 'floors'}`;
+  }
+  return undefined;
 }
 
 /**
@@ -85,13 +95,25 @@ function commitmentFeedback(entry: Entry, result: CommitmentResult): CommitmentF
   if (placement === null) return null;
   if (entry.event === 'start') {
     if (result.outcome !== 'added') return null;
-    return { text: `Saved · ${placeName(placement.kind)} placed`, acknowledge: true };
+    return {
+      text: `Thought saved. It now lives in the ${placeName(placement.kind)}.`,
+      acknowledge: true,
+    };
   }
   if (result.outcome === 'updated') {
-    return { text: `Follow-up added · ${growthName(placement.kind)}`, acknowledge: true };
+    if (placement.kind === 'cafe') {
+      return { text: 'Follow-up saved. The café opened a new bay.', acknowledge: true };
+    }
+    if (placement.kind === 'apartment') {
+      return { text: 'Follow-up saved. The apartment gained a floor.', acknowledge: true };
+    }
+    return { text: `Follow-up saved. The ${placeName(placement.kind)} grew.`, acknowledge: true };
   }
   if (result.outcome === 'unchanged') {
-    return { text: `Follow-up added · ${placeName(placement.kind)} saved`, acknowledge: false };
+    return {
+      text: `Follow-up saved. The ${placeName(placement.kind)} keeps its shape.`,
+      acknowledge: false,
+    };
   }
   return null;
 }
@@ -145,16 +167,34 @@ export async function createProductionLivePage(
   const stageChanged = (previous: NotePlacement, next: NotePlacement): boolean =>
     previous.bays !== next.bays || previous.storeys !== next.storeys;
 
+  /**
+   * Publishes the panel's place chips and the status line.
+   *
+   * The status line is reserved for exceptions, so normal conditions send an
+   * empty string and `#status:empty` hides it. The place report is sent on
+   * every call, including the unplaced threads, so a chip never lags the plan.
+   */
   const report = (): void => {
-    if (options.onStatus === undefined) return;
-    const device = handle?.deviceType ?? 'Production';
-    const notes = handle?.noteCount() ?? 0;
     const waitingOnSite = unplaced.length + failedAdds;
-    let line = `Production live · ${device} · ${notes} notes`;
-    if (waitingOnSite > 0) line += ` · ${waitingOnSite} waiting on a free site`;
-    if (failedUpdates.size > 0) line += ` · ${failedUpdates.size} follow-up render failed`;
-    if (storageUnavailable) line += ' · saved placements unavailable';
-    options.onStatus(line);
+    let line = '';
+    if (waitingOnSite === 1) {
+      line = '1 thought is saved and waiting for room in the city.';
+    } else if (waitingOnSite > 1) {
+      line = `${waitingOnSite} thoughts are saved and waiting for room in the city.`;
+    } else if (failedUpdates.size > 0) {
+      line = "A building couldn't update. Your follow-up is saved.";
+    } else if (storageUnavailable) {
+      line = "Saved places couldn't be loaded. Your notes are safe.";
+    }
+    options.onStatus?.(line);
+    options.thoughts.setPlaces?.([
+      ...currentPlacements.map((placement) => ({
+        threadId: placement.threadId,
+        label: placeLabel(placement.kind),
+        detail: placeDetail(placement),
+      })),
+      ...unplaced.map((threadId) => ({ threadId, label: 'waiting for room' })),
+    ]);
   };
 
   /**
@@ -234,7 +274,6 @@ export async function createProductionLivePage(
     options.thoughts.noteFeedback?.(entry.id, feedback.text);
     if (feedback.acknowledge) {
       scene.acknowledgeNote(entry.thread);
-      options.onStatus?.(feedback.text);
     }
   });
 

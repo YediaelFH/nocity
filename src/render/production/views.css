@@ -7,10 +7,14 @@
  * events, leaving canvas picking usable everywhere else.
  *
  * Invariant: above the mobile breakpoint the bar's left edge never crosses the
- * notebook column. The desktop note panel is content-box: left 12 + content 360
- * + padding 28 + border 2 = right edge 402, so the bar reserves 8px after it
- * (left >= 410) and 12px at the right edge, giving max-width 100vw - 422px and
- * a 420px cap on wide screens. Keep those constants in sync with the panel.
+ * notebook column. The widest desktop note panel (the open reader) is
+ * content-box: left 12 + content 440 + padding 28 + border 2 = right edge 482,
+ * so the bar reserves 8px after it (left >= 490) and 12px at the right edge,
+ * giving `max-width: calc(100vw - 502px)` and a 420px cap on wide screens. The
+ * `100vw - 502px` term is only applied above 640px, where it is never negative
+ * or zero (it is 138px at 641px). Below the breakpoint the note panel becomes a
+ * bottom sheet, so the bar uses the full width with 8px insets and stays a
+ * single scrollable row. Keep these constants in sync with the panel.
  */
 
 .views-bar {
@@ -25,8 +29,8 @@
   justify-content: flex-end;
   gap: 6px;
   box-sizing: border-box;
-  max-width: min(420px, calc(100vw - 422px));
-  padding: 8px 10px;
+  max-width: min(420px, calc(100vw - 502px));
+  padding: 6px 8px;
   border: 1px solid rgba(215, 227, 240, 0.18);
   border-radius: 12px;
   background: rgba(6, 10, 18, 0.84);
@@ -37,7 +41,16 @@
   pointer-events: auto;
 }
 
+.views-label {
+  flex: 0 0 auto;
+  color: rgba(231, 238, 247, 0.66);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 .views-button {
+  min-height: 32px;
   padding: 6px 10px;
   border: 1px solid rgba(215, 227, 240, 0.35);
   border-radius: 8px;
@@ -45,6 +58,8 @@
   color: inherit;
   font: inherit;
   font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -61,6 +76,19 @@
 .views-button:focus-visible {
   outline: 2px solid #ffd68a;
   outline-offset: 2px;
+}
+
+/* The status text is announced only; the bar stays quiet for sighted players. */
+.views-bar .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .views-status,
@@ -89,13 +117,20 @@
   .views-bar {
     right: 8px;
     left: 8px;
-    max-width: none;
-    justify-content: center;
-    padding: 8px;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    max-width: min(420px, calc(100vw - 16px));
+    margin-left: auto;
+    padding: 6px 8px;
+    overflow-x: auto;
+  }
+
+  .views-button {
+    min-height: 40px;
   }
 
   .views-status,
   .views-error {
-    text-align: center;
+    text-align: left;
   }
 }

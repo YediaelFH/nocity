@@ -23,8 +23,8 @@ export interface ViewOption {
  * and incomplete scenes keep their existing camera behavior.
  */
 const OFFERED_VIEWS: readonly ViewOption[] = [
-  { id: 'opening', label: 'Opening' },
-  { id: 'overview', label: 'Overview' },
+  { id: 'opening', label: 'Home' },
+  { id: 'overview', label: 'Map' },
   { id: 'street', label: 'Street' },
   { id: 'canal', label: 'Canal' },
   { id: 'plaza', label: 'Plaza' },
@@ -154,6 +154,12 @@ export function mountViewControls(doc: Document, handle: ViewAnchorHandle): View
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'City views');
 
+  const label = doc.createElement('span');
+  label.className = 'views-label';
+  label.textContent = 'Look around';
+  label.setAttribute('aria-hidden', 'true');
+  root.append(label);
+
   const buttons = new Map<string, HTMLButtonElement>();
   for (const view of selection.state().views) {
     const button = doc.createElement('button');
@@ -171,7 +177,7 @@ export function mountViewControls(doc: Document, handle: ViewAnchorHandle): View
   }
 
   const status = doc.createElement('p');
-  status.className = 'views-status';
+  status.className = 'views-status visually-hidden';
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
   status.textContent = 'Choose a view';
