@@ -1,0 +1,48 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1. Add append-only continuation storage": [
+      {
+        "executionId": "4c9e2619-9c2d-4c58-af3c-3b5a4790aee6",
+        "chatSessionId": "sess_35aa8e91-4fde-4678-ace8-df65d72b40e3",
+        "timestamp": 1796397628907
+      },
+      {
+        "executionId": "4c9e2619-9c2d-4c58-af3c-3b5a4790aee6",
+        "chatSessionId": "sess_35aa8e91-4fde-4678-ace8-df65d72b40e3",
+        "timestamp": 1796397670793
+      }
+    ],
+    "2. Offer Continue in the existing preview reader": [
+      {
+        "executionId": "4c9e2619-9c2d-4c58-af3c-3b5a4790aee6",
+        "chatSessionId": "sess_35aa8e91-4fde-4678-ace8-df65d72b40e3",
+        "timestamp": 1796397674437
+      },
+      {
+        "executionId": "4c9e2619-9c2d-4c58-af3c-3b5a4790aee6",
+        "chatSessionId": "sess_35aa8e91-4fde-4678-ace8-df65d72b40e3",
+        "timestamp": 1796397733445
+      }
+    ],
+    "3. Apply committed growth to one production note building": [
+      {
+        "executionId": "4c9e2619-9c2d-4c58-af3c-3b5a4790aee6",
+        "chatSessionId": "sess_35aa8e91-4fde-4678-ace8-df65d72b40e3",
+        "timestamp": 1796397735620
+      },
+      {
+        "executionId": "4c9e2619-9c2d-4c58-af3c-3b5a4790aee6",
+        "chatSessionId": "sess_35aa8e91-4fde-4678-ace8-df65d72b40e3",
+        "timestamp": 1796397785673
+      }
+    ],
+    "4. Capture the actual browser journey": [
+      {
+        "executionId": "4c9e2619-9c2d-4c58-af3c-3b5a4790aee6",
+        "chatSessionId": "sess_35aa8e91-4fde-4678-ace8-df65d72b40e3",
+        "timestamp": 1796397909820
+      }
+    ]
+  }
+}
