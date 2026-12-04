@@ -48,6 +48,105 @@ function callRange(call: RecordedCall): readonly [number, number] {
   return [Math.min(...ys), Math.max(...ys)];
 }
 
+interface Aabb {
+  readonly min: P;
+  readonly max: P;
+}
+
+function callAabb(call: RecordedCall): Aabb {
+  const xs = call.points.map((point) => point[0]);
+  const ys = call.points.map((point) => point[1]);
+  const zs = call.points.map((point) => point[2]);
+  return {
+    min: [Math.min(...xs), Math.min(...ys), Math.min(...zs)],
+    max: [Math.max(...xs), Math.max(...ys), Math.max(...zs)],
+  };
+}
+
+/** Strict overlap, so parts that merely touch a boundary are not blockers. */
+function intersects(a: Aabb, b: Aabb, epsilon = 1e-6): boolean {
+  return (
+    a.min[0] < b.max[0] - epsilon &&
+    a.max[0] > b.min[0] + epsilon &&
+    a.min[1] < b.max[1] - epsilon &&
+    a.max[1] > b.min[1] + epsilon &&
+    a.min[2] < b.max[2] - epsilon &&
+    a.max[2] > b.min[2] + epsilon
+  );
+}
+
+/** The door leaf is the one wide, thin timber box in the base. */
+function leafCall(calls: readonly RecordedCall[]): RecordedCall {
+  const leaves = calls.filter(
+    (call) =>
+      call.method === 'box' &&
+      call.key === 'timber' &&
+      (call.size?.[0] ?? 0) > 0.6 &&
+      (call.size?.[1] ?? 0) > 0.8 &&
+      (call.size?.[2] ?? 1) <= 0.08,
+  );
+  expect(leaves).toHaveLength(1);
+  return leaves[0]!;
+}
+
+/** Stone boxes under the leaf and aligned with its width are stair treads. */
+function approachCalls(calls: readonly RecordedCall[], leaf: Aabb): RecordedCall[] {
+  return calls.filter((call) => {
+    if (call.method !== 'box' || call.key !== 'stone' || !call.size) return false;
+    const box = callAabb(call);
+    return box.max[1] <= leaf.min[1] + 1e-6 && box.min[0] >= leaf.min[0] - 0.03 && box.max[0] <= leaf.max[0] + 0.03;
+  });
+}
+
+/**
+ * Checks the entrance as built: a recessed leaf that no stone crosses, a clear
+ * volume in front of it, and an unbroken stair from ground to the sill.
+ */
+function assertEntranceRepair(spec: BuildingSpec): RecordedCall[] {
+  const builder = new RecordingBuilder();
+  buildLandmarkGeometry(spec, { builder, groundY: 0 });
+  const calls = builder.calls;
+
+  const leaf = callAabb(leafCall(calls));
+  expect(leaf.max[2]).toBeLessThan(-0.5);
+  expect(leaf.min[1]).toBeGreaterThan(0.4);
+
+  // No stone (water table, plinth, jamb) may occupy the leaf volume.
+  const leafVolume: Aabb = {
+    min: [leaf.min[0] + 0.005, leaf.min[1] + 0.005, leaf.min[2] + 0.005],
+    max: [leaf.max[0] - 0.005, leaf.max[1] - 0.005, leaf.max[2] - 0.005],
+  };
+  const leafBlockers = calls.filter((call) => call.key === 'stone' && intersects(callAabb(call), leafVolume));
+  expect(leafBlockers).toEqual([]);
+
+  // The opening remains clear in front of the leaf: a person can stand there.
+  const clearance: Aabb = {
+    min: [leaf.min[0] + 0.05, leaf.min[1] + 0.15, leaf.max[2] + 0.12],
+    max: [leaf.max[0] - 0.05, leaf.max[1] - 0.1, leaf.max[2] + 0.5],
+  };
+  const occupancy = calls.filter((call) => intersects(callAabb(call), clearance));
+  expect(occupancy).toEqual([]);
+
+  const steps = approachCalls(calls, leaf).sort((a, b) => callAabb(a).max[1] - callAabb(b).max[1]);
+  expect(steps.length).toBeGreaterThanOrEqual(4);
+  const tops = steps.map((call) => callAabb(call).max[1]);
+  const fronts = steps.map((call) => callAabb(call).max[2]);
+
+  expect(tops[0]).toBeGreaterThan(0.05);
+  expect(tops[0]).toBeLessThanOrEqual(0.18);
+  expect(tops[tops.length - 1]).toBeCloseTo(leaf.min[1], 6);
+  expect(fronts[0]).toBeGreaterThan(0);
+  expect(fronts[0]).toBeLessThanOrEqual(0.16);
+  for (let i = 1; i < steps.length; i++) {
+    const rise = tops[i]! - tops[i - 1]!;
+    expect(rise).toBeGreaterThan(0);
+    expect(rise).toBeLessThanOrEqual(0.18);
+    expect(fronts[i - 1]! - fronts[i]!).toBeGreaterThanOrEqual(0.1);
+  }
+
+  return calls;
+}
+
 /** Horizontal extent of every emitted part that crosses the slice plane. */
 function stageSpan(calls: readonly RecordedCall[], y: number): number {
   let minX = Number.POSITIVE_INFINITY;
@@ -178,6 +277,31 @@ describe('Nocity Tower landmark geometry', () => {
       const localToWorldZ = -meanX * sin + -0.05 * cos + spec.z;
       const anchor = entranceWorld(spec);
       expect(Math.hypot(localToWorldX - anchor.x, localToWorldZ - anchor.z)).toBeLessThan(0.08);
+    }
+  });
+
+  it('leaves the arched entrance unblocked with a continuous stepped approach', () => {
+    assertEntranceRepair({ ...LANDMARK_SPEC, x: 0, z: 0, entrance: { x: 0, z: 0 } });
+
+    // A non-central but valid anchor keeps the same repair and stays in bounds.
+    const offset: BuildingSpec = { ...LANDMARK_SPEC, x: 0, z: 0, entrance: { x: 0.8, z: 0 } };
+    const calls = assertEntranceRepair(offset);
+    const leaf = callAabb(leafCall(calls));
+    expect((leaf.min[0] + leaf.max[0]) / 2).toBeCloseTo(0.8, 6);
+
+    // Even an over-wide anchor is clamped clear of the front corner buttress.
+    const extreme: BuildingSpec = { ...LANDMARK_SPEC, x: 0, z: 0, entrance: { x: 3, z: 0 } };
+    const extremeCalls = assertEntranceRepair(extreme);
+    const extremeLeaf = callAabb(leafCall(extremeCalls));
+    expect(extremeLeaf.min[0]).toBeGreaterThan(0);
+    expect(extremeLeaf.max[0]).toBeLessThan(LANDMARK_SPEC.width / 2 - 0.3);
+
+    for (const [x, y, z] of localVertices(buildLandmark(offset), offset)) {
+      expect(x).toBeGreaterThanOrEqual(-offset.width / 2 - 0.16);
+      expect(x).toBeLessThanOrEqual(offset.width / 2 + 0.16);
+      expect(z).toBeGreaterThanOrEqual(-offset.depth - 0.16);
+      expect(z).toBeLessThanOrEqual(0.16);
+      expect(y).toBeGreaterThanOrEqual(-0.01);
     }
   });
 

@@ -67,6 +67,35 @@ function chamferRect(x0: number, x1: number, z0: number, z1: number, chamfer: nu
   ];
 }
 
+/**
+ * Half of a chamfered rectangle, cut along `x1` (left) or `x0` (right). The
+ * outer corners keep the original chamfer; the cut edge stays straight so a
+ * doorway notch does not shrink the front face into a bevel.
+ */
+function notchedRect(x0: number, x1: number, z0: number, z1: number, chamfer: number, side: 'left' | 'right'): P2[] {
+  const x = Math.max(0.001, x1 - x0);
+  const z = Math.max(0.001, z1 - z0);
+  const c = Math.max(0, Math.min(chamfer, x * 0.5, z * 0.5));
+  if (side === 'left') {
+    return [
+      [x0 + c, z0],
+      [x1, z0],
+      [x1, z1],
+      [x0 + c, z1],
+      [x0, z1 - c],
+      [x0, z0 + c],
+    ];
+  }
+  return [
+    [x0, z0],
+    [x1 - c, z0],
+    [x1, z0 + c],
+    [x1, z1 - c],
+    [x1 - c, z1],
+    [x0, z1],
+  ];
+}
+
 interface Hole {
   readonly u0: number;
   readonly u1: number;
@@ -390,22 +419,85 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
   // Base: plinth, body, corner buttresses and a projecting arched portal.
   // -------------------------------------------------------------------------
   const chamfer = clamp(minDim * 0.08, 0.12, 0.42);
-  b.prism('stone', chamferRect(-halfW, halfW, -D, 0, chamfer), g, g + plinthH);
-  b.prism('stone', chamferRect(-halfW + 0.06, halfW - 0.06, -D + 0.06, -0.06, chamfer), g, g + plinthH + 0.08);
+
+  // Resolve the entrance before the base mass: the doorway is a real notch
+  // through the plinth, water table and wall, so the leaf sits in a porch
+  // instead of being mounted on a solid face.
+  const doorW = clamp(W * 0.3, 0.8, 1.5);
+  const doorHalf = doorW / 2;
+  const entrance = entranceLocal(spec);
+  // Keep the clear opening inside the front buttress caps, so every permitted
+  // anchor stays physically usable rather than tucking under a corner pier.
+  const buttressInner = halfW - baseInset - 0.54;
+  const doorLimit = Math.max(0, Math.min(halfW - doorHalf - 0.28, buttressInner - doorHalf - 0.02));
+  const doorX = clamp(entrance.x, -doorLimit, doorLimit);
+  const doorY0 = g + plinthH + 0.16;
+  const rectH = Math.max(0.8, Math.min(2.1, baseTop - plinthH - 1.0));
+  const springY = doorY0 + rectH;
+  const archTop = springY + doorHalf;
+  const portalFront = Math.min(0.12, halfD * 0.05 + 0.1);
+  const porchDepth = clamp(minDim * 0.22, 0.6, 0.9);
+  const porchBack = -porchDepth;
+  const reveal = doorHalf + 0.34;
+  const openingL = Math.max(-halfW + baseInset + 0.02, doorX - reveal);
+  const openingR = Math.min(halfW - baseInset - 0.02, doorX + reveal);
+  const archOuterTop = springY + doorHalf + 0.2;
+
+  // Plinth and body leave a void for the porch and its stair.
+  for (const side of ['left', 'right'] as const) {
+    const x0 = side === 'left' ? -halfW : openingR;
+    const x1 = side === 'left' ? openingL : halfW;
+    if (x1 - x0 <= 0.02) continue;
+    b.prism('stone', notchedRect(x0, x1, -D, 0, chamfer, side), g, g + plinthH);
+
+    const ix0 = side === 'left' ? -halfW + 0.06 : openingR;
+    const ix1 = side === 'left' ? openingL : halfW - 0.06;
+    if (ix1 - ix0 > 0.02) {
+      b.prism('stone', notchedRect(ix0, ix1, -D + 0.06, -0.06, chamfer, side), g, g + plinthH + 0.08);
+    }
+
+    const bx0 = side === 'left' ? -halfW + baseInset : openingR;
+    const bx1 = side === 'left' ? openingL : halfW - baseInset;
+    if (bx1 - bx0 > 0.02) {
+      b.prism(
+        'plaster',
+        notchedRect(bx0, bx1, -D + baseInset, -baseInset, chamfer, side),
+        g + plinthH + 0.08,
+        g + baseTop,
+      );
+    }
+  }
+  // Wall above the arch, the porch rear wall, and the closed back face.
   b.prism(
     'plaster',
-    chamferRect(-halfW + baseInset, halfW - baseInset, -D + baseInset, -baseInset, chamfer),
-    g + plinthH + 0.08,
+    [
+      [openingL, -D + baseInset],
+      [openingR, -D + baseInset],
+      [openingR, -baseInset],
+      [openingL, -baseInset],
+    ],
+    archOuterTop,
+    g + baseTop,
+  );
+  b.prism(
+    'plaster',
+    [
+      [openingL, -D + baseInset],
+      [openingR, -D + baseInset],
+      [openingR, porchBack],
+      [openingL, porchBack],
+    ],
+    g,
     g + baseTop,
   );
 
-  // Water table and a heavy base cornice.
-  b.prism(
-    'stone',
-    chamferRect(-halfW + 0.02, halfW - 0.02, -D + 0.02, -0.02, chamfer),
-    g + plinthH + 0.1,
-    g + plinthH + 0.34,
-  );
+  // Water table and a heavy base cornice; the table breaks at the portal.
+  for (const side of ['left', 'right'] as const) {
+    const x0 = side === 'left' ? -halfW + 0.02 : openingR;
+    const x1 = side === 'left' ? openingL : halfW - 0.02;
+    if (x1 - x0 <= 0.02) continue;
+    b.prism('stone', notchedRect(x0, x1, -D + 0.02, -0.02, 0.12, side), g + plinthH + 0.1, g + plinthH + 0.34);
+  }
   b.prism(
     'stone',
     chamferRect(-halfW - 0.06, halfW + 0.06, -D - 0.06, 0.06, chamfer + 0.02),
@@ -425,25 +517,13 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
     }
   }
 
-  // Arched entrance, kept at the supplied entrance anchor on the front face.
-  const doorW = clamp(W * 0.3, 0.8, 1.5);
-  const doorHalf = doorW / 2;
-  const entrance = entranceLocal(spec);
-  const doorLimit = Math.max(0, halfW - doorHalf - 0.28);
-  const doorX = clamp(entrance.x, -doorLimit, doorLimit);
-  const doorY0 = g + plinthH + 0.16;
-  const rectH = Math.max(0.8, Math.min(2.1, baseTop - plinthH - 1.0));
-  const springY = doorY0 + rectH;
-  const archTop = springY + doorHalf;
-  const portalFront = Math.min(0.12, halfD * 0.05 + 0.1);
-  const baseFace = -baseInset;
-
-  // Stone portal piers and the arch ring.
+  // Arched portal, kept at the supplied entrance anchor on the front face.
+  // The jambs run the full porch depth so the reveal reads as stone, not a cut.
   for (const sx of [-1, 1] as const) {
     b.box(
       'stone',
-      [doorX + sx * (doorHalf + 0.17), g + (doorY0 + springY) / 2, (portalFront + baseFace) / 2],
-      [0.34, springY - doorY0 + 0.24, portalFront - baseFace],
+      [doorX + sx * (doorHalf + 0.17), (g + archOuterTop) / 2, (portalFront - 0.01 + porchBack) / 2],
+      [0.34, archOuterTop - g, portalFront - 0.01 - porchBack],
     );
     b.box('stone', [doorX + sx * (doorHalf + 0.17), g + doorY0, 0.02], [0.44, 0.18, 0.2]);
     b.box('stone', [doorX + sx * (doorHalf + 0.17), g + springY + 0.08, 0.02], [0.4, 0.16, 0.18]);
@@ -470,12 +550,17 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
   b.box('stone', [doorX, g + archTop + 0.14, portalFront - 0.06], [0.34, 0.38, 0.16]);
   b.box('paintedWood', [doorX, g + archTop + 0.34, 0.05], [0.6, 0.12, 0.16]);
 
-  // Recessed door leaf and lit fanlight inside the portal.
-  b.box('timber', [doorX, g + (doorY0 + springY) / 2, -0.03], [doorW - 0.02, springY - doorY0, 0.06]);
+  // Recessed door leaf in the porch, with the lit fanlight at the outer arch.
+  const leafZ = porchBack + 0.03;
+  b.box('timber', [doorX, g + (doorY0 + springY) / 2, leafZ], [doorW - 0.02, springY - doorY0, 0.06]);
   for (const sx of [-1, 1] as const) {
-    b.box('paintedWood', [doorX + sx * 0.12, g + (doorY0 + springY) / 2, 0.01], [0.045, springY - doorY0 - 0.12, 0.03]);
+    b.box(
+      'paintedWood',
+      [doorX + sx * 0.12, g + (doorY0 + springY) / 2, leafZ + 0.045],
+      [0.045, springY - doorY0 - 0.12, 0.03],
+    );
   }
-  b.box('metal', [doorX + doorHalf * 0.58, g + doorY0 + rectH * 0.46, 0.03], [0.06, 0.24, 0.04]);
+  b.box('metal', [doorX + doorHalf * 0.58, g + doorY0 + rectH * 0.46, leafZ + 0.06], [0.06, 0.24, 0.04]);
 
   const fanSegments = 7;
   for (let i = 0; i < fanSegments; i++) {
@@ -490,9 +575,30 @@ export function buildLandmarkGeometry(spec: BuildingSpec, ctx: KitContext): void
     );
   }
 
-  // Threshold steps stay within the footprint allowance.
-  b.box('stone', [doorX, g + 0.1, 0.07], [doorW + 0.5, 0.12, 0.14]);
-  b.box('stone', [doorX, g + 0.04, 0.06], [doorW + 0.7, 0.08, 0.12]);
+  // A solid stair inside the porch, from the front edge to the sill landing.
+  // Each tread recedes toward the leaf so there is no unstepped rise.
+  const riserCount = Math.max(3, Math.ceil((doorY0 - g) / 0.16));
+  const stairFront = 0.14;
+  const landingDepth = Math.min(0.34, porchDepth * 0.45);
+  const landingFront = porchBack + landingDepth;
+  const tread = (stairFront - landingFront) / (riserCount - 1);
+  const stairW = Math.max(0.45, doorW - 0.04);
+  let stepTop = g;
+  for (let i = 1; i < riserCount; i++) {
+    const top = g + ((doorY0 - g) * i) / riserCount;
+    const front = stairFront - (i - 1) * tread;
+    b.box(
+      'stone',
+      [doorX, (stepTop + top) / 2, (front + landingFront) / 2],
+      [stairW, top - stepTop, front - landingFront],
+    );
+    stepTop = top;
+  }
+  b.box(
+    'stone',
+    [doorX, (stepTop + doorY0) / 2, (landingFront + porchBack) / 2],
+    [stairW, doorY0 - stepTop, landingFront - porchBack],
+  );
 
   // Wall lanterns flanking the portal.
   for (const sx of [-1, 1] as const) {
