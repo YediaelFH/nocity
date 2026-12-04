@@ -30,6 +30,8 @@ export interface CameraRigOptions {
   fovAtDistance?: (distance: number) => number;
   /** Pitch limits in degrees. Defaults to `minPitchFor(distance)`..60. */
   pitchRange?: { min: number; max: number };
+  /** Ignores user orbit input (right drag, two-finger twist, Q/E/R/F). */
+  lockRotation?: boolean;
   /** Keeps the orbit target inside this XZ rect. Defaults to unbounded. */
   targetBounds?: { x0: number; z0: number; x1: number; z1: number };
 }
@@ -123,6 +125,17 @@ export class CameraRig {
   dispose(): void {
     this.listeners.abort();
     this.pointers.clear();
+  }
+
+  /**
+   * Sets the exact pose without clamping or clearance, for authored anchors.
+   * The next user input applies the configured limits from this pose.
+   */
+  setPose(state: CameraState): void {
+    this.assignState(this.current, state);
+    this.assignState(this.desired, state);
+    this.flying = false;
+    this.place();
   }
 
   /** Moves smoothly to `state` (slower than direct input). */
@@ -242,6 +255,7 @@ export class CameraRig {
   }
 
   private rotate(dYaw: number, dPitch: number): void {
+    if (this.options.lockRotation === true) return;
     this.desired.yaw += dYaw;
     this.desired.pitch += dPitch;
     this.clampDesired();

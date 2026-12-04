@@ -168,8 +168,9 @@ const HAND_LOTS: readonly LotSource[] = [
     id: 'lane-house-east',
     x0: 9.5,
     x1: 15.4,
-    z0: -12,
-    z1: -6.5,
+    // Pulled 0.9 m north so its porch clears the right neighbour's rear.
+    z0: -12.9,
+    z1: -7.4,
     eave: 8,
     ridge: 9.4,
     floors: 3,
@@ -743,13 +744,27 @@ function copySpec(spec: BuildingSpec): BuildingSpec {
   };
 }
 
+/**
+ * Total gap (m) left between packed neighbours. The rows are packed edge to
+ * edge, and facade features (awnings, balconies, pergolas) protrude past the
+ * footprint, so neighbours interpenetrated. Each packed mass keeps its centre
+ * and loses half the gap per side; placement, ids and site rects are unchanged.
+ */
+export const PACKED_ROW_GAP = 1.4;
+
+function withGap(spec: BuildingSpec): BuildingSpec {
+  const copy = copySpec(spec);
+  copy.width = Math.max(1, copy.width - PACKED_ROW_GAP);
+  return copy;
+}
+
 /** A fresh deep-equal copy; deterministic and side-effect free. */
 export function buildPlacePlan(): PlacePlan {
   return {
     id: 'production-district-c2hybrid',
     bounds: { ...BOUNDS },
-    buildings: [...HAND_LOTS.map(toBuilding), ...NEIGHBOUR_ROW.map(copySpec)],
-    background: [...BACKDROP.map(copySpec), ...SIDE_FABRIC.map(toFabric)],
+    buildings: [...HAND_LOTS.map(toBuilding), ...NEIGHBOUR_ROW.map(withGap)],
+    background: [...BACKDROP.map(withGap), ...SIDE_FABRIC.map(toFabric)],
     streets: PATCHES.map(
       (patch): StreetSpec => ({
         id: `street-${patch.id}`,

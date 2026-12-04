@@ -13,6 +13,21 @@ import { buildFacadeBuilding } from './facadeKit';
 import { bakeMeshes, MeshBuilder } from './kit';
 import { buildRoof } from './roof';
 
+/**
+ * Bake pose that puts the kit's front plane on the footprint's front edge.
+ *
+ * The facade kit authors the front at local z = 0 with the body extending to
+ * -depth, but plan specs give `x`/`z` as the footprint centre. Baking at the
+ * centre pushed every building half its depth behind its footprint, into the
+ * lane or row behind it. The origin moves forward by depth/2 along the facing.
+ */
+export function footprintPose(spec: BuildingSpec): { x: number; z: number; yaw: number } {
+  const pose = localPose(spec);
+  const rad = (pose.yaw * Math.PI) / 180;
+  const half = spec.depth / 2;
+  return { x: pose.x + half * Math.sin(rad), z: pose.z + half * Math.cos(rad), yaw: pose.yaw };
+}
+
 export function buildBuilding(spec: BuildingSpec): BuiltBuilding {
   const builder = new MeshBuilder();
   const ctx = { builder, groundY: 0 };
@@ -20,7 +35,7 @@ export function buildBuilding(spec: BuildingSpec): BuiltBuilding {
   buildRoof(spec, ctx);
   return {
     id: spec.id,
-    meshes: bakeMeshes(builder, localPose(spec)),
+    meshes: bakeMeshes(builder, footprintPose(spec)),
     palette: spec.palette,
     accent: spec.accent,
   };

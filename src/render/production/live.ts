@@ -138,7 +138,7 @@ export async function createProductionLivePage(
   options: ProductionLiveOptions,
 ): Promise<{ deviceType: string }> {
   const params = new URLSearchParams(window.location.search);
-  const light = readChoice<SliceLight>(params, 'light', ['neutral', 'warm'], 'neutral');
+  const light = readChoice<SliceLight>(params, 'light', ['neutral', 'warm'], 'warm');
   const view = readChoice<'gameplay' | 'topdown'>(params, 'view', ['gameplay', 'topdown'], 'gameplay');
   const clearance = params.get('clearance') !== 'off';
   // `source` and `preset` are ignored here: the live route always renders the
@@ -300,6 +300,10 @@ export async function createProductionLivePage(
     view,
     clearance,
     notes: initial.placements,
+    // The main page opens in the blue-hour look with a fixed camera heading,
+    // so the player pans and zooms over the composed front of the district.
+    blueHourByDefault: true,
+    lockRotation: true,
     onPickThread: (threadId) => {
       options.thoughts.openThought(threadId);
     },

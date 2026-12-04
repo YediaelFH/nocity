@@ -1534,6 +1534,13 @@ interface DressingData {
   meshes: BuiltMesh[];
 }
 
+/**
+ * Whether the static box figures are drawn. Off: three to five stacked boxes
+ * read as blocky mannequins rather than people. The figure table, footprints
+ * and clearance data are still published so a better figure can replace them.
+ */
+export const RENDER_FIGURES = false;
+
 function buildDressing(plan: PlacePlan): DressingData {
   const builder = new MeshBuilder();
   const composed = isInnerDistrictPlan(plan);
@@ -1604,7 +1611,9 @@ function buildDressing(plan: PlacePlan): DressingData {
       const cx = source.x + part.x * cos + part.z * sin;
       const cz = source.z - part.x * sin + part.z * cos;
       const cy = CLUSTER_FLOOR + part.y + part.h / 2;
-      builder.orientedBox(part.key, [cx, cy, cz], [part.w, part.h, part.d], right, [0, 1, 0], forward);
+      if (RENDER_FIGURES) {
+        builder.orientedBox(part.key, [cx, cy, cz], [part.w, part.h, part.d], right, [0, 1, 0], forward);
+      }
     }
     figures.push({
       id: source.id,

@@ -76,6 +76,13 @@ export interface ProductionSceneOptions {
   /** Initial note placements, built in place of their ambient masses. */
   notes?: readonly NotePlacement[];
   /**
+   * Treats a missing `?art=` as `art=blue-hour`, so the main page opens in the
+   * blue-hour look. Any explicit `art` value (for example `art=none`) wins.
+   */
+  blueHourByDefault?: boolean;
+  /** Disables user orbit; drag pans and wheel zooms only. Anchors still apply. */
+  lockRotation?: boolean;
+  /**
    * Enables canvas tap picking. When absent no pointer listeners are added and
    * scene geometry, stats and behaviour are unchanged.
    */
@@ -355,8 +362,12 @@ export async function createProductionScene(
   // opt-in, an applied review preset or the existing `?water=reflect` path wins
   // in combinations, and the live route (which never passes a preset) opts in
   // through the same resolved source.
+  const atmosphereSearch =
+    options.blueHourByDefault === true && !params.has('art')
+      ? `${window.location.search}${window.location.search === '' ? '?' : '&'}art=blue-hour`
+      : window.location.search;
   const candidateAtmosphere = candidateAtmosphereFrom(
-    window.location.search,
+    atmosphereSearch,
     resolved.source,
     appliedPreset !== null,
     waterReflects,
@@ -418,7 +429,7 @@ export async function createProductionScene(
     }
     currentAnchor = cloneAnchor(anchor);
     currentView = anchorView;
-    rig?.jumpTo(rigStateFor(anchor));
+    rig?.setPose(rigStateFor(anchor));
   };
 
   const guard = (desired: CameraAnchor): ResolvedExteriorPose => {
@@ -464,7 +475,9 @@ export async function createProductionScene(
   // Reversible atmosphere candidate: horizon-matched linear fog, volumetric fog
   // off. It re-asserts after the Stage environment pass and allocates nothing.
   // Only the opt-in study registers it; every unflagged route is untouched.
-  if (blueHour) applyCandidateHorizonFog(stage, light);
+  // Horizon fog melts the outer fabric into the sky in every production light,
+  // so the city edge reads as continuing rather than ending in bare boxes.
+  if (integrated) applyCandidateHorizonFog(stage, light);
 
   const materials = createProductionMaterials(stage, light);
   const root = new Entity('production');
@@ -1213,8 +1226,13 @@ export async function createProductionScene(
             skippedCanopies += 1;
             continue;
           }
-          const height = canopy.kind === 'shrub' ? clamp(canopy.height, 1, 3) : clamp(canopy.height, 3, 5.5);
-          clone('tree', canopy.x, canopy.z, canopy.yaw, height);
+          // A scaled-down tree reads as a miniature lollipop, not a shrub; the
+          // hedge and planter dressing already covers the low planting.
+          if (canopy.kind === 'shrub') {
+            skippedCanopies += 1;
+            continue;
+          }
+          clone('tree', canopy.x, canopy.z, canopy.yaw, clamp(canopy.height * 1.15, 4.2, 6.2));
         }
         console.info(
           `city2: dressing canopies ${canopies.length - skippedCanopies} rendered, ${skippedCanopies} skipped near the review eye`,
@@ -1468,13 +1486,16 @@ export async function createProductionScene(
   // (wheel, +/-), clamped to the district bounds, pitch and distance only. No
   // clearance guard runs during free motion; anchors keep their guard.
   {
-    const margin = 6;
+    // Inset bounds, a moderate distance range and a high pitch keep the view
+    // on the inner district, looking down at streets rather than rear walls.
+    const margin = -4;
     rig = new CameraRig(stage.camera, canvas, {
-      minDistance: 4,
-      maxDistance: 90,
+      minDistance: 10,
+      maxDistance: 60,
       initial: rigStateFor(currentAnchor),
       fovAtDistance: () => fovFor(currentView),
-      pitchRange: { min: 3, max: 88 },
+      pitchRange: { min: 25, max: 75 },
+      lockRotation: options.lockRotation === true,
       targetBounds: {
         x0: plan.bounds.x0 - margin,
         z0: plan.bounds.z0 - margin,
