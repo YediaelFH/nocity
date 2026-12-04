@@ -74,6 +74,15 @@ export interface ProductionSceneOptions {
   onPickThread?: (threadId: string) => void;
 }
 
+/**
+ * Outcome of applying a committed note stage to an already hosted note.
+ *
+ * `updated` swapped in the rebuilt mesh, `unchanged` found the bound stage
+ * already current, `failed` kept the previous mesh because the rebuild or the
+ * swap failed, and `unplaced` has no hosted note for that thread.
+ */
+export type NoteEvolutionResult = 'updated' | 'unchanged' | 'failed' | 'unplaced';
+
 export interface ProductionSceneHandle {
   readonly deviceType: string;
   readonly source: 'production' | 'place' | 'c2';
@@ -98,10 +107,17 @@ export interface ProductionSceneHandle {
   publishOccupiedSite(site: SiteSpec): Promise<boolean>;
   /**
    * Build one committed note in place of its ambient mass without rebuilding
-   * the scene. Returns false when the thread or site is already placed, or the
-   * build produced nothing.
+   * the scene. Returns false when the thread or site is already placed, the
+   * build produced nothing, or the detached entity could not be installed.
    */
   addNote(placement: NotePlacement): boolean;
+  /**
+   * Rebuild one already hosted note on its bound site when its growth stage
+   * changed. The new mesh is built before the old one is swapped out, so a
+   * failed rebuild keeps the previous visible building, pick bounds and
+   * protected volume.
+   */
+  updateNote(placement: NotePlacement): NoteEvolutionResult;
   /** Number of committed note buildings currently hosted by the scene. */
   noteCount(): number;
 }
@@ -172,6 +188,26 @@ function sceneAabbFor(spec: BuildingSpec): SceneAabb {
     minY: 0,
     maxY: PLATE + Math.max(spec.height, spec.ridge),
   };
+}
+
+/**
+ * World-space bounds of an installed building entity.
+ *
+ * The render mesh instances already carry the plate lift and any entity
+ * transform, so this is the actual built geometry rather than the template
+ * footprint. Returns null when no renderable mesh was installed.
+ */
+function entityWorldBounds(entity: Entity): BoundingBox | null {
+  let bounds: BoundingBox | null = null;
+  for (const render of entity.findComponents('render')) {
+    for (const instance of render.meshInstances) {
+      if (instance.mesh === null) continue;
+      const aabb = instance.aabb;
+      if (bounds === null) bounds = aabb.clone();
+      else bounds.add(aabb);
+    }
+  }
+  return bounds;
 }
 
 // ---------------------------------------------------------------------------
@@ -271,6 +307,23 @@ export async function createProductionScene(
   const guard = (desired: CameraAnchor): ResolvedExteriorPose => {
     if (!clearanceEnabled) return { anchor: cloneAnchor(desired), adjusted: false };
     return resolveExteriorPose(currentAnchor, desired, volumes, motionOptions, fallbackAnchors());
+  };
+
+  /**
+   * Keep the current pose usable after a note volume changed. This is the same
+   * repair `publishOccupiedSite` uses, not a new camera policy: only when the
+   * published pose is now inside a protected volume does it resolve to a clear
+   * exterior pose.
+   */
+  const ensureCurrentPoseClear = (reason: string): void => {
+    if (!clearanceEnabled) return;
+    if (poseIsClear(stateFromAnchor(currentAnchor), volumes, motionOptions)) return;
+    const repaired = resolveExteriorPose(currentAnchor, currentAnchor, volumes, motionOptions, fallbackAnchors());
+    if (repaired.adjusted) {
+      clearanceAdjusted = true;
+      console.info(`city2: ${reason} moved the camera (blocked by ${repaired.blockedBy ?? 'unknown volume'})`);
+    }
+    applyAnchor(repaired.anchor, currentView);
   };
 
   // Initial pose. A blocked start is resolved before it is ever published.
@@ -418,6 +471,11 @@ export async function createProductionScene(
   // Ambient masses replaced by an initial note are never built at all.
   const occupiedMassIds = new Set(initialNotes.map((placement) => placement.massId));
   const noteViews = new Map<string, SceneAabb>();
+  // Ownership per hosted thread: the visible entity and the built mesh count so
+  // a stage swap can retire the old resources and keep stats exact.
+  const noteEntities = new Map<string, Entity>();
+  const notePlacements = new Map<string, NotePlacement>();
+  const noteMeshCounts = new Map<string, number>();
   const placedSiteKeys = new Set<string>();
 
   const buildOne = (spec: Parameters<typeof buildBuilding>[0]): void => {
@@ -635,10 +693,16 @@ export async function createProductionScene(
   }
 
   // --- note-hosted buildings ------------------------------------------------
-  // One helper for both the initial set and `addNote`: derive the replacement
-  // spec, build it through the same smooth-mesh path as `buildOne`, then stand
-  // it on the plate. Returns its pick bounds, or null when nothing rendered.
-  const buildNote = (placement: NotePlacement): SceneAabb | null => {
+  // One helper for the initial set, `addNote` and `updateNote`: derive the
+  // replacement spec, build it through the same smooth-mesh path as `buildOne`,
+  // then stand it on the plate. The entity is detached so a caller can decide
+  // whether to install it (and can keep the old mesh when a rebuild fails).
+  interface BuiltNote {
+    entity: Entity;
+    bounds: SceneAabb;
+    meshes: number;
+  }
+  const buildNote = (placement: NotePlacement): BuiltNote | null => {
     try {
       const spec = noteBuildingSpec(plan, placement);
       const built = buildBuilding(spec);
@@ -658,14 +722,55 @@ export async function createProductionScene(
         return null;
       }
       builtEntity.entity.setPosition(0, PLATE, 0);
-      root.addChild(builtEntity.entity);
-      meshCount += meshes.length;
-      buildingCount += 1;
-      return sceneAabbFor(spec);
+      return { entity: builtEntity.entity, bounds: sceneAabbFor(spec), meshes: meshes.length };
     } catch (error) {
       console.error(`city2: note "${placement.threadId}" failed: ${String(error)}`);
       return null;
     }
+  };
+
+  /**
+   * Add or replace one thread-keyed clearance volume from the installed mesh,
+   * not the template spec. Growth moves the café edge east and the apartment
+   * roofline up, both beyond the ambient mass's original protected volume.
+   */
+  const syncNoteVolume = (threadId: string, entity: Entity): void => {
+    if (!clearanceEnabled) return;
+    const bounds = entityWorldBounds(entity);
+    if (bounds === null) return;
+    const min = bounds.getMin();
+    const max = bounds.getMax();
+    const volume: ProtectedVolume = {
+      id: `note:${threadId}`,
+      min: { x: min.x, y: min.y, z: min.z },
+      max: { x: max.x, y: max.y, z: max.z },
+    };
+    const index = volumes.findIndex((candidate) => candidate.id === volume.id);
+    if (index >= 0) volumes[index] = volume;
+    else volumes = [...volumes, volume];
+  };
+
+  /** Attach a detached note entity; a failure leaves the installed scene intact. */
+  const attachNote = (placement: NotePlacement, built: BuiltNote): boolean => {
+    try {
+      root.addChild(built.entity);
+      return true;
+    } catch (error) {
+      built.entity.destroy();
+      console.error(`city2: note "${placement.threadId}" could not install: ${String(error)}`);
+      return false;
+    }
+  };
+
+  const installNote = (placement: NotePlacement, built: BuiltNote): void => {
+    meshCount += built.meshes;
+    buildingCount += 1;
+    noteViews.set(placement.threadId, built.bounds);
+    noteEntities.set(placement.threadId, built.entity);
+    notePlacements.set(placement.threadId, placement);
+    noteMeshCounts.set(placement.threadId, built.meshes);
+    placedSiteKeys.add(placement.siteKey);
+    syncNoteVolume(placement.threadId, built.entity);
   };
 
   for (const placement of initialNotes) {
@@ -673,10 +778,11 @@ export async function createProductionScene(
       console.error(`city2: note "${placement.threadId}" duplicates a placed thread or site; skipped`);
       continue;
     }
-    const bounds = buildNote(placement);
-    if (bounds === null) continue;
-    noteViews.set(placement.threadId, bounds);
-    placedSiteKeys.add(placement.siteKey);
+    const built = buildNote(placement);
+    if (built === null) continue;
+    if (!attachNote(placement, built)) continue;
+    installNote(placement, built);
+    ensureCurrentPoseClear(`note "${placement.threadId}"`);
   }
 
   // Ambient pick occluders come from the masses that actually rendered, so a
@@ -1103,8 +1209,12 @@ export async function createProductionScene(
       if (noteViews.has(placement.threadId) || placedSiteKeys.has(placement.siteKey)) return false;
       // Build first: a failed build must leave the ambient mass in place rather
       // than open a hole in the frontage.
-      const bounds = buildNote(placement);
-      if (bounds === null) return false;
+      const built = buildNote(placement);
+      if (built === null) return false;
+      // Install the detached entity before retiring the ambient mass, so an
+      // expected scene install failure cannot open a hole in the frontage or
+      // report a building that never rendered.
+      if (!attachNote(placement, built)) return false;
       const ambient = root.findByName(`building:${placement.massId}`);
       if (ambient !== null) ambient.enabled = false;
       const occluder = ambientOccluderByMass.get(placement.massId);
@@ -1113,11 +1223,49 @@ export async function createProductionScene(
         if (index >= 0) ambientOccluders.splice(index, 1);
         ambientOccluderByMass.delete(placement.massId);
       }
-      noteViews.set(placement.threadId, bounds);
-      placedSiteKeys.add(placement.siteKey);
+      installNote(placement, built);
+      ensureCurrentPoseClear(`note "${placement.threadId}"`);
       stage.markSceneChanged('city');
       publishStats();
       return true;
+    },
+    updateNote(placement: NotePlacement): NoteEvolutionResult {
+      const previous = notePlacements.get(placement.threadId);
+      const oldEntity = noteEntities.get(placement.threadId);
+      if (previous === undefined || oldEntity === undefined || !noteViews.has(placement.threadId)) {
+        return 'unplaced';
+      }
+      // A continuation develops the bound mass; it never reallocates the site or
+      // moves the frontage to another template.
+      if (previous.siteKey !== placement.siteKey || previous.massId !== placement.massId) {
+        console.error(`city2: note "${placement.threadId}" keeps its bound site; update skipped`);
+        return 'failed';
+      }
+      if (previous.bays === placement.bays && previous.storeys === placement.storeys) {
+        return 'unchanged';
+      }
+      // Build the replacement detached: the old mesh and its clearance volume
+      // stay in place until a complete new entity exists and installs.
+      const built = buildNote(placement);
+      if (built === null) return 'failed';
+      if (!attachNote(placement, built)) return 'failed';
+      // The new mesh is live; retire the old entity and its GPU meshes. A
+      // dispose failure must not leave the maps pointing at the old form.
+      try {
+        oldEntity.destroy();
+      } catch (error) {
+        console.error(`city2: note "${placement.threadId}" old mesh disposal failed: ${String(error)}`);
+      }
+      meshCount += built.meshes - (noteMeshCounts.get(placement.threadId) ?? 0);
+      noteViews.set(placement.threadId, built.bounds);
+      noteEntities.set(placement.threadId, built.entity);
+      notePlacements.set(placement.threadId, placement);
+      noteMeshCounts.set(placement.threadId, built.meshes);
+      syncNoteVolume(placement.threadId, built.entity);
+      ensureCurrentPoseClear(`note "${placement.threadId}"`);
+      stage.markSceneChanged('city');
+      publishStats();
+      return 'updated';
     },
     noteCount(): number {
       return noteViews.size;

@@ -6,13 +6,18 @@
  * records are counted and left alone, and a store read failure propagates
  * instead of masquerading as an empty snapshot. No writes are allowed on load.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { serializeEntry } from '../../core';
 import type { Entry } from '../../core';
 import type { RawMarkdownStore, RawMarkdownTransaction } from '../../notes';
-import { readLiveSnapshot } from './live';
+import type { ThoughtCaptureController } from '../../ui/thoughtCapture';
+import { createProductionLivePage, readLiveSnapshot } from './live';
+import type { ProductionLiveApi } from './live';
 import { placementsForEntries } from './livePlacement';
 import { NOTE_SITE_ORDER } from './place/noteSites';
+import type { NotePlacement } from './place/noteSites';
+import type { ProductionSceneHandle } from './scene';
+import { createProductionScene } from './scene';
 
 // The loader is scene-independent; keep the page module from pulling the
 // PlayCanvas graph into this focused read-boundary test.
@@ -149,5 +154,173 @@ describe('readLiveSnapshot', () => {
     await expect(readLiveSnapshot(store)).rejects.toBe(failure);
     expect(store.listRawCalls).toBe(1);
     expect(store.writeCalls).toBe(0);
+  });
+});
+
+/** Minimal thought controller double: captures the post-storage commit listener. */
+class FakeThoughts {
+  private listener: ((entry: Entry) => void) | null = null;
+  openCount = 0;
+
+  onCommitted(listener: (entry: Entry) => void): () => void {
+    this.listener = listener;
+    return () => {
+      if (this.listener === listener) this.listener = null;
+    };
+  }
+
+  openThought(): boolean {
+    this.openCount += 1;
+    return true;
+  }
+
+  /** Simulate the controller announcing an Entry only after storage committed. */
+  emit(entry: Entry): void {
+    this.listener?.(entry);
+  }
+}
+
+interface LiveWindow {
+  location: { search: string };
+  nocityCity2Live?: ProductionLiveApi;
+}
+
+function stubWindow(search = '?city2&live'): LiveWindow {
+  const fake: LiveWindow = { location: { search } };
+  vi.stubGlobal('window', fake);
+  return fake;
+}
+
+interface MountedLive {
+  api: ProductionLiveApi;
+  thoughts: FakeThoughts;
+  updateNote: ReturnType<typeof vi.fn>;
+  addNote: ReturnType<typeof vi.fn>;
+  statuses: string[];
+  store: SnapshotStore;
+}
+
+/**
+ * Mounts the real live page against the mocked scene handle. The fake scene
+ * reports whether an update swapped (`updated`), was already current
+ * (`unchanged`), kept the old mesh (`failed`) or hosts nothing (`unplaced`).
+ */
+async function mountLive(
+  entries: readonly Entry[],
+  updateResult: 'updated' | 'unchanged' | 'failed' | 'unplaced' = 'updated',
+): Promise<MountedLive> {
+  const win = stubWindow();
+  const store = new SnapshotStore(stored(entries));
+  const thoughts = new FakeThoughts();
+  const statuses: string[] = [];
+  const updateNote = vi.fn().mockReturnValue(updateResult);
+  const addNote = vi.fn().mockReturnValue(true);
+  const handle = {
+    ready: Promise.resolve(),
+    deviceType: 'mock',
+    noteCount: () => 1,
+    addNote,
+    updateNote,
+  } as unknown as ProductionSceneHandle;
+
+  vi.mocked(createProductionScene).mockResolvedValue(handle);
+  await createProductionLivePage({} as HTMLCanvasElement, {
+    thoughts: thoughts as unknown as ThoughtCaptureController,
+    store,
+    onStatus: (text) => statuses.push(text),
+  });
+
+  const api = win.nocityCity2Live;
+  if (api === undefined) throw new Error('live page did not publish its diagnostics');
+  return { api, thoughts, updateNote, addNote, statuses, store };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe('live continuation boundary', () => {
+  it('updates one bound café below its cap and no-ops a capped follow-up', async () => {
+    const start = startEntry('cafe', iso(0), 'Café');
+    const { api, thoughts, updateNote, store } = await mountLive([start]);
+
+    expect(api.placements()).toEqual([{ threadId: 'cafe', siteKey: NOTE_SITE_ORDER[0]!.siteKey, bays: 0, storeys: 0 }]);
+    expect(updateNote).not.toHaveBeenCalled();
+    expect(store.writeCalls).toBe(0);
+
+    thoughts.emit(continueEntry('cafe', iso(1), 'cafe:c1'));
+
+    expect(updateNote).toHaveBeenCalledTimes(1);
+    const grown = updateNote.mock.calls[0]![0] as NotePlacement;
+    // Same thread, site, mass and facing; only the existing growth stage moved.
+    expect(grown).toMatchObject({
+      threadId: 'cafe',
+      siteKey: NOTE_SITE_ORDER[0]!.siteKey,
+      massId: 'cafe',
+      kind: 'cafe',
+      bays: 1,
+      storeys: 0,
+    });
+    expect(api.placements()[0]).toMatchObject({ threadId: 'cafe', bays: 1 });
+    expect(store.writeCalls).toBe(0);
+
+    // A further follow-up is capped: history is saved, the building is not
+    // rebuilt again.
+    thoughts.emit(continueEntry('cafe', iso(2), 'cafe:c2'));
+    expect(updateNote).toHaveBeenCalledTimes(1);
+    expect(api.placements()[0]?.bays).toBe(1);
+  });
+
+  it('applies a continuation only through the post-storage commit callback', async () => {
+    const start = startEntry('cafe', iso(0), 'Café');
+    const { api, thoughts, updateNote, store } = await mountLive([start]);
+
+    // Mounting reads storage once and never mutates the building or the store.
+    expect(updateNote).not.toHaveBeenCalled();
+    expect(store.writeCalls).toBe(0);
+
+    thoughts.emit(continueEntry('cafe', iso(1), 'cafe:c1'));
+
+    expect(updateNote).toHaveBeenCalledTimes(1);
+    expect(store.writeCalls).toBe(0);
+    expect(api.placements()[0]?.bays).toBe(1);
+  });
+
+  it('keeps the visible stage and reports a failed rebuild instead of the planned one', async () => {
+    const start = startEntry('cafe', iso(0), 'Café');
+    const { api, thoughts, updateNote, statuses } = await mountLive([start], 'failed');
+
+    thoughts.emit(continueEntry('cafe', iso(1), 'cafe:c1'));
+
+    expect(updateNote).toHaveBeenCalledTimes(1);
+    expect(api.placements()).toHaveLength(1);
+    expect(api.placements()[0]).toMatchObject({ threadId: 'cafe', bays: 0, storeys: 0 });
+    expect(statuses.at(-1)).toContain('follow-up render failed');
+
+    // A later commit retries from the still-visible stage and only then reports
+    // the grown form.
+    updateNote.mockReturnValue('updated');
+    thoughts.emit(continueEntry('cafe', iso(2), 'cafe:c2'));
+    expect(updateNote).toHaveBeenCalledTimes(2);
+    expect(api.placements()[0]?.bays).toBe(1);
+  });
+
+  it('keeps an unplaced thread’s follow-up as history without a building update', async () => {
+    const entries = Array.from({ length: NOTE_SITE_ORDER.length + 1 }, (_, index) =>
+      startEntry(`t${index}`, iso(index), `Note ${index}`),
+    );
+    const { api, thoughts, updateNote, addNote } = await mountLive(entries);
+
+    expect(api.placements()).toHaveLength(NOTE_SITE_ORDER.length);
+    expect(addNote).not.toHaveBeenCalled();
+    expect(api.placements().some((placement) => placement.threadId === 't8')).toBe(false);
+
+    thoughts.emit(continueEntry('t8', iso(100), 't8:c1'));
+
+    expect(updateNote).not.toHaveBeenCalled();
+    expect(addNote).not.toHaveBeenCalled();
+    expect(api.placements()).toHaveLength(NOTE_SITE_ORDER.length);
+    expect(api.placements().some((placement) => placement.threadId === 't8')).toBe(false);
   });
 });
