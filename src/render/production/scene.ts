@@ -56,6 +56,8 @@ import { meshesToEntity } from './integration/meshes';
 import { NOTE_CUE_COLOR, NOTE_CUE_DURATION, noteCueStrength } from './noteCue';
 import { resolveC2Plan } from './integration/plan';
 import type { ResolvedPlan } from './integration/plan';
+import { applyCandidateHorizonFog } from './integration/previewAtmosphere';
+import { candidateAtmosphereFrom } from './sceneAtmosphere';
 import { applyProductionPreset, readProductionRenderSettings, summarizePreset } from './performance/presets';
 import type { AppliedPresetSettings, ProductionPreset, ProductionRenderSettings } from './performance/presets';
 
@@ -254,7 +256,8 @@ export async function createProductionScene(
   // Read in the scene so both the `?city2` preview and the `?city2&live` route
   // honour it without touching `main.ts` routing. Absent or `off` keeps the
   // shipped water material byte-for-byte.
-  const waterReflects = waterFlagFrom(new URLSearchParams(window.location.search)) === 'reflect';
+  const params = new URLSearchParams(window.location.search);
+  const waterReflects = waterFlagFrom(params) === 'reflect';
 
   const stage = await Stage.create(canvas, {
     time: light === 'warm' ? 'dusk' : 'midday',
@@ -297,6 +300,20 @@ export async function createProductionScene(
   // comparison sources keep their existing plan and fallback rendering.
   const integrated = resolved.source === 'production';
   console.info(`city2: plan source "${resolved.source}"`);
+  // `?art=blue-hour` is a production-only, per-scene study. It is strictly
+  // opt-in, an applied review preset or the existing `?water=reflect` path wins
+  // in combinations, and the live route (which never passes a preset) opts in
+  // through the same resolved source.
+  const candidateAtmosphere = candidateAtmosphereFrom(
+    window.location.search,
+    resolved.source,
+    appliedPreset !== null,
+    waterReflects,
+  );
+  const blueHour = candidateAtmosphere.blueHour;
+  // `?atlas=on` only inside the study; the atlas chunk is dynamically imported
+  // below so neither the default route nor the no-atlas study fetches it.
+  const atlasRequested = candidateAtmosphere.atlas;
   // Scene-level selectable anchors that never enter the plan's matched pose
   // table. Empty for comparison sources, so their route is unchanged.
   const sceneAnchors: Readonly<Record<string, CameraAnchor>> = integrated
@@ -386,25 +403,65 @@ export async function createProductionScene(
   const skyLayer = stage.app.scene.layers.getLayerByName('Skybox');
   if (skyLayer) skyLayer.enabled = false;
 
+  // Reversible atmosphere candidate: horizon-matched linear fog, volumetric fog
+  // off. It re-asserts after the Stage environment pass and allocates nothing.
+  // Only the opt-in study registers it; every unflagged route is untouched.
+  if (blueHour) applyCandidateHorizonFog(stage, light);
+
   const materials = createProductionMaterials(stage, light);
   const root = new Entity('production');
   stage.app.root.addChild(root);
   // The resolved source (never the requested `auto`) decides whether the
   // production-only dusk balance applies; `place`/`c2` keep the C2 treatment.
-  applyProductionLighting(stage, root, materials, light, plan, resolved.source);
+  // `blueHour` is the optional study refinement of the warm production balance.
+  applyProductionLighting(stage, root, materials, light, plan, resolved.source, blueHour);
 
   let buildingCount = 0;
   let meshCount = 0;
   let boxCount = 0;
 
+  // Optional scene-owned environment atlas. The dynamic import keeps the
+  // checked-in atlas data out of every default and no-atlas chunk, so neither
+  // the unflagged preview nor the no-atlas study fetches it. A blocked import,
+  // rejected texture or unsupported environment keeps the playable no-atlas
+  // blue-hour path, and the returned handle is the only disposer.
+  let disposeCandidateAtlas: (() => void) | null = null;
+  let atlasAttached = false;
+  if (atlasRequested) {
+    try {
+      const { attachCandidateEnvironmentAtlas } = await import('./integration/environmentAtlas');
+      const result = attachCandidateEnvironmentAtlas(stage, light);
+      if (result.status === 'attached') {
+        disposeCandidateAtlas = () => result.dispose();
+        atlasAttached = true;
+        console.info('city2: candidate environment atlas attached (?atlas=on)');
+      } else {
+        console.info(
+          `city2: candidate environment atlas unavailable (${result.reason}); keeping no-atlas blue-hour`,
+        );
+      }
+    } catch (error) {
+      console.warn(`city2: candidate environment atlas failed; keeping no-atlas blue-hour: ${String(error)}`);
+    }
+  }
+  // Candidate surface responses are passed explicitly and only under the study;
+  // omitted options keep the shipped materials byte-for-byte.
+  const pavingOptions = blueHour ? { response: 'candidate' as const } : {};
+  const waterOptions = blueHour ? ({ response: 'candidate' as const, atlas: atlasAttached }) : {};
+
   // --- base plate: muted warm-grey apron under the whole district -----------
   // Production cuts the apron around the actual bent canal so the sunken water
   // is not overlaid by ground. The comparison sources keep the original single
   // box byte-for-byte.
-  {
+  try {
     if (integrated) {
       const terrain = buildBaseTerrain(plan);
-      const entity = meshesToEntity(stage.device, terrain, () => designSurface('apron', materials), 'ground-base');
+      const entity = meshesToEntity(
+        stage.device,
+        terrain,
+        () => designSurface('apron', materials, pavingOptions),
+        'ground-base',
+      );
       if (entity.drawCalls > 0) root.addChild(entity.entity);
       boxCount += 1;
     } else {
@@ -421,6 +478,12 @@ export async function createProductionScene(
       root.addChild(boxesToEntity(stage.device, [base], () => designSurface('apron', materials), 'ground-base'));
       boxCount += 1;
     }
+  } catch (error) {
+    // A fatal creation failure must not leave the candidate atlas owned by a
+    // scene that will never be disposed through the returned handle.
+    disposeCandidateAtlas?.();
+    disposeCandidateAtlas = null;
+    throw error;
   }
 
   // Water reflection is opt-in per scene. The material, the surfaces it binds,
@@ -434,16 +497,18 @@ export async function createProductionScene(
   try {
     const groundMeshes = buildProductionGround(plan);
     if (groundMeshes.length > 0) {
-      const ground = meshesToEntity(stage.device, groundMeshes, groundSurfaceFor(materials), 'ground');
+      const ground = meshesToEntity(stage.device, groundMeshes, groundSurfaceFor(materials, pavingOptions), 'ground');
       if (ground.drawCalls > 0) root.addChild(ground.entity);
     }
-    // C2 canal and ambient railway (never through the café frontage).
-    const canal = buildCanal(plan);
+    // C2 canal and ambient railway (never through the café frontage). Crossing
+    // lips and portal trim are additive and integrated-production-only; the
+    // comparison sources keep the pre-detail geometry byte-for-byte.
+    const canal = buildCanal(plan, { crossingDetail: integrated });
     // The sunken channel and the fountain basin need a surface response of their
     // own. Production binds one scene-owned material; comparison sources keep
     // the shared C2 `water` material byte-for-byte.
     const productionWater = usesProductionWater(resolved.source);
-    const water = productionWater ? createProductionWaterMaterial(stage.device, light) : materials.water;
+    const water = productionWater ? createProductionWaterMaterial(stage.device, light, waterOptions) : materials.water;
     if (productionWater) waterMaterial = water;
     const canalLookup = (key: MaterialKey) =>
       key === 'water' ? water : key === 'asphalt' ? materials.asphalt : materials.stone;
@@ -478,7 +543,7 @@ export async function createProductionScene(
         group.surface === 'water'
           ? () => water
           : group.surface === 'room' || group.surface === 'warmJoints' || group.surface === 'coolJoints'
-            ? () => designSurface(group.surface as 'room' | 'warmJoints' | 'coolJoints', materials)
+            ? () => designSurface(group.surface as 'room' | 'warmJoints' | 'coolJoints', materials, pavingOptions)
             : () => materials.stone;
       const entity = meshesToEntity(stage.device, group.meshes, lookup, group.name);
       if (entity.drawCalls > 0) {
@@ -1304,6 +1369,9 @@ export async function createProductionScene(
       detachPicking?.();
       waterReflection?.dispose();
       waterReflection = null;
+      // Scene-owned candidate resources are released before the Stage/app.
+      disposeCandidateAtlas?.();
+      disposeCandidateAtlas = null;
       root.destroy();
       stage.app.destroy();
     },
