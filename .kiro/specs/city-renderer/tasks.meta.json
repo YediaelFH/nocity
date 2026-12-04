@@ -208,6 +208,20 @@
         "chatSessionId": "sess_1df3c445-44f6-4158-93bc-7b041813607f",
         "timestamp": 1796339079005
       }
+    ],
+    "10.3 Add placement and scene property tests": [
+      {
+        "executionId": "902bc5d1-017f-4108-af4b-17c7fc490c4c",
+        "chatSessionId": "sess_7df5a21d-1b2c-41b1-b6cf-a62d142d53bf",
+        "timestamp": 1796348222305
+      }
+    ],
+    "11.2 Test the sweep and recovery": [
+      {
+        "executionId": "902bc5d1-017f-4108-af4b-17c7fc490c4c",
+        "chatSessionId": "sess_7df5a21d-1b2c-41b1-b6cf-a62d142d53bf",
+        "timestamp": 1796348222325
+      }
     ]
   }
 }

@@ -96,7 +96,7 @@ Conventions for every task:
     - Wire the primary page to the committed baseline and merge notifications by entry ID, without dropping entries during graphics initialization. Render one building per placed thread and none for waiting threads. Instantiate the opening and all required procedural area blocks before publishing their buildings; create a newly required block with the Save insertion, not on camera approach.
     - Preserve existing instance handles, lots, facing and anchors. Keep selection bound to the thread ID and hand off to the existing reader; a sign gets only literal title text. Ambient buildings and empty sites have no thread binding. Report stored placement conflicts while rendering resolver-assigned lots. Keep capture and reading usable without graphics.
     - _Requirements: 1.1, 1.3, 1.4, 1.5, 2.2, 2.3, 2.5, 2.7, 2.8, 3.4_
-  - [ ] 10.3 Add placement and scene property tests
+  - [x] 10.3 Add placement and scene property tests
     - **Property 1: Fixed inputs reproduce form and placement**
     - **Validates: Requirements 2.7, 3.4**
     - **Property 2: Identical titles do not merge identities**
@@ -113,7 +113,7 @@ Conventions for every task:
   - [ ] 11.1 Apply one clearance policy to all camera motion
     - Check orbit, pan, zoom, and fly-to against ambient and knowledge-building protected volumes using the swept near-plane margin. Accept only clear motion segments; preserve a usable exterior pose on obstruction. Check the exterior pose before publishing an occupied site that would enclose the camera.
     - _Requirements: 5.1, 5.2_
-  - [ ] 11.2 Test the sweep and recovery
+  - [x] 11.2 Test the sweep and recovery
     - Use an independent swept-volume check against `resolveCameraMotion`, including a blocked path with clear endpoints, near-plane-only clipping, and a large frame delta. Demonstrate normal movement, close orbit beside a neighbor, zoom toward a façade, pan toward a wall, and a fly-to whose direct path crosses a building.
     - **Property 6: Accepted camera motion is continuously clear**
     - **Validates: Requirements 5.1, 5.2, 5.3**
