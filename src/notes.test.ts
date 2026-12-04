@@ -6,6 +6,7 @@ import {
   bodyArb,
   createdArb,
   entryArb,
+  entrySetArb,
   idArb,
   laterCreatedArb,
   smallLotArb,
@@ -17,8 +18,11 @@ import {
   InvalidDraftError,
   LOOSE_THOUGHTS_DISTRICT,
   LotBackfillError,
+  MissingStartError,
   backfillLots,
+  listContinuations,
   listNotes,
+  saveContinuation,
   saveNote,
   type NoteDraft,
   type NoteIdentity,
@@ -191,6 +195,16 @@ function startNote(id: string, thread: string, created: string, overrides: Parti
     body: `${id} body.`,
     ...overrides,
   };
+}
+
+/** Continuation history order: creation instant ascending, then Entry ID ascending. */
+function compareContinuationOrder(a: Entry, b: Entry): number {
+  const timeA = createdTime(a);
+  const timeB = createdTime(b);
+  if (timeA !== timeB) {
+    return timeA < timeB ? -1 : 1;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 describe('saveNote', () => {
@@ -1311,5 +1325,322 @@ describe('saveNote lot allocation', () => {
     // The unrelated missing-lot prior was not backfilled and the duplicate keeps its lot.
     expect(storedEntry(store, 1).lot).toBeUndefined();
     expect(storedEntry(store, 0).lot).toEqual([1, 1]);
+  });
+});
+
+describe('saveContinuation', () => {
+  const start = startNote('note-start', 'thread-a', '2026-12-01T09:00:00+07:00');
+
+  function continuationIdentity(id: string, thread = 'thread-a', created = '2026-12-03T09:00:00+07:00'): NoteIdentity {
+    return { id, thread, created };
+  }
+
+  const continuationEntrySetArb = entrySetArb({
+    minThreads: 2,
+    maxThreads: 4,
+    minEntries: 2,
+    maxEntries: 7,
+    event: fc.constantFrom('start' as const, 'continue' as const),
+    created: fc.oneof({ weight: 3, arbitrary: tiedCreatedArb }, { weight: 1, arbitrary: createdArb }),
+  }).filter(({ entries }) => entries.some((entry) => entry.event === 'start'));
+
+  const continuationScenarioArb = continuationEntrySetArb.chain(({ entries }) => {
+    const parent = entries.find((entry) => entry.event === 'start');
+    if (parent === undefined) {
+      throw new Error('The continuation generator requires a start entry.');
+    }
+    const existingIds = new Set(entries.map((entry) => entry.id));
+    return fc
+      .record({
+        body: validBodyArb,
+        id: idArb.filter((value) => !existingIds.has(value)),
+        created: fc.oneof(tiedCreatedArb, createdArb),
+      })
+      .map(({ body, id, created }) => ({
+        entries,
+        body,
+        identity: { id, thread: parent.thread, created } satisfies NoteIdentity,
+      }));
+  });
+
+  // Feature: thread-continuation, Property 1: Continuation only appends to its existing thread
+  it('adds one continuation and leaves every prior stored key and raw value unchanged', async () => {
+    await fc.assert(
+      fc.asyncProperty(continuationScenarioArb, async ({ entries, body, identity }) => {
+        const store = storeFor(entries);
+        const before = store.records.map(([key, value]) => [key, value] as const);
+        const prior: Entry[] = [];
+        for (const [key, value] of before) {
+          if (typeof key !== 'string' || typeof value !== 'string') {
+            continue;
+          }
+          const parsed = parseEntry(value);
+          if (
+            parsed.ok &&
+            parsed.entry.id === key &&
+            parsed.entry.event === 'continue' &&
+            parsed.entry.thread === identity.thread
+          ) {
+            prior.push(parsed.entry);
+          }
+        }
+
+        const saved = await saveContinuation(body, identity, store);
+
+        // Exactly one append, with no replacement or backfill.
+        expect(store.addCalls).toBe(1);
+        expect(store.replaceCalls).toBe(0);
+        expect(store.records).toHaveLength(before.length + 1);
+        expect(store.records.slice(0, before.length)).toEqual(before);
+
+        const added = store.records[before.length];
+        expect(added?.[0]).toBe(identity.id);
+        const raw = added?.[1];
+        if (typeof raw !== 'string') {
+          throw new Error('Expected the continuation to be stored as raw Markdown text');
+        }
+        const parsed = parseEntry(raw);
+        if (!parsed.ok) {
+          throw new Error(
+            `Expected parseable continuation Markdown, got ${parsed.error.code}: ${parsed.error.message}`,
+          );
+        }
+        expect(parsed.entry).toEqual(saved);
+        expect(saved).toMatchObject({
+          id: identity.id,
+          thread: identity.thread,
+          event: 'continue',
+          created: identity.created,
+        });
+        expect(saved.body).toBe(normalizeBody(body));
+        // A continuation carries no start-only or extra front matter fields.
+        expect(saved.title).toBeUndefined();
+        expect(saved.district).toBeUndefined();
+        expect(saved.kind).toBeUndefined();
+        expect(saved.lot).toBeUndefined();
+
+        // The same history is readable after the commit, oldest first with ID ties.
+        const committed = store.records.map(([key, value]) => [key, value] as const);
+        const history = await listContinuations(identity.thread, store);
+        expect(history).toEqual([...prior, saved].sort(compareContinuationOrder));
+        expect(history.every((entry) => entry.event === 'continue' && entry.thread === identity.thread)).toBe(true);
+        expect(store.records).toEqual(committed);
+        expect(store.addCalls).toBe(1);
+        expect(store.replaceCalls).toBe(0);
+      }),
+      { numRuns: 150 },
+    );
+  }, 30_000);
+
+  it('rejects blank and whitespace-only bodies before touching the store', async () => {
+    for (const body of ['', ' ', '\t', '\n', '\r\n', '\u00a0', ' \t\n\r ']) {
+      const store = storeFor([start]);
+      const before = store.records.map(([key, value]) => [key, value] as const);
+
+      const pending = saveContinuation(body, continuationIdentity('note-follow-up'), store);
+
+      await expect(pending).rejects.toBeInstanceOf(InvalidDraftError);
+      await expect(pending).rejects.toMatchObject({ name: 'InvalidDraftError', reason: 'empty-body' });
+      expect(store.transactCalls).toBe(0);
+      expect(store.insertRequests).toBe(0);
+      expect(store.records).toEqual(before);
+    }
+  });
+
+  it('rejects a thread with no valid stored start and writes nothing', async () => {
+    const continuationOnly = startNote('note-continue-only', 'thread-a', '2026-12-02T09:00:00+07:00', {
+      event: 'continue',
+    });
+    const otherThreadStart = startNote('note-other', 'thread-b', '2026-12-01T09:00:00+07:00');
+    const wrongKeyStart = startNote('note-wrong-key', 'thread-a', '2026-12-01T09:00:00+07:00');
+    const stores = [
+      new MemoryStore(),
+      new MemoryStore([[otherThreadStart.id, serializeEntry(otherThreadStart)]]),
+      new MemoryStore([[continuationOnly.id, serializeEntry(continuationOnly)]]),
+      new MemoryStore([[start.id, 'This is not note Markdown.']]),
+      // The parsed ID does not match the storage key, so the record is not a valid start.
+      new MemoryStore([['different-key', serializeEntry(wrongKeyStart)]]),
+    ];
+
+    for (const store of stores) {
+      const before = store.records.map(([key, value]) => [key, value] as const);
+      const pending = saveContinuation('A follow-up.', continuationIdentity('note-follow-up'), store);
+
+      await expect(pending).rejects.toBeInstanceOf(MissingStartError);
+      await expect(pending).rejects.toMatchObject({ name: 'MissingStartError', thread: 'thread-a' });
+      expect(store.insertRequests).toBe(0);
+      expect(store.addCalls).toBe(0);
+      expect(store.records).toEqual(before);
+    }
+  });
+
+  it('rejects a reused Entry ID and writes nothing, even when the occupied record is unreadable', async () => {
+    const existing = startNote('note-taken', 'thread-a', '2026-12-02T09:00:00+07:00', { event: 'continue' });
+    const stores = [
+      new MemoryStore([
+        [start.id, serializeEntry(start)],
+        [existing.id, serializeEntry(existing)],
+      ]),
+      new MemoryStore([
+        [start.id, serializeEntry(start)],
+        ['note-taken', 'This is not note Markdown.'],
+      ]),
+    ];
+
+    for (const store of stores) {
+      const before = store.records.map(([key, value]) => [key, value] as const);
+      const pending = saveContinuation('A follow-up.', continuationIdentity('note-taken'), store);
+
+      await expect(pending).rejects.toBeInstanceOf(DuplicateNoteError);
+      await expect(pending).rejects.toMatchObject({ name: 'DuplicateNoteError', id: 'note-taken' });
+      expect(store.insertRequests).toBe(0);
+      expect(store.addCalls).toBe(0);
+      expect(store.records).toEqual(before);
+    }
+  });
+
+  it('leaves the store untouched when the insert is rejected', async () => {
+    const store = storeFor([start]);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+    store.rejectInsert = true;
+
+    await expect(saveContinuation('A follow-up.', continuationIdentity('note-follow-up'), store)).rejects.toThrow(
+      'Insert rejected',
+    );
+
+    expect(store.addCalls).toBe(0);
+    expect(store.records).toEqual(before);
+  });
+
+  it('resolves only after the transaction commits', async () => {
+    const store = storeFor([start]);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+    store.holdCommit = true;
+
+    let settled = false;
+    const pending = saveContinuation('A follow-up.', continuationIdentity('note-follow-up'), store).then((entry) => {
+      settled = true;
+      return entry;
+    });
+
+    for (let remaining = 5; remaining > 0; remaining -= 1) {
+      await Promise.resolve();
+    }
+    expect(settled).toBe(false);
+    expect(store.records).toEqual(before);
+    expect(store.addCalls).toBe(0);
+
+    store.releaseCommit();
+    const saved = await pending;
+    expect(settled).toBe(true);
+    expect(saved.event).toBe('continue');
+    expect(store.addCalls).toBe(1);
+    expect(store.records).toHaveLength(before.length + 1);
+    expect(store.records[before.length]?.[0]).toBe('note-follow-up');
+  });
+
+  it('does not backfill a lot or rewrite any prior record', async () => {
+    const prior = startNote('note-prior', 'thread-a', '2026-12-01T09:00:00+07:00');
+    const priorRaw = serializeEntry(prior);
+    expect(priorRaw).not.toContain('lot:');
+    const store = new MemoryStore([[prior.id, priorRaw]]);
+
+    const saved = await saveContinuation('A follow-up.', continuationIdentity('note-follow-up'), store);
+
+    expect(store.replaceCalls).toBe(0);
+    expect(store.records[0]).toEqual([prior.id, priorRaw]);
+    expect(saved.lot).toBeUndefined();
+    expect(String(store.records[1]?.[1])).not.toContain('lot:');
+
+    const reloaded = new MemoryStore(store.records.map(([key, value]) => [key, value] as const));
+    await expect(listContinuations('thread-a', reloaded)).resolves.toEqual([saved]);
+  });
+});
+
+describe('listContinuations', () => {
+  const startEntry = startNote('note-start', 'thread-a', '2026-12-01T08:00:00+07:00');
+  const first: Entry = {
+    id: 'a-cont',
+    thread: 'thread-a',
+    event: 'continue',
+    created: '2026-12-01T09:00:00+07:00',
+    body: 'First follow-up.',
+  };
+  const second: Entry = {
+    id: 'b-cont',
+    thread: 'thread-a',
+    event: 'continue',
+    created: '2026-12-02T09:00:00+07:00',
+    body: 'Second follow-up.',
+  };
+  const tiedA: Entry = {
+    id: 'a-tie',
+    thread: 'thread-a',
+    event: 'continue',
+    created: '2026-12-03T09:00:00+07:00',
+    body: 'Tied instant, smaller ID.',
+  };
+  const tiedZ: Entry = {
+    id: 'z-tie',
+    thread: 'thread-a',
+    event: 'continue',
+    created: '2026-12-03T02:00:00Z',
+    body: 'Tied instant, larger ID.',
+  };
+  const otherThread: Entry = {
+    id: 'other-cont',
+    thread: 'thread-b',
+    event: 'continue',
+    created: '2026-12-01T10:00:00+07:00',
+    body: 'Another thread.',
+  };
+  const explained: Entry = {
+    id: 'note-explained',
+    thread: 'thread-a',
+    event: 'explained',
+    created: '2026-12-02T10:00:00+07:00',
+    body: 'Not a continuation.',
+  };
+
+  it('returns only valid continuations for the thread, oldest first with ID ties', async () => {
+    const wrongKey: Entry = {
+      id: 'note-wrong-key',
+      thread: 'thread-a',
+      event: 'continue',
+      created: '2026-12-01T11:00:00+07:00',
+      body: 'Stored under another key.',
+    };
+    // Deliberately shuffled storage order, plus unreadable records.
+    const store = new MemoryStore([
+      [tiedZ.id, serializeEntry(tiedZ)],
+      [startEntry.id, serializeEntry(startEntry)],
+      ['not-a-note', 'This is not note Markdown.'],
+      [second.id, serializeEntry(second)],
+      [otherThread.id, serializeEntry(otherThread)],
+      [tiedA.id, serializeEntry(tiedA)],
+      ['different-key', serializeEntry(wrongKey)],
+      ['non-string-value', 42],
+      [explained.id, serializeEntry(explained)],
+      [first.id, serializeEntry(first)],
+    ]);
+    const before = store.records.map(([key, value]) => [key, value] as const);
+
+    const result = await listContinuations('thread-a', store);
+
+    expect(result.map((entry) => entry.id)).toEqual(['a-cont', 'b-cont', 'a-tie', 'z-tie']);
+    expect(result.every((entry) => entry.event === 'continue' && entry.thread === 'thread-a')).toBe(true);
+    expect(result[0]?.body).toBe('First follow-up.');
+    expect(store.records).toEqual(before);
+    expect(store.addCalls).toBe(0);
+    expect(store.replaceCalls).toBe(0);
+  });
+
+  it('returns an empty history for an unknown thread and never writes', async () => {
+    const store = storeFor([startEntry, first]);
+
+    await expect(listContinuations('thread-missing', store)).resolves.toEqual([]);
+    await expect(listContinuations('', store)).resolves.toEqual([]);
+    expect(store.addCalls).toBe(0);
+    expect(store.replaceCalls).toBe(0);
   });
 });

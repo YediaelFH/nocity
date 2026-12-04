@@ -139,6 +139,23 @@ export class DuplicateNoteError extends Error {
   }
 }
 
+/**
+ * Thrown when a continuation names a thread with no valid stored Start_Entry.
+ *
+ * The check runs inside the same transaction that would queue the insert, so a
+ * missing parent can never race a successful append. Nothing is written.
+ */
+export class MissingStartError extends Error {
+  /** The thread that has no valid stored start. */
+  readonly thread: string;
+
+  constructor(thread: string) {
+    super(`Cannot continue thread "${thread}": no valid start note is stored.`);
+    this.name = 'MissingStartError';
+    this.thread = thread;
+  }
+}
+
 /** Code-unit string comparison. Never uses localeCompare, so results do not depend on locale. */
 function compareStrings(a: string, b: string): number {
   if (a < b) {
@@ -148,6 +165,24 @@ function compareStrings(a: string, b: string): number {
     return 1;
   }
   return 0;
+}
+
+/**
+ * Reads one stored pair into a valid Entry, or returns `undefined`.
+ *
+ * A valid record needs a string key, a string raw value that parses, and a
+ * parsed Entry whose ID equals the storage key. Every other pair is unreadable
+ * and left untouched. This is the single record rule shared by note reads.
+ */
+function readStoredEntry(key: unknown, value: unknown): Entry | undefined {
+  if (typeof key !== 'string' || typeof value !== 'string') {
+    return undefined;
+  }
+  const parsed = parseEntry(value);
+  if (!parsed.ok || parsed.entry.id !== key) {
+    return undefined;
+  }
+  return parsed.entry;
 }
 
 /** The trimmed first non-blank line across LF, CRLF, or CR line endings. */
@@ -291,12 +326,73 @@ export async function saveNote(draft: NoteDraft, identity: NoteIdentity, store: 
   });
 }
 
+/**
+ * Appends one nonblank `continue` Entry to an existing stored thread and returns
+ * the parsed, committed Entry. It never rewrites a prior record.
+ *
+ * A blank body is rejected before the store is touched, using the same
+ * `InvalidDraftError` as capture. Inside one `store.transact` cycle the plan
+ * rejects a reused Entry ID, verifies that `identity.thread` has a valid stored
+ * Start_Entry, then queues exactly one insert. There is no lot planning and no
+ * backfill, so a continuation never mutates or fills a prior note. A missing
+ * parent, a duplicate key, or a rejected store request leaves the store as it
+ * was.
+ */
+export async function saveContinuation(body: string, identity: NoteIdentity, store: RawMarkdownStore): Promise<Entry> {
+  if (body.trim() === '') {
+    throw new InvalidDraftError('empty-body');
+  }
+
+  const entry: Entry = {
+    id: identity.id,
+    thread: identity.thread,
+    event: 'continue',
+    created: identity.created,
+    body,
+  };
+
+  return store.transact((transaction) => {
+    if (transaction.records.some(([key]) => key === entry.id)) {
+      throw new DuplicateNoteError(entry.id);
+    }
+
+    const hasStart = transaction.records.some(([key, value]) => {
+      const stored = readStoredEntry(key, value);
+      return stored !== undefined && stored.event === 'start' && stored.thread === identity.thread;
+    });
+    if (!hasStart) {
+      throw new MissingStartError(identity.thread);
+    }
+
+    const markdown = serializeEntry(entry);
+    const parsed = parseEntry(markdown);
+    if (!parsed.ok || !entriesEqual(parsed.entry, entry)) {
+      const detail = parsed.ok ? 'it did not round-trip the planned entry' : parsed.error.message;
+      throw new Error(`Generated continuation Markdown is invalid: ${detail}`);
+    }
+
+    transaction.add(entry.id, markdown);
+
+    return parsed.entry;
+  });
+}
+
 /** Newest first by creation instant, breaking equal instants by ascending Entry ID. */
 function compareNewestFirst(a: Entry, b: Entry): number {
   const timeA = createdTime(a);
   const timeB = createdTime(b);
   if (timeA !== timeB) {
     return timeA > timeB ? -1 : 1;
+  }
+  return compareStrings(a.id, b.id);
+}
+
+/** Oldest first by creation instant, breaking equal instants by ascending Entry ID. */
+function compareOldestFirst(a: Entry, b: Entry): number {
+  const timeA = createdTime(a);
+  const timeB = createdTime(b);
+  if (timeA !== timeB) {
+    return timeA < timeB ? -1 : 1;
   }
   return compareStrings(a.id, b.id);
 }
@@ -315,16 +411,41 @@ export async function listNotes(store: RawMarkdownStore): Promise<NoteReadResult
   let unreadable = 0;
 
   for (const [key, value] of raw) {
-    const parsed = typeof value === 'string' ? parseEntry(value) : undefined;
-    if (typeof key !== 'string' || parsed === undefined || !parsed.ok || parsed.entry.id !== key) {
+    const entry = readStoredEntry(key, value);
+    if (entry === undefined) {
       unreadable += 1;
       continue;
     }
-    if (parsed.entry.event === 'start') {
-      entries.push(parsed.entry);
+    if (entry.event === 'start') {
+      entries.push(entry);
     }
   }
 
   entries.sort(compareNewestFirst);
   return { entries, unreadable };
+}
+
+/**
+ * Reads every stored record and returns the valid Continuations for one thread,
+ * oldest first by creation instant and then ascending Entry ID.
+ *
+ * The same record rules as `listNotes` apply: a non-string key or value, a parse
+ * failure, or a key/Entry ID mismatch is not listed and is left untouched.
+ * Entries of other threads, starts, and other events are ignored. Reading never
+ * writes, removes, or repairs a record, and a store-wide read failure rejects
+ * rather than returning an empty history.
+ */
+export async function listContinuations(threadId: string, store: RawMarkdownStore): Promise<Entry[]> {
+  const raw = await store.listRaw();
+  const entries: Entry[] = [];
+
+  for (const [key, value] of raw) {
+    const entry = readStoredEntry(key, value);
+    if (entry !== undefined && entry.event === 'continue' && entry.thread === threadId) {
+      entries.push(entry);
+    }
+  }
+
+  entries.sort(compareOldestFirst);
+  return entries;
 }
