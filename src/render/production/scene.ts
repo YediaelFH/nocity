@@ -24,6 +24,7 @@ import { buildBuilding } from './buildings';
 import { buildPlacedLandmark } from './buildings/landmark';
 import { buildProductionGround } from './place';
 import { buildIntegratedPlacePlan } from './place/district';
+import { composeOuterDistrict } from './integration/context';
 import { noteBuildingSpec } from './place/noteSites';
 import type { NotePlacement } from './place/noteSites';
 import { pickKnowledgeThread } from '../cityProjection';
@@ -31,7 +32,7 @@ import type { KnowledgeCandidate, SceneAabb } from '../cityProjection';
 import { Stage } from '../stage';
 import type { SliceLight } from '../slice/c2/contract';
 import { GAMEPLAY, TOPDOWN, anchorFromPose } from './contract';
-import type { BuildingSpec, CameraAnchor, MaterialKey, PlanSource, SceneStats, SiteSpec } from './contract';
+import type { BuildingSpec, BuiltMesh, CameraAnchor, MaterialKey, PlanSource, SceneStats, SiteSpec } from './contract';
 import {
   clearanceOptions,
   collectProtectedVolumes,
@@ -156,6 +157,23 @@ function clearColorFor(light: SliceLight): Color {
   return light === 'warm' ? new Color(0.47, 0.42, 0.55) : new Color(0.6, 0.68, 0.76);
 }
 
+/**
+ * Player-facing opening proposal for the composed production place.
+ *
+ * A scene-level anchor, not a plan pose: it is reached only through
+ * `showAnchor('opening')`/`anchors()`, goes through the same clearance guard as
+ * every named anchor, and renders with the gameplay fov (42°). The matched
+ * `gameplay` pose, the plan anchor table, the initial pose and the comparison
+ * sources stay exactly as before. Exposed for the guarded 5.25 view controls.
+ */
+const PRODUCTION_OPENING: CameraAnchor = anchorFromPose({
+  eye: [17, 11, 22],
+  target: [0, 2.2, -4],
+  fov: GAMEPLAY.fov,
+  near: GAMEPLAY.near,
+  far: GAMEPLAY.far,
+});
+
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
 interface StatsTally {
@@ -244,6 +262,9 @@ export async function createProductionScene(
 
   const requested = options.source ?? 'auto';
   let resolved: ResolvedPlan;
+  // Grouped perimeter geometry from the outer composition; production only.
+  // Comparison sources keep the original scene-level context rows.
+  let outerContextMeshes: readonly BuiltMesh[] = [];
   if (requested === 'place') {
     // Before-state only; loaded lazily so production never executes it.
     const { resolvePlacePlan } = await import('./integration/legacyPlace');
@@ -252,14 +273,23 @@ export async function createProductionScene(
     resolved = resolveC2Plan();
   } else {
     // Production and auto are the static integrated seam. A throw surfaces;
-    // there is no catch-to-place and no legacy building fallback.
-    resolved = { source: 'production', plan: buildIntegratedPlacePlan(), legacy: null };
+    // there is no catch-to-place and no legacy building fallback. The outer
+    // composition replaces only the ambient railway and is applied before any
+    // clearance volume is collected, so protection follows the actual deck.
+    const composed = composeOuterDistrict(buildIntegratedPlacePlan());
+    resolved = { source: 'production', plan: composed.plan, legacy: null };
+    outerContextMeshes = composed.meshes;
   }
   const plan = resolved.plan;
   // New integrated content (tower, rail, dressing) is production-only; the
   // comparison sources keep their existing plan and fallback rendering.
   const integrated = resolved.source === 'production';
   console.info(`city2: plan source "${resolved.source}"`);
+  // Scene-level selectable anchors that never enter the plan's matched pose
+  // table. Empty for comparison sources, so their route is unchanged.
+  const sceneAnchors: Readonly<Record<string, CameraAnchor>> = integrated
+    ? { opening: PRODUCTION_OPENING }
+    : {};
 
   let volumes: ProtectedVolume[] = clearanceEnabled ? collectProtectedVolumes(plan) : [];
   // The raised deck/train and its pier solids join the policy before the first
@@ -541,10 +571,29 @@ export async function createProductionScene(
   for (const spec of plan.buildings) buildOne(spec);
   for (const spec of plan.background) buildOne(spec);
 
-  // Second, lower-detail context row beyond the plan bounds: muted smooth-kit
-  // masses below the hero roofline so the overview is not a district on a bare
-  // apron. Deterministic, no note binding.
-  {
+  // Context fabric beyond the plan bounds. Production consumes the composed
+  // outer district's grouped meshes (one entity, grouped per material) instead
+  // of rebuilding the old full-kit rows; the comparison sources keep the
+  // original scene-level rows byte-for-byte so their evidence is unchanged.
+  if (integrated) {
+    if (outerContextMeshes.length > 0) {
+      try {
+        const entity = meshesToEntity(
+          stage.device,
+          outerContextMeshes,
+          (key: MaterialKey) => materials[key] ?? materials.stone,
+          'outer-district',
+        );
+        if (entity.drawCalls > 0) {
+          // Authored at plate y 0; lifted once for the whole grouped context.
+          entity.entity.setPosition(0, PLATE, 0);
+          root.addChild(entity.entity);
+        }
+      } catch (error) {
+        console.error(`city2: outer district failed: ${String(error)}`);
+      }
+    }
+  } else {
     const context: Parameters<typeof buildBuilding>[0][] = [];
     const yawFacing = (z: number): 0 | 2 => (z < (plan.bounds.z0 + plan.bounds.z1) / 2 ? 2 : 0);
     for (let i = 0; i < 7; i++) {
@@ -1147,7 +1196,7 @@ export async function createProductionScene(
       stage.app.destroy();
     },
     async showAnchor(id: string): Promise<void> {
-      const anchor = plan.anchors[id as keyof typeof plan.anchors];
+      const anchor = sceneAnchors[id] ?? plan.anchors[id as keyof typeof plan.anchors];
       if (anchor === undefined) {
         console.warn(`city2: unknown anchor "${id}"`);
         return;
@@ -1182,7 +1231,7 @@ export async function createProductionScene(
       return cloneAnchor(currentAnchor);
     },
     anchors(): string[] {
-      return Object.keys(plan.anchors);
+      return [...Object.keys(plan.anchors), ...Object.keys(sceneAnchors)];
     },
     stats,
     protectedVolumes(): readonly ProtectedVolume[] {
