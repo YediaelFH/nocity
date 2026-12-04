@@ -181,6 +181,14 @@ function marketClusters(plan: PlacePlan): DressingCluster[] {
   return dressingClusters(plan).filter((cluster) => cluster.reason === 'market-promenade');
 }
 
+function plazaEdge(plan: PlacePlan): DressingCluster[] {
+  return dressingClusters(plan).filter((cluster) => cluster.reason === 'plaza-edge');
+}
+
+function plazaBeds(plan: PlacePlan): DressingCluster[] {
+  return dressingClusters(plan).filter((cluster) => cluster.reason === 'plaza-bed');
+}
+
 function triangleTotal(plan: PlacePlan): number {
   return buildDressingMeshes(plan).reduce((total, mesh) => total + mesh.indices.length / 3, 0);
 }
@@ -412,13 +420,21 @@ describe('buildDressingMeshes', () => {
     expect(dressingClusters(buildIntegratedPlacePlan())).toEqual(dressingClusters(buildIntegratedPlacePlan()));
   });
 
-  it('publishes the nine reviewed clusters with unique ids and real reasons', () => {
+  it('publishes the sixteen reviewed clusters with unique ids and real reasons', () => {
     const clusters = dressingClusters(buildIntegratedPlacePlan());
-    expect(clusters).toHaveLength(9);
+    expect(clusters).toHaveLength(16);
     expect(clusters.length).toBeLessThanOrEqual(DRESSING_BUDGETS.clusterLimit);
     expect(new Set(clusters.map((cluster) => cluster.id)).size).toBe(clusters.length);
     expect(new Set(clusters.map((cluster) => cluster.reason))).toEqual(
-      new Set(['cafe-terrace', 'fountain-pocket', 'canal-promenade', 'south-garden', 'market-promenade']),
+      new Set([
+        'cafe-terrace',
+        'fountain-pocket',
+        'canal-promenade',
+        'south-garden',
+        'market-promenade',
+        'plaza-edge',
+        'plaza-bed',
+      ]),
     );
     for (const cluster of clusters) {
       expect(cluster.x1).toBeGreaterThan(cluster.x0);
@@ -609,6 +625,21 @@ describe('buildDressingMeshes', () => {
     }
   });
 
+  it('sets every market stall edge 1.6-1.8 m from the kerb', () => {
+    const plan = buildIntegratedPlacePlan();
+    const street = plan.streets.find((candidate) => candidate.id === 'street-primary-street');
+    expect(street).toBeDefined();
+    expect(street!.z1).toBeCloseTo(6.8, 9);
+
+    const stalls = marketClusters(plan).filter((cluster) => cluster.id.startsWith('dressing-market-stall'));
+    expect(stalls).toHaveLength(4);
+    for (const stall of stalls) {
+      const clear = stall.z0 - street!.z1;
+      expect(clear).toBeGreaterThanOrEqual(1.6 - EPS);
+      expect(clear).toBeLessThanOrEqual(1.8 + EPS);
+    }
+  });
+
   it('spaces every market cluster at least 1.6 m from the next one', () => {
     const market = marketClusters(buildIntegratedPlacePlan());
     expect(market.length).toBeGreaterThan(1);
@@ -648,6 +679,135 @@ describe('buildDressingMeshes', () => {
         expect(rectsOverlap(rect, footprint)).toBe(false);
       }
       expect(rectsOverlap(rect, approach)).toBe(false);
+    }
+  });
+
+  it('builds the plaza hedge at z 14.2..14.8 from x -32 to 14, open at the fountain approach and both canal walks', () => {
+    const plan = buildIntegratedPlacePlan();
+    const edge = plazaEdge(plan);
+    expect(edge.length).toBeGreaterThanOrEqual(2);
+    const rects = edge.map(clusterRect);
+
+    for (const hedge of edge) {
+      expect(hedge.height).toBeGreaterThan(0);
+      expect(hedge.height).toBeLessThanOrEqual(DRESSING_BUDGETS.plazaPlantMax + EPS);
+    }
+
+    for (const rect of rects) {
+      expect(rect.x0).toBeGreaterThanOrEqual(-32 - EPS);
+      expect(rect.x1).toBeLessThanOrEqual(14 + EPS);
+      expect(rect.z0).toBeGreaterThanOrEqual(14.2 - EPS);
+      expect(rect.z1).toBeLessThanOrEqual(14.8 + EPS);
+      expect(insideRect(plan.bounds, rect.x0, rect.z0)).toBe(true);
+      expect(insideRect(plan.bounds, rect.x1, rect.z1)).toBe(true);
+    }
+    expect(Math.min(...rects.map((rect) => rect.x0))).toBeCloseTo(-32, 9);
+    expect(Math.max(...rects.map((rect) => rect.x1))).toBeCloseTo(14, 9);
+
+    // The fountain pocket axis stays open through the hedge.
+    const fountain = plan.publicSpaces.find((space) => space.id === 'corner-pocket')?.focus;
+    expect(fountain).toBeDefined();
+    const approach = { x0: fountain!.x - 1.3, x1: fountain!.x + 1.3, z0: 7.6, z1: 14.35 };
+    expect(approach.x1 - approach.x0).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
+    for (const rect of rects) {
+      expect(rectsOverlap(rect, approach)).toBe(false);
+      expect(rect.x1 <= approach.x0 + EPS || rect.x0 >= approach.x1 - EPS).toBe(true);
+    }
+
+    // The east hedge end leaves a clear opening to the promenade, wide enough
+    // for both canal-facing walks.
+    const promenade = plan.ground.patches.find((patch) => patch.id === 'canal-promenade');
+    expect(promenade).toBeDefined();
+    expect(promenade!.x0 - Math.max(...rects.map((rect) => rect.x1))).toBeGreaterThanOrEqual(
+      DRESSING_BUDGETS.circulation - EPS,
+    );
+    const walks = [
+      { x0: 14, z0: 7, x1: 15.65, z1: 8.8 },
+      { x0: 14, z0: 11, x1: 15.65, z1: 12.8 },
+    ];
+    for (const walk of walks) {
+      expect(walk.x1 - walk.x0).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
+      for (const rect of rects) expect(rectsOverlap(rect, walk)).toBe(false);
+      for (const cluster of dressingClusters(plan)) {
+        if (cluster.reason === 'plaza-edge') continue;
+        expect(rectsOverlap(clusterRect(cluster), walk)).toBe(false);
+      }
+    }
+  });
+
+  it('keeps the plaza hedge clear of water, banks, crossings, sites, fabric, the approach, foci and every cluster', () => {
+    const plan = buildIntegratedPlacePlan();
+    const segments = canalSegments(plan);
+    const footprints = [...plan.buildings, ...plan.background].map(buildingRect);
+    const focuses = plan.publicSpaces.flatMap((space) => (space.focus ? [space.focus] : []));
+    const approach = approachRect(plan);
+    const clusters = dressingClusters(plan);
+    const edge = plazaEdge(plan);
+    expect(edge).toHaveLength(4);
+
+    for (const hedge of edge) {
+      const rect = clusterRect(hedge);
+      for (const segment of segments) {
+        expect(segmentRectGap(segment, rect)).toBeGreaterThan(segment.half + plan.canal.bankWidth + EPS);
+      }
+      for (const crossing of plan.ground.crossings) {
+        expect(rectsOverlap(rect, crossing)).toBe(false);
+      }
+      for (const site of plan.sites) {
+        expect(rectsOverlap(rect, site)).toBe(false);
+      }
+      for (const footprint of footprints) {
+        expect(rectsOverlap(rect, footprint)).toBe(false);
+      }
+      expect(rectsOverlap(rect, approach)).toBe(false);
+      for (const focus of focuses) {
+        expect(pointRectDistance(focus.x, focus.z, rect)).toBeGreaterThan(
+          focus.radius + DRESSING_BUDGETS.focusPad + EPS,
+        );
+      }
+      for (const cluster of clusters) {
+        if (cluster.reason === 'plaza-edge') continue;
+        expect(rectGap(rect, clusterRect(cluster))).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
+      }
+    }
+  });
+
+  it('adds three low planting beds between the market row and the fountain, with 1.6 m gaps', () => {
+    const plan = buildIntegratedPlacePlan();
+    const beds = plazaBeds(plan);
+    expect(beds).toHaveLength(3);
+    const clusters = dressingClusters(plan);
+    const focuses = plan.publicSpaces.flatMap((space) => (space.focus ? [space.focus] : []));
+
+    for (const bed of beds) {
+      expect(bed.height).toBeGreaterThan(0);
+      expect(bed.height).toBeLessThanOrEqual(DRESSING_BUDGETS.plazaPlantMax + EPS);
+      const rect = clusterRect(bed);
+      expect(rect.x0).toBeGreaterThanOrEqual(plan.bounds.x0 - EPS);
+      expect(rect.x1).toBeLessThanOrEqual(plan.bounds.x1 + EPS);
+      expect(rect.z0).toBeGreaterThanOrEqual(plan.bounds.z0 - EPS);
+      expect(rect.z1).toBeLessThanOrEqual(plan.bounds.z1 + EPS);
+      // Inside the south plaza paving, between the market row and the fountain.
+      expect(rect.z0).toBeGreaterThan(6.8 + EPS);
+      expect(rect.z1).toBeLessThan(15 - EPS);
+      expect(rect.x0).toBeGreaterThan(2.03 + DRESSING_BUDGETS.circulation - EPS);
+      for (const focus of focuses) {
+        expect(pointRectDistance(focus.x, focus.z, rect)).toBeGreaterThan(
+          focus.radius + DRESSING_BUDGETS.focusPad + EPS,
+        );
+      }
+      for (const cluster of clusters) {
+        if (cluster.id === bed.id) continue;
+        expect(rectGap(rect, clusterRect(cluster))).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
+      }
+    }
+
+    for (let i = 0; i < beds.length; i++) {
+      for (let j = i + 1; j < beds.length; j++) {
+        expect(rectGap(clusterRect(beds[i]!), clusterRect(beds[j]!))).toBeGreaterThanOrEqual(
+          DRESSING_BUDGETS.circulation - EPS,
+        );
+      }
     }
   });
 });

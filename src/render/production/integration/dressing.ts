@@ -16,6 +16,11 @@
  *   keys. Geometry stays inside the plan bounds, clear of water, sites,
  *   crossings and the tower approach, and leaves a 1.6 m circulation strip in
  *   front of every frontage face and between the market stalls.
+ * - The same builder adds the plaza's low planted edge (two hedge runs along
+ *   z 14.35..14.75 with a fountain-approach gap and a canal-walk opening) and
+ *   three low planting beds between the market row and the fountain, so the
+ *   former bare apron reads as a room rather than a field. Every new run keeps
+ *   the 1.6 m circulation clear and stays below 0.9 m.
  *
  * Everything is data-derived and table-explicit: no PlayCanvas, no DOM, no
  * clock and no randomness, so two calls always return deeply equal results.
@@ -45,7 +50,9 @@ export type DressingReason =
   | 'fountain-pocket'
   | 'canal-promenade'
   | 'south-garden'
-  | 'market-promenade';
+  | 'market-promenade'
+  | 'plaza-edge'
+  | 'plaza-bed';
 
 /** One public-life cluster, with its plan-view footprint for clearance checks. */
 export interface DressingCluster {
@@ -58,6 +65,8 @@ export interface DressingCluster {
   z0: number;
   x1: number;
   z1: number;
+  /** Tallest part in metres above the cluster floor; low planting stays ≤0.9. */
+  height: number;
 }
 
 /**
@@ -69,6 +78,7 @@ export interface DressingCluster {
  *   shrubs stay at or below `lowCanopyMax`.
  * - entrance/approach/focus clearances are the same guards the tests assert.
  * - clusters and triangles bound the public-life geometry.
+ * - `plazaPlantMax` caps the plaza hedge runs and planting beds.
  * - `circulation` is the clear strip kept between furniture and a frontage.
  */
 export const DRESSING_BUDGETS = {
@@ -80,8 +90,9 @@ export const DRESSING_BUDGETS = {
   entranceClearance: 2.0,
   approachPad: 0.8,
   focusPad: 1.0,
-  clusterLimit: 9,
+  clusterLimit: 16,
   triangleLimit: 6000,
+  plazaPlantMax: 0.9,
   circulation: 1.6,
 } as const;
 
@@ -521,6 +532,76 @@ function marketBenchRowParts(): Part[] {
   ];
 }
 
+/** Plaza edge and planting-bed metrics, in metres. */
+const PLAZA_EDGE_Z = 14.55;
+const PLAZA_EDGE_PLINTH_DEPTH = 0.4;
+/** The fountain axis through the south edge: a 2.6 m clear opening. */
+const PLAZA_EDGE_GAP = { x0: 8.5, x1: 11.1 } as const;
+const HEDGE_TOPS = [0.52, 0.46, 0.56, 0.48, 0.54] as const;
+
+/**
+ * One low planted balustrade run: stone plinth and posts, a soil strip, a
+ * clipped hedge broken into modules, and sparse white flower tips. Local x
+ * spans the run; local z is the depth axis. No part exceeds 0.9 m.
+ */
+function hedgeRunParts(length: number): Part[] {
+  const parts: Part[] = [
+    { key: 'stone', x: 0, z: 0, w: length, d: PLAZA_EDGE_PLINTH_DEPTH, h: 0.18, y: 0 },
+    { key: 'soil', x: 0, z: 0, w: Math.max(0.3, length - 0.12), d: 0.32, h: 0.04, y: 0.18 },
+  ];
+  // Module count is derived from the run length, never from randomness.
+  const modules = Math.max(1, Math.round(length / 1.9));
+  const pitch = length / modules;
+  for (let index = 0; index < modules; index++) {
+    const localX = -length / 2 + pitch * (index + 0.5);
+    const top = HEDGE_TOPS[index % HEDGE_TOPS.length]!;
+    parts.push({
+      key: 'canopyDeep',
+      x: localX,
+      z: 0,
+      w: Math.max(0.4, pitch - 0.24),
+      d: 0.34,
+      h: top,
+      y: 0.21,
+    });
+    if (index % 2 === 0) {
+      parts.push({ key: 'flowerWhite', x: localX, z: 0, w: 0.2, d: 0.2, h: 0.08, y: 0.21 + top });
+    }
+  }
+  const posts = Math.max(2, Math.round(length / 3.3) + 1);
+  // Inset the end posts by half their width so the run footprint stays exact.
+  const postSpan = Math.max(0, length - 0.22);
+  const postPitch = posts > 1 ? postSpan / (posts - 1) : 0;
+  for (let index = 0; index < posts; index++) {
+    parts.push({
+      key: 'stone',
+      x: -postSpan / 2 + postPitch * index,
+      z: 0,
+      w: 0.22,
+      d: 0.34,
+      h: 0.68,
+      y: 0.18,
+    });
+  }
+  return parts;
+}
+
+/** A low rectangular planting bed: stone kerb, soil, planting, flower tips. */
+function plantingBedParts(w: number, d: number): Part[] {
+  const rim = 0.12;
+  return [
+    { key: 'stone', x: 0, z: -(d / 2 - rim / 2), w, d: rim, h: 0.3, y: 0 },
+    { key: 'stone', x: 0, z: d / 2 - rim / 2, w, d: rim, h: 0.3, y: 0 },
+    { key: 'stone', x: -(w / 2 - rim / 2), z: 0, w: rim, d: d - rim * 2, h: 0.3, y: 0 },
+    { key: 'stone', x: w / 2 - rim / 2, z: 0, w: rim, d: d - rim * 2, h: 0.3, y: 0 },
+    { key: 'soil', x: 0, z: 0, w: w - rim * 2, d: d - rim * 2, h: 0.05, y: 0.25 },
+    { key: 'canopyDeep', x: 0, z: 0, w: w - 0.36, d: d - 0.36, h: 0.32, y: 0.3 },
+    { key: 'flowerWhite', x: -w / 4, z: d / 5, w: 0.16, d: 0.16, h: 0.1, y: 0.62 },
+    { key: 'flowerWhite', x: w / 6, z: -d / 5, w: 0.14, d: 0.14, h: 0.09, y: 0.63 },
+    { key: 'flowerWhite', x: w / 4, z: d / 6, w: 0.13, d: 0.13, h: 0.08, y: 0.64 },
+  ];
+}
+
 interface ClusterSource {
   id: string;
   reason: DressingReason;
@@ -529,6 +610,69 @@ interface ClusterSource {
   yaw: number;
   parts: readonly Part[];
 }
+
+/**
+ * Two hedge runs split by the fountain approach. The east run stops at x 14,
+ * leaving the 1.65 m plaza-to-promenade opening that carries both canal walks.
+ * Each run is shortened around any tall canopy base inside the hedge band, so
+ * the canopy set is never moved or clipped.
+ */
+const HEDGE_TREE_CLEARANCE = 0.5;
+const PLAZA_HEDGE_RUNS = [
+  { id: 'dressing-plaza-hedge-west', x0: -32.0, x1: PLAZA_EDGE_GAP.x0 },
+  { id: 'dressing-plaza-hedge-east', x0: PLAZA_EDGE_GAP.x1, x1: 14.0 },
+].flatMap((run) => {
+  const cuts = CANOPY_TABLE.filter(
+    (canopy) =>
+      canopy.kind !== 'shrub' && canopy.z >= 14.2 && canopy.z <= 14.8 && canopy.x > run.x0 && canopy.x < run.x1,
+  )
+    .map((canopy) => canopy.x)
+    .sort((a, b) => a - b);
+  const segments: { id: string; x0: number; x1: number }[] = [];
+  let cursor = run.x0;
+  for (let index = 0; index < cuts.length; index++) {
+    const gap0 = Math.max(cursor, cuts[index]! - HEDGE_TREE_CLEARANCE);
+    const gap1 = Math.min(run.x1, cuts[index]! + HEDGE_TREE_CLEARANCE);
+    if (gap0 - cursor > EPS) {
+      segments.push({ id: `${run.id}-${index}`, x0: cursor, x1: gap0 });
+    }
+    cursor = gap1;
+  }
+  if (run.x1 - cursor > EPS) {
+    segments.push({ id: `${run.id}-${cuts.length}`, x0: cursor, x1: run.x1 });
+  }
+  return segments;
+});
+
+/**
+ * Three low beds in the east plaza. Their 1.6 m gaps are explicit: the market
+ * bed clears the last stall, the axis bed stays west of the fountain corridor,
+ * and the south bed leaves 1.65 m to the hedge.
+ */
+const PLAZA_BED_TABLE = [
+  { id: 'dressing-plaza-bed-market', x: 4.55, z: 9.3, w: 1.7, d: 1.2 },
+  { id: 'dressing-plaza-bed-axis', x: 7.7, z: 9.8, w: 1.4, d: 1.2 },
+  { id: 'dressing-plaza-bed-south', x: 4.55, z: 12.1, w: 1.7, d: 1.2 },
+] as const;
+
+const PLAZA_EDGE_CLUSTERS: readonly ClusterSource[] = [
+  ...PLAZA_HEDGE_RUNS.map((run) => ({
+    id: run.id,
+    reason: 'plaza-edge' as const,
+    x: (run.x0 + run.x1) / 2,
+    z: PLAZA_EDGE_Z,
+    yaw: 0,
+    parts: hedgeRunParts(run.x1 - run.x0),
+  })),
+  ...PLAZA_BED_TABLE.map((bed) => ({
+    id: bed.id,
+    reason: 'plaza-bed' as const,
+    x: bed.x,
+    z: bed.z,
+    yaw: 0,
+    parts: plantingBedParts(bed.w, bed.d),
+  })),
+];
 
 /**
  * Clusters, each attached to a real place:
@@ -541,7 +685,10 @@ interface ClusterSource {
  *   existing promenade lamp;
  * - the south garden gets a picnic table, a bench and two planters;
  * - the primary street's south edge gets four market kiosks and a bench row,
- *   set back 1.6 m from the kerb so both sides of the street read as frontage.
+ *   set back 1.6 m from the kerb so both sides of the street read as frontage;
+ * - the plaza's south edge gets two low planted hedge runs, split at the
+ *   fountain approach and stopping short of both canal walks, plus three low
+ *   beds that break the open paving into a room.
  *
  * No cluster touches a building, site, crossing, water or the tower approach.
  */
@@ -599,7 +746,8 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
     id: 'dressing-market-stall-west',
     reason: 'market-promenade',
     x: -26.8,
-    z: 9.25,
+    // The awning/valance edge lands at z0 8.40: 1.60 m clear of the kerb.
+    z: 9.2,
     yaw: 0,
     parts: marketStallParts(),
   },
@@ -607,7 +755,7 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
     id: 'dressing-market-stall-mid',
     reason: 'market-promenade',
     x: -21.5,
-    z: 9.25,
+    z: 9.2,
     yaw: 0,
     parts: marketStallParts(),
   },
@@ -615,7 +763,7 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
     id: 'dressing-market-stall-east',
     reason: 'market-promenade',
     x: -11.8,
-    z: 9.25,
+    z: 9.2,
     yaw: 0,
     parts: marketStallParts(),
   },
@@ -623,7 +771,7 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
     id: 'dressing-market-stall-pocket',
     reason: 'market-promenade',
     x: 0.2,
-    z: 9.25,
+    z: 9.2,
     yaw: 0,
     parts: marketStallParts(),
   },
@@ -635,6 +783,7 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
     yaw: 0,
     parts: marketBenchRowParts(),
   },
+  ...PLAZA_EDGE_CLUSTERS,
 ];
 
 /** Plan-view footprint of a cluster source, independent of the mesh builder. */
@@ -695,11 +844,13 @@ function buildDressing(plan: PlacePlan): DressingData {
     const sin = Math.sin(rad);
     const right: Vec3 = [cos, 0, -sin];
     const forward: Vec3 = [sin, 0, cos];
+    let height = 0;
     for (const part of source.parts) {
       const cx = source.x + part.x * cos + part.z * sin;
       const cz = source.z - part.x * sin + part.z * cos;
       const cy = CLUSTER_FLOOR + part.y + part.h / 2;
       builder.orientedBox(part.key, [cx, cy, cz], [part.w, part.h, part.d], right, [0, 1, 0], forward);
+      height = Math.max(height, part.y + part.h);
     }
     clusters.push({
       id: source.id,
@@ -710,6 +861,7 @@ function buildDressing(plan: PlacePlan): DressingData {
       z0: rect.z0,
       x1: rect.x1,
       z1: rect.z1,
+      height,
     });
   }
   return { clusters, meshes: bakeMeshes(builder, { x: 0, z: 0, yaw: 0 }) };
