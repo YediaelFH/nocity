@@ -292,9 +292,11 @@ export async function createProductionScene(
     // Scene-level design: raised rooms, street curbs, paving overlay bands.
     for (const group of buildDesignGround(plan)) {
       const lookup =
-        group.surface === 'room' || group.surface === 'warmJoints' || group.surface === 'coolJoints'
-          ? () => designSurface(group.surface as 'room' | 'warmJoints' | 'coolJoints', materials)
-          : () => materials.stone;
+        group.surface === 'water'
+          ? () => materials.water
+          : group.surface === 'room' || group.surface === 'warmJoints' || group.surface === 'coolJoints'
+            ? () => designSurface(group.surface as 'room' | 'warmJoints' | 'coolJoints', materials)
+            : () => materials.stone;
       const entity = meshesToEntity(stage.device, group.meshes, lookup, group.name);
       if (entity.drawCalls > 0) root.addChild(entity.entity);
     }
