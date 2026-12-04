@@ -5,10 +5,11 @@
  * (`PlacePlan`), the 12-site variety, street connectivity, the three public
  * rooms, background closure, seams, anchors, and the canal corridor.
  */
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { GAMEPLAY, TOPDOWN, anchorFromPose } from '../contract';
-import type { BuildingSpec, CameraAnchor, PlacePlan, PublicSpaceSpec } from '../contract';
-import { DISTRICT, buildPlacePlan } from './district';
+import type { BuildingSpec, CameraAnchor, PlacePlan, PlaceRailwayPlan, PublicSpaceSpec } from '../contract';
+import { DISTRICT, buildIntegratedPlacePlan, buildPlacePlan } from './district';
 
 interface Rect {
   x0: number;
@@ -156,6 +157,34 @@ function eyeOf(anchor: CameraAnchor): [number, number, number] {
     anchor.target[1] + anchor.distance * Math.sin(pitch),
     anchor.target[2] + anchor.distance * Math.cos(yaw) * Math.cos(pitch),
   ];
+}
+
+/** Plan-view distance between two rectangles; 0 when they touch or overlap. */
+function rectGap(a: Rect, b: Rect): number {
+  const dx = Math.max(a.x0 - b.x1, b.x0 - a.x1, 0);
+  const dz = Math.max(a.z0 - b.z1, b.z0 - a.z1, 0);
+  return Math.hypot(dx, dz);
+}
+
+/** Exactly one background mass with this stable id. */
+function findBackground(plan: PlacePlan, id: string): BuildingSpec {
+  const matches = plan.background.filter((spec) => spec.id === id);
+  expect(matches).toHaveLength(1);
+  return matches[0]!;
+}
+
+/**
+ * Exact plan envelope of the pinned axial railway corridor: points span x and
+ * the half-width expands z. The corridor is authored straight along z -24.6.
+ */
+function railEnvelope(rail: PlaceRailwayPlan): Rect {
+  const zs = rail.points.map((point) => point.z);
+  return {
+    x0: Math.min(...rail.points.map((point) => point.x)),
+    x1: Math.max(...rail.points.map((point) => point.x)),
+    z0: Math.min(...zs) - rail.width / 2,
+    z1: Math.max(...zs) + rail.width / 2,
+  };
 }
 
 /** Connected component containing the primary street, over patches + rooms. */
@@ -421,5 +450,279 @@ describe('buildPlacePlan', () => {
       expect(point.z).toBeGreaterThan(z0);
       expect(point.z).toBeLessThan(z1);
     }
+  });
+});
+
+describe('buildIntegratedPlacePlan', () => {
+  it('keeps the rendered baseline verbatim and only appends the pinned pieces', () => {
+    const baseline = buildPlacePlan();
+    const plan = buildIntegratedPlacePlan();
+
+    // Every field that the design does not extend is the baseline output.
+    expect(plan.id).toBe(baseline.id);
+    expect(plan.bounds).toEqual(baseline.bounds);
+    expect(plan.buildings).toEqual(baseline.buildings);
+    expect(plan.publicSpaces).toEqual(baseline.publicSpaces);
+    expect(plan.sites).toEqual(baseline.sites);
+    expect(plan.anchors).toEqual(baseline.anchors);
+    expect(plan.props).toEqual(baseline.props);
+    expect(plan.vegetation).toEqual(baseline.vegetation);
+    expect(plan.canal).toEqual(baseline.canal);
+    expect(plan.ground.features).toEqual(baseline.ground.features);
+    expect(plan.ground.crossings).toEqual(baseline.ground.crossings);
+
+    // The three extended arrays keep the baseline prefix and append one item.
+    expect(plan.background.slice(0, baseline.background.length)).toEqual(baseline.background);
+    expect(plan.background).toHaveLength(baseline.background.length + 1);
+    expect(plan.streets.slice(0, baseline.streets.length)).toEqual(baseline.streets);
+    expect(plan.streets).toHaveLength(baseline.streets.length + 1);
+    expect(plan.ground.patches.slice(0, baseline.ground.patches.length)).toEqual(baseline.ground.patches);
+    expect(plan.ground.patches).toHaveLength(baseline.ground.patches.length + 1);
+    expect(plan.streets[plan.streets.length - 1]!.id).toBe('street-tower-approach');
+    expect(plan.ground.patches[plan.ground.patches.length - 1]!.id).toBe('tower-approach');
+
+    // The rendered baseline still shows no tower and an empty rail field, so
+    // the rejected legacy slab renderer cannot activate from `buildPlacePlan`.
+    expect(baseline.background.some((spec) => spec.id === 'nocity-tower')).toBe(false);
+    expect(baseline.ground.patches.some((patch) => patch.id === 'tower-approach')).toBe(false);
+    expect(baseline.railway.points).toHaveLength(0);
+    expect(plan.ground.crossings.some((crossing) => crossing.kind === 'viaduct')).toBe(false);
+  });
+
+  // Feature: place-visual, Property 1: Composition is deterministic and placement-preserving
+  it('is deterministic and placement-preserving for any repeated build count', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 16 }), (repeats) => {
+        const first = buildIntegratedPlacePlan();
+        const baseline = buildPlacePlan();
+        for (let i = 0; i < repeats; i++) expect(buildIntegratedPlacePlan()).toEqual(first);
+
+        // Reserved sites, frontage and poses are preserved exactly.
+        expect(first.sites).toEqual(baseline.sites);
+        expect(first.buildings).toEqual(baseline.buildings);
+        expect(first.anchors).toEqual(baseline.anchors);
+        for (const site of first.sites) {
+          expect(site).toEqual(baseline.sites.find((candidate) => candidate.key === site.key));
+        }
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it('returns fresh, independently owned output that cannot mutate another plan', () => {
+    const first = buildIntegratedPlacePlan();
+    const second = buildIntegratedPlacePlan();
+    expect(second).toEqual(first);
+    expect(second).not.toBe(first);
+    expect(second.background).not.toBe(first.background);
+    expect(second.ground.patches).not.toBe(first.ground.patches);
+    expect(second.railway.points).not.toBe(first.railway.points);
+    expect(second.anchors.overview).not.toBe(first.anchors.overview);
+
+    // Mutating one candidate must not leak into later calls or the baseline.
+    first.background[first.background.length - 1]!.x = -999;
+    first.ground.patches[0]!.x0 = -999;
+    first.railway.points[0]!.x = -999;
+    first.anchors.overview!.target[0] = -999;
+
+    const third = buildIntegratedPlacePlan();
+    expect(findBackground(third, 'nocity-tower').x).toBeCloseTo(12.7, 9);
+    expect(third.ground.patches[0]!.x0).toBe(-46);
+    expect(third.railway.points[0]!.x).toBe(3.6);
+    expect(third.anchors.overview!.target[0]).toBe(0);
+
+    const baseline = buildPlacePlan();
+    expect(baseline.background.some((spec) => spec.id === 'nocity-tower')).toBe(false);
+    expect(baseline.railway.points).toHaveLength(0);
+  });
+
+  it('places one world-centred south-facing tower in the north-east background gap', () => {
+    const baseline = buildPlacePlan();
+    const plan = buildIntegratedPlacePlan();
+    const tower = findBackground(plan, 'nocity-tower');
+    const rect = buildingRect(tower);
+
+    expect(plan.background.filter((spec) => spec.id === 'nocity-tower')).toHaveLength(1);
+    expect(plan.buildings.some((spec) => spec.id === 'nocity-tower')).toBe(false);
+    expect(plan.sites.some((site) => site.key === tower.id)).toBe(false);
+    expect(tower.facing).toBe(2);
+    expect(tower.x).toBeCloseTo(12.7, 9);
+    expect(tower.z).toBeCloseTo(-30.7, 9);
+    expect(tower.width).toBeCloseTo(4.8, 9);
+    expect(tower.depth).toBeCloseTo(4.8, 9);
+    expect(tower.height).toBeCloseTo(11.5, 9);
+    expect(tower.ridge).toBeCloseTo(17, 9);
+    expect(rect.x0).toBeCloseTo(10.3, 9);
+    expect(rect.x1).toBeCloseTo(15.1, 9);
+    expect(rect.z0).toBeCloseTo(-33.1, 9);
+    expect(rect.z1).toBeCloseTo(-28.3, 9);
+
+    // Explicit front threshold: the south face doubles as the entrance anchor.
+    const threshold = tower.z + tower.depth / 2;
+    expect(threshold).toBeCloseTo(-28.3, 9);
+    expect(tower.entrance).toEqual({ x: tower.x, z: threshold });
+
+    // Bounds, existing frontage, reserved sites, rooms and background fabric.
+    expect(containsPoint(plan.bounds, tower.x, tower.z)).toBe(true);
+    for (const building of baseline.buildings) expect(overlaps(rect, buildingRect(building))).toBe(false);
+    for (const mass of baseline.background) expect(overlaps(rect, buildingRect(mass))).toBe(false);
+    for (const site of plan.sites) expect(overlaps(rect, site)).toBe(false);
+    for (const room of plan.publicSpaces) expect(overlaps(rect, roomRect(room))).toBe(false);
+    for (const segment of canalSegments(plan)) {
+      const banks = segmentPolygon(segment, segment.half + plan.canal.bankWidth + 0.02);
+      expect(polygonIntersectsRect(banks, rect)).toBe(false);
+    }
+
+    // Near/far fabric gap: the tower sits 0.7 m east of the east-most far-layer
+    // mass and north of the near-layer east end, not inside either row.
+    const farEast = baseline.background.find((mass) => mass.id === 'fabric-far-04')!;
+    const nearEast = baseline.background.find((mass) => mass.id === 'fabric-near-04')!;
+    expect(rectGap(rect, buildingRect(farEast))).toBeCloseTo(0.7, 9);
+    expect(rectGap(rect, buildingRect(nearEast))).toBeGreaterThan(0);
+    expect(rect.z1).toBeLessThan(buildingRect(nearEast).z0);
+  });
+
+  it('adds one connected sidewalk corridor from the north sidewalk to the threshold', () => {
+    const baseline = buildPlacePlan();
+    const plan = buildIntegratedPlacePlan();
+    const tower = findBackground(plan, 'nocity-tower');
+    const matches = plan.ground.patches.filter((patch) => patch.id === 'tower-approach');
+    expect(matches).toHaveLength(1);
+    const entry = matches[0]!;
+    const approach: Rect = { x0: entry.x0, z0: entry.z0, x1: entry.x1, z1: entry.z1 };
+
+    expect(entry.kind).toBe('sidewalk');
+    expect(approach.x0).toBeCloseTo(11.55, 9);
+    expect(approach.x1).toBeCloseTo(13.85, 9);
+    expect(approach.x1 - approach.x0).toBeCloseTo(2.3, 9);
+    expect((approach.x0 + approach.x1) / 2).toBeCloseTo(tower.x, 9);
+    expect(approach.z0).toBeCloseTo(tower.z + tower.depth / 2, 9);
+    expect(approach.z0).toBeCloseTo(-28.3, 9);
+    expect(approach.z1).toBeCloseTo(-17.6, 9);
+    expect(approach.z1).toBeGreaterThan(approach.z0);
+    expect(containsPoint(plan.bounds, approach.x0, approach.z0)).toBe(true);
+    expect(containsPoint(plan.bounds, approach.x1, approach.z1)).toBe(true);
+
+    // Edge contact with the existing north sidewalk, never an overprint.
+    const northSidewalk = baseline.ground.patches.find((patch) => patch.id === 'north-sidewalk-n')!;
+    expect(northSidewalk.z0).toBeCloseTo(approach.z1, 9);
+    expect(overlaps(approach, northSidewalk as Rect)).toBe(false);
+    for (const patch of baseline.ground.patches) expect(overlaps(approach, patch as Rect)).toBe(false);
+    for (const site of plan.sites) expect(overlaps(approach, site)).toBe(false);
+    for (const building of plan.buildings) expect(overlaps(approach, buildingRect(building))).toBe(false);
+    for (const room of plan.publicSpaces) expect(overlaps(approach, roomRect(room))).toBe(false);
+
+    // One corridor in the same component as every paved patch and room.
+    const component = mainComponent(plan);
+    expect(component.has('tower-approach')).toBe(true);
+    for (const patch of plan.ground.patches) expect(component.has(patch.id)).toBe(true);
+    for (const room of plan.publicSpaces) expect(component.has(room.id)).toBe(true);
+
+    // The matching street declaration mirrors the baseline plan's pattern.
+    const street = plan.streets.filter((candidate) => candidate.id === 'street-tower-approach');
+    expect(street).toHaveLength(1);
+    expect(street[0]).toEqual({
+      id: 'street-tower-approach',
+      kind: 'sidewalk',
+      x0: approach.x0,
+      z0: approach.z0,
+      x1: approach.x1,
+      z1: approach.z1,
+    });
+  });
+
+  it('pins the north railway fields and keeps it clear of the tower and existing frontage', () => {
+    const baseline = buildPlacePlan();
+    const plan = buildIntegratedPlacePlan();
+    const rail = plan.railway;
+
+    expect(rail.points).toEqual([
+      { x: 3.6, z: -24.6 },
+      { x: 14.7, z: -24.6 },
+    ]);
+    expect(rail.width).toBeCloseTo(1.9, 9);
+    expect(rail.deckY).toBeCloseTo(4.0, 9);
+    expect(rail.pierEvery).toBeCloseTo(3.7, 9);
+    expect(rail.wallHeight).toBe(0);
+    expect(rail.trainAt).toBeCloseTo(0.56, 9);
+
+    const corridor = railEnvelope(rail);
+    const tower = buildingRect(findBackground(plan, 'nocity-tower'));
+    const approach = plan.ground.patches.find((patch) => patch.id === 'tower-approach')! as Rect;
+    expect(rectGap(tower, corridor)).toBeCloseTo(2.75, 9);
+
+    // The raised deck crosses the pedestrian strip at 4.0 m; no viaduct
+    // crossing (solid slab) is added to the ground plan.
+    expect(overlaps(corridor, approach)).toBe(true);
+    expect(rail.deckY).toBeGreaterThanOrEqual(2.5);
+    expect(plan.ground.crossings.some((crossing) => crossing.kind === 'viaduct')).toBe(false);
+
+    for (const building of baseline.buildings) expect(overlaps(corridor, buildingRect(building))).toBe(false);
+    for (const mass of baseline.background) expect(overlaps(corridor, buildingRect(mass))).toBe(false);
+    for (const site of plan.sites) expect(overlaps(corridor, site)).toBe(false);
+    for (const room of plan.publicSpaces) expect(overlaps(corridor, roomRect(room))).toBe(false);
+    for (const patch of baseline.ground.patches) expect(overlaps(corridor, patch as Rect)).toBe(false);
+    for (const crossing of plan.ground.crossings) expect(overlaps(corridor, crossing)).toBe(false);
+    for (const segment of canalSegments(plan)) {
+      const banks = segmentPolygon(segment, segment.half + plan.canal.bankWidth + 0.02);
+      expect(polygonIntersectsRect(banks, corridor)).toBe(false);
+    }
+    expect(containsPoint(plan.bounds, corridor.x0, corridor.z0)).toBe(true);
+    expect(containsPoint(plan.bounds, corridor.x1, corridor.z1)).toBe(true);
+
+    // Requirement 5.9: no reserved site, existing frontage or canal approach
+    // depends on the railway footprint.
+    expect(plan.sites).toEqual(baseline.sites);
+  });
+
+  it('leaves the designed approach free under a plausible pier cadence', () => {
+    const plan = buildIntegratedPlacePlan();
+    const rail = plan.railway;
+    const approach = plan.ground.patches.find((patch) => patch.id === 'tower-approach')! as Rect;
+    const a = rail.points[0]!;
+    const b = rail.points[1]!;
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    expect(rail.points.every((point) => point.z === a.z)).toBe(true);
+    expect(rail.pierEvery).toBeGreaterThan(0);
+    expect(length / rail.pierEvery).toBeCloseTo(3, 6);
+
+    // Cadence-anchored supports land at 3.6, 7.3, 11.0 and 14.7. The future
+    // railway task owns actual piers; this proves the pinned cadence leaves
+    // room even with a 0.25 m pier half-width.
+    const stations: number[] = [];
+    for (let travelled = 0; travelled <= length + 1e-9; travelled += rail.pierEvery) {
+      stations.push(travelled);
+    }
+    expect(stations).toHaveLength(4);
+    for (const travelled of stations) {
+      const x = a.x + ((b.x - a.x) * travelled) / length;
+      expect(x + 0.25 <= approach.x0 || x - 0.25 >= approach.x1).toBe(true);
+    }
+  });
+
+  it('preserves the canal, rooms, streets and named camera anchors', () => {
+    const baseline = buildPlacePlan();
+    const plan = buildIntegratedPlacePlan();
+
+    expect(plan.canal).toEqual(baseline.canal);
+    expect(plan.ground.crossings).toEqual(baseline.ground.crossings);
+    expect(plan.streets.slice(0, baseline.streets.length)).toEqual(baseline.streets);
+
+    const corner = plan.publicSpaces.find((space) => space.id === 'corner-pocket')!;
+    const baselineCorner = baseline.publicSpaces.find((space) => space.id === 'corner-pocket')!;
+    expect(corner.focus).toEqual(baselineCorner.focus);
+
+    const required = ['gameplay', 'topdown', 'overview', 'street', 'plaza', 'canal', 'cafe', 'apartment'] as const;
+    expect(Object.keys(plan.anchors).sort()).toEqual([...required].sort());
+    expect(Object.keys(plan.anchors).sort()).toEqual(Object.keys(baseline.anchors).sort());
+    expect(plan.anchors.gameplay).toEqual(anchorFromPose(GAMEPLAY));
+    expect(plan.anchors.topdown).toEqual(anchorFromPose(TOPDOWN));
+    for (const id of required) {
+      expect(plan.anchors[id]).toEqual(baseline.anchors[id]);
+      expect(containsPoint(plan.bounds, plan.anchors[id]!.target[0], plan.anchors[id]!.target[2])).toBe(true);
+    }
+    // No camera anchor is reserved for the new tower, rail or approach.
+    expect((plan.anchors as Record<string, unknown>).landmark).toBeUndefined();
+    expect((plan.anchors as Record<string, unknown>)['north-rail']).toBeUndefined();
   });
 });

@@ -7,7 +7,10 @@
  * continuation seams.
  *
  * Contract-shaped: every type comes from `../contract`, and
- * `buildPlacePlan()` returns a `PlacePlan`. The local `LotSource` /
+ * `buildPlacePlan()` returns a `PlacePlan`. The additive
+ * `buildIntegratedPlacePlan()` keeps that rendered baseline verbatim and adds
+ * only the pinned flagged-preview tower, approach and north railway, so no
+ * existing plan field or named pose changes. The local `LotSource` /
  * `FabricSource` tables are source-only footprint helpers (metres); they are
  * not exported and are widened into `BuildingSpec` here, so there is no
  * competing place spec.
@@ -647,6 +650,135 @@ export function buildPlacePlan(): PlacePlan {
         { ...anchor, target: [...anchor.target] as [number, number, number] },
       ]),
     ) as AnchorMap,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Additive integrated-preview candidate (flagged C2 hybrid follow-up)
+// ---------------------------------------------------------------------------
+
+/**
+ * Pinned Nocity Tower envelope from the design: the north-east gap behind the
+ * frontage, world footprint centre `(12.7, -30.7)`, 4.8 m square, 11.5 m eave,
+ * 17 m planned crown, facing south.
+ */
+const TOWER = {
+  id: 'nocity-tower',
+  x: 12.7,
+  z: -30.7,
+  width: 4.8,
+  depth: 4.8,
+  eave: 11.5,
+  ridge: 17,
+  facing: 2,
+} as const;
+
+/**
+ * Explicit world front threshold: the south face the approach must land on.
+ * The tower stays world-footprint-centred; a later wiring task translates this
+ * to the kit's local front-plane origin without changing the number.
+ */
+const TOWER_FRONT_Z = TOWER.z + TOWER.depth / 2; // -28.3
+
+/**
+ * The one additive pedestrian corridor: the reserved x 11.55..13.85 strip from
+ * the north sidewalk outer edge (z -17.6) to the tower threshold (z -28.3).
+ * It touches the existing sidewalk along an edge and adds no new feature.
+ */
+const TOWER_APPROACH = {
+  id: 'tower-approach',
+  kind: 'sidewalk',
+  x0: 11.55,
+  z0: TOWER_FRONT_Z,
+  x1: 13.85,
+  z1: -17.6,
+  lift: 0.14,
+} as const;
+
+/**
+ * Single ambient tower spec, placed in the background row. It is not a note
+ * site, has no growth contract, and reserves no camera anchor; the entrance is
+ * the world front threshold so the approach and the kit agree.
+ */
+const TOWER_SPEC: BuildingSpec = {
+  id: TOWER.id,
+  x: TOWER.x,
+  z: TOWER.z,
+  width: TOWER.width,
+  depth: TOWER.depth,
+  height: TOWER.eave,
+  ridge: TOWER.ridge,
+  floors: 4,
+  facing: TOWER.facing,
+  style: 'landmark',
+  roof: 'flat',
+  palette: 4,
+  accent: 2,
+  features: [],
+  setback: 0.5,
+  entrance: { x: TOWER.x, z: TOWER_FRONT_Z },
+};
+
+/**
+ * Pinned north railway fields. The raised deck is geometry for a later task;
+ * this module publishes only the existing `PlaceRailwayPlan` shape. The
+ * 3.7 m nominal cadence fits the 11.1 m run exactly three times, so plausible
+ * support stations land at x 3.6, 7.3, 11.0 and 14.7 and stay clear of the
+ * 11.55..13.85 approach strip. The train sits at 0.56 of that path.
+ */
+const INTEGRATED_RAILWAY: PlaceRailwayPlan = {
+  points: [
+    { x: 3.6, z: -24.6 },
+    { x: 14.7, z: -24.6 },
+  ],
+  width: 1.9,
+  deckY: 4.0,
+  pierEvery: 3.7,
+  wallHeight: 0,
+  trainAt: 0.56,
+};
+
+/**
+ * The candidate the flagged preview can wire in later.
+ *
+ * `buildPlacePlan()` stays the rendered before-state, so its railway remains
+ * empty and the rejected legacy slab renderer never activates. This function
+ * reuses that plan's exact output and adds exactly the pieces above: one
+ * background tower, one sidewalk corridor, and the railway fields. Buildings,
+ * frontage, backdrop, reserved sites, canal and crossings, room foci, props,
+ * vegetation, streets and named anchors are otherwise deep-equal.
+ *
+ * Pure and side-effect free: every call returns freshly owned data, and
+ * mutating the result cannot touch the baseline or another call.
+ */
+export function buildIntegratedPlacePlan(): PlacePlan {
+  const baseline = buildPlacePlan();
+  return {
+    ...baseline,
+    background: [...baseline.background, copySpec(TOWER_SPEC)],
+    streets: [
+      ...baseline.streets,
+      {
+        id: `street-${TOWER_APPROACH.id}`,
+        kind: TOWER_APPROACH.kind,
+        x0: TOWER_APPROACH.x0,
+        z0: TOWER_APPROACH.z0,
+        x1: TOWER_APPROACH.x1,
+        z1: TOWER_APPROACH.z1,
+      },
+    ],
+    ground: {
+      ...baseline.ground,
+      patches: [...baseline.ground.patches, { ...TOWER_APPROACH }],
+    },
+    railway: {
+      points: INTEGRATED_RAILWAY.points.map((point) => ({ ...point })),
+      width: INTEGRATED_RAILWAY.width,
+      deckY: INTEGRATED_RAILWAY.deckY,
+      pierEvery: INTEGRATED_RAILWAY.pierEvery,
+      wallHeight: INTEGRATED_RAILWAY.wallHeight,
+      trainAt: INTEGRATED_RAILWAY.trainAt,
+    },
   };
 }
 
