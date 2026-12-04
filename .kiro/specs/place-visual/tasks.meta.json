@@ -60,6 +60,60 @@
         "chatSessionId": "verification-only-5.28",
         "timestamp": 1796397548774
       }
+    ],
+    "5.49 Recalibrate the blue-hour candidate light and atmosphere (W1)": [
+      {
+        "executionId": "verify-5.49-5.54-1796409827966",
+        "chatSessionId": "verification-only-5.49-5.54",
+        "timestamp": 1796409827966
+      }
+    ],
+    "5.50 Add distant skyline cards (W2)": [
+      {
+        "executionId": "verify-5.49-5.54-1796409827966",
+        "chatSessionId": "verification-only-5.49-5.54",
+        "timestamp": 1796409827966
+      }
+    ],
+    "5.51 Detail the 3D skyline (W3)": [
+      {
+        "executionId": "verify-5.49-5.54-1796409827966",
+        "chatSessionId": "verification-only-5.49-5.54",
+        "timestamp": 1796409827966
+      }
+    ],
+    "5.52 Add localized practical light pools (W4)": [
+      {
+        "executionId": "verify-5.49-5.54-1796409827966",
+        "chatSessionId": "verification-only-5.49-5.54",
+        "timestamp": 1796409827966
+      }
+    ],
+    "5.53 Correct the drain and recompose the Plaza and Canal anchors (W5)": [
+      {
+        "executionId": "verify-5.49-5.54-1796409827966",
+        "chatSessionId": "verification-only-5.49-5.54",
+        "timestamp": 1796409827966
+      }
+    ],
+    "5.54 Improve railway legibility (W6)": [
+      {
+        "executionId": "verify-5.49-5.54-1796409827966",
+        "chatSessionId": "verification-only-5.49-5.54",
+        "timestamp": 1796409827966
+      }
+    ],
+    "5.55 Integrate the approved candidate modules (Opus integrator)": [
+      {
+        "executionId": "c7cb8c18-09d8-420c-85df-8e8e84ac4369",
+        "chatSessionId": "sess_5bb0f4f0-06b6-488c-99cb-1241f4453ba0",
+        "timestamp": 1796409957191
+      },
+      {
+        "executionId": "c7cb8c18-09d8-420c-85df-8e8e84ac4369",
+        "chatSessionId": "sess_5bb0f4f0-06b6-488c-99cb-1241f4453ba0",
+        "timestamp": 1796409959328
+      }
     ]
   }
 }

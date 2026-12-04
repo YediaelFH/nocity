@@ -207,13 +207,15 @@ Tasks 1–4 record the original round-two approach. Its checkpoint was rejected;
     - **Validates: Requirements 1.3, 2.1, 2.2, 2.7, 5.9**
     - _Requirements: 1.1, 1.3, 2.1, 2.2, 2.7, 5.9_
   - [ ] 5.30 Make the elevated railway read as continuous infrastructure
-    - Extend the deck beyond the visible frame or terminate it with believable portals and abutments in `src/render/production/integration/railway.ts` and `integration/context.ts`, improve the static train silhouette and structural grounding, and keep the protection volumes enclosing the actual rail solids. The railway must read from normal player-accessible views, not a dedicated pose.
-    - Verify determinism, protection containment, street outlets, the static train, and a geometry budget no higher than the replaced context for the first pass. Do not move the inner district, canal, note sites or camera anchors.
-    - _Requirements: 1.4, 1.6, 1.7, 4.5_
+    - Start with the extended deck already in `src/render/production/integration/railway.ts` and `src/render/production/integration/context.ts`. Test the train and visible support cadence in a common sightline gap before any bounded north corridor or immediate outer-occluder adjustment. Keep the grounded continuity/termination, inner district, tower, canal, note sites, routes and camera anchors. Use the same material groups and do not exceed the replaced-context budget.
+    - In `src/render/production/integration/railway.test.ts` and `src/render/production/integration/context.test.ts`, verify determinism, actual protection containment, clear approaches and street outlets, static train and geometry budget. Capture matched neutral/warm gameplay, Opening and nearby ordinary views; a rail-only camera and a train hidden behind roofs do not pass.
+    - **Property 9: Rail clearance encloses emitted solids**
+    - **Validates: Requirements 1.6, 5.9**
+    - _Requirements: 1.2, 1.4, 1.6, 1.7, 1.8, 4.5, 5.9_
   - [ ] 5.31 Cohere the inner-district street wall and background depth
-    - Make the primary street frontage read as one designed street wall in `src/render/production/place/district.ts`, `place/ground.ts`, `integration/designGround.ts`, `integration/dressing.ts` and `buildings/background.ts`: consistent plinth, cornice and parapet lines, deliberate frontage widths and setbacks, no blank wall facing the primary street, and gaps that read as lanes, courts or passages. Replace the flat background slab read with bounded depth layers within the existing budget.
-    - Keep the eight note-site rects and mass ids, the café terrace envelope, the tower, canal, crossings, routes, anchors and street outlets intact. No new renderer, material family or texture generation.
-    - _Requirements: 1.1, 1.2, 1.3, 1.4, 2.1, 3.1, 3.2_
+    - After 5.30 releases the outer composer, integrate near frontage (5.36) and distant skyline (5.35) through `src/render/production/integration/context.ts` and its focused tests. Where the near tier requires consolidation, keep trim and glazing in the existing grouped material budget, with a scoped `src/render/production/integration/nearFrontage.ts` option and co-located test. Connect a 5.38 east-bank module only if it fits the occupied context without crowding the canal. Use `src/render/production/buildings/background.ts` only where existing intermediate massing needs a bounded adjustment. Prioritize recessed openings, plinth/cornice alignment, purposeful lane or court gaps, and the continuation beyond the outlet. Stay within the replaced fabric budget; public-space dressing is owned by 5.37.
+    - Keep the eight note-site rects and mass ids, the café terrace envelope, the tower, canal, crossings, routes, anchors, rail sightlines and street outlets intact. Prove route/access and unchanged placement; inspect south/plaza, Street and Canal in both states and repeat the rail poses. No new renderer, material family or texture generation.
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.8, 1.9, 2.1, 2.7, 3.1, 3.2, 3.3, 3.7, 4.5, 5.9_
   - [x] 5.32 Evaluate production rendering settings at matched cameras
     - Evaluate a production-specific rendering configuration behind the existing preview-preset mechanism: SSAO off, the cheaper fog budget, and an improved water response. Compare matched neutral and warm views with and without it, measure release-build frame time, and diagnose specifically whether SSAO contributes to the black seams and crush instead of retuning lighting globally.
     - Do not adopt a new default, change scene data, review poses or the unflagged configuration without the measured comparison and owner review.
@@ -223,6 +225,71 @@ Tasks 1–4 record the original round-two approach. Its checkpoint was rejected;
     - Verify the cue is a no-op for unplaced or disposed notes, does not run while hidden, and that a settled frame matches the baseline pixel-for-pixel. Keep the primary-route panel wording truthful.
     - _Requirements: 5.1, 5.2, 5.3_
   - [ ] 5.34 Checkpoint: capture the integrated candidate and judge it
-    - Capture one clean committed snapshot in release build with matched neutral and warm views at the player-accessible anchors, the café and apartment growth states, and the railway/street-wall/background changes. Record actual poses, draw calls and triangles, and keep the parity pair as the before state. Judge product, visual and performance outcomes separately; visual acceptance stays with the owner and an independent image-capable reviewer.
-    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.7, 2.7, 4.2, 4.5, 5.3, 5.5, 5.6_
-
+    - Capture one clean committed snapshot in release build with matched neutral and warm gameplay and guarded live view controls, café and apartment growth and reload, and the railway/street-wall/background/public-space changes. Record revision, build, backend, exact poses, render settings, draw calls and triangles; retain the existing before-state pairs and repeat zero-note live/fixed parity. Run typecheck, the full test suite and build. Judge geometry with shipped settings; report any optional atmosphere comparison separately. Visual acceptance stays with the owner and an independent image-capable reviewer. Use one Kiro verification for the approved batch only after the visual gate.
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.7, 1.8, 1.9, 2.7, 2.8, 3.7, 4.2, 4.5, 5.3, 5.5, 5.6, 5.9, 5.10, 5.11_
+  - [ ] 5.35 Author the distant skyline layer
+    - Author `src/render/production/integration/skyline.ts` and `src/render/production/integration/skyline.test.ts`; prove deterministic grouped silhouettes, backdrop bounds, canal/route separation and a bounded mesh contribution. Hand off the standalone emitter to 5.31.
+    - _Requirements: 1.1, 1.4, 1.9, 4.5, 5.9_
+  - [ ] 5.36 Author visible south/east frontage geometry
+    - Author `src/render/production/integration/nearFrontage.ts` and `src/render/production/integration/nearFrontage.test.ts`; prove real recess geometry, openings with depth and corner returns on the near tier. Hand off to 5.31 without editing the outer composer.
+    - _Requirements: 1.3, 3.1, 3.3, 3.7, 4.5_
+  - [ ] 5.37 Shape bounded public-space dressing
+    - Use `src/render/production/integration/dressing.ts` and `src/render/production/integration/dressing.test.ts` for purposeful stall variation and planting scale. Preserve all protected routes, thresholds and site envelopes; test the limits and inspect normal gameplay and plaza poses.
+    - _Requirements: 1.7, 2.3, 2.6, 2.7, 2.8, 5.9_
+  - [ ] 5.38 Improve the canal continuation where feasible
+    - Use `src/render/production/integration/canal.ts` and `src/render/production/integration/canal.test.ts` for a readable crossing interior and bounded east-bank continuation geometry. Keep the actual channel, landings and clearance; hand the standalone east-bank emitter to 5.31 if it fits the occupied context.
+    - _Requirements: 1.4, 1.5, 1.9, 4.5, 4.6, 5.9_
+  - [ ] 5.39 Author the opt-in linear horizon fog
+    - Use `src/render/production/integration/previewAtmosphere.ts` and `src/render/production/integration/previewAtmosphere.test.ts` to apply horizon-matched linear scene fog, deactivate volumetric fog, and test reapplication after an environment update. Leave Stage and existing presets untouched.
+    - _Requirements: 4.2, 4.3, 4.5, 4.7, 5.7_
+  - [ ] 5.40 Author blue-hour practical-light balance
+    - Use `src/render/production/integration/lighting.ts` and `src/render/production/integration/lighting.test.ts`. Test that production warm-only opt-in changes the balance and does not leak to omitted, neutral or comparison cases.
+    - _Requirements: 4.2, 4.3, 4.7, 5.7_
+  - [ ] 5.41 Author an optional procedural environment atlas and fallback
+    - Use `src/render/production/integration/environmentAtlas.ts`, `src/render/production/integration/environmentAtlasData.ts` or local texture assets adjacent to it, and `src/render/production/integration/environmentAtlas.test.ts`. Test resource ownership, no-atlas fallback, failure cleanup, and no runtime render-target allocation. No scene edit in this task.
+    - _Requirements: 4.1, 4.3, 4.5, 4.7, 4.8_
+  - [ ] 5.42 Author opt-in water and paving material responses
+    - Use `src/render/production/integration/water.ts`, `src/render/production/integration/materials.ts`, `src/render/production/integration/water.test.ts`, and `src/render/production/integration/materials.test.ts` to reduce repeated water bars without making a black trench, and separate paving roles without global grading. Test finite bounded material values, fallback without atlas, and unchanged omitted-setting behavior. No alternate render target or shader injection.
+    - _Requirements: 4.1, 4.4, 4.5, 4.6, 4.7, 4.8_
+  - [ ] 5.43 Integrate optional atmosphere modules after isolated authoring
+    - Take the exclusive `src/render/production/scene.ts` window to connect completed atmosphere candidates with a production-only opt-in and local disposal. In the same ownership window, bind the 5.38 canal crossing detail only for the integrated production source. Keep comparison sources, the existing review presets and reflection evaluation isolated. Preserve the no-atlas fallback and shipped rendering defaults. Report valid frame timing if available; never adopt an unmeasured candidate.
+    - _Requirements: 1.5, 4.5, 4.6, 4.7, 4.8, 5.6, 5.7_
+  - [ ] 5.44 Checkpoint: judge growth visibility with the real panel present
+    - At the 5.34 review, prove visible changed café and apartment geometry in the usable viewport while preserving behavior. Record an obstruction as an open issue; do not substitute counters, masked frames, lens shift or an automatic fly-to.
+    - _Requirements: 3.6, 5.6, 5.9, 5.10, 5.11_
+  - [ ] 5.45 Calibrate the opt-in atmosphere from matched evidence
+    - In `src/render/production/integration/previewAtmosphere.ts`, `src/render/production/integration/lighting.ts` and their co-located tests, make one bounded adjustment to the linear-fog range and blue-hour shadow fill. Keep the same candidate selector, fog color source, practical-light hierarchy, and omitted, comparison, and neutral lighting behavior. Judge the effect against the pilot at matched Street and Overview poses.
+    - _Requirements: 4.2, 4.3, 4.5, 4.7, 4.8, 5.7_
+  - [ ] 5.46 Calibrate candidate canal water and fountain readability
+    - In `src/render/production/integration/water.ts` and `src/render/production/integration/water.test.ts`, recover surface separation and subdued ripple response in the candidate with and without an atlas; leave shipped water, `production45`, planar reflection, and water/canal geometry unchanged. Judge the visible channel and fountain in matched Overview and Canal views.
+    - _Requirements: 4.1, 4.4, 4.5, 4.6, 4.8, 5.7_
+  - [ ] 5.47 Test a bounded west-outlet vista through the outer fabric
+    - In `src/render/production/integration/context.ts` and `src/render/production/integration/context.test.ts`, revise only the quiet far masses that directly face the west-outlet sightline so the primary street appears to continue past them. Keep the same paving join, protected approaches, rail at the verified baseline, note sites and camera poses. Prove that any changed placement remains within the context budget and judge it from the unchanged Street pose.
+    - Trial `d7785d7` cleared sampled rays but exposed the end of the backdrop. `ac614fd` restores the prior enclosure. Keep the trial frames as rejected evidence rather than marking the vista complete.
+    - _Requirements: 1.1, 1.3, 1.4, 1.7, 1.9, 2.7, 4.5, 5.9_
+  - [ ] 5.48 Clear the apartment growth sightline without moving the camera
+    - In `src/main.ts` and `src/ui/thoughtCapture.css`, test one desktop-only live-preview panel layout that leaves the upper-left gameplay view usable while preserving access to the note form, reader, Continue, and history. Keep legacy and narrow-screen layouts, note behavior, keyboard focus, guarded views, the renderer and storage unchanged.
+    - Verify real keyboard and scroll access and the café and apartment Save/Continue and reload flows with the reader visible, normal TAA and identical before/after gameplay camera transforms. Use the existing growth-envelope property tests without weakening them. Recheck the bare root and a narrow viewport; leave 5.44 open if actual geometry still is not visible.
+    - _Requirements: 3.6, 5.3, 5.6, 5.9, 5.10, 5.11_
+  - [x] 5.49 Recalibrate the blue-hour candidate light and atmosphere (W1)
+    - Use `src/render/production/integration/lighting.ts`, `src/render/production/integration/previewAtmosphere.ts`, `src/render/production/integration/materials.ts`, `src/render/production/integration/water.ts`, their focused tests, and the candidate checks in `src/render/production/integration/capture.mjs`. Apply the approved Opus constants for the cool ambient lift, exposure, grading, sun, practical roles, linear fog range and dusk haze, SSAO off, vignette cap, non-metal drain sett response, and warm water response. Keep shipped, neutral and comparison paths unchanged.
+    - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.7, 5.6, 5.7_
+  - [x] 5.50 Add distant skyline cards (W2)
+    - Author `src/render/production/integration/skylineCards.ts` and `src/render/production/integration/skylineCards.test.ts` for deterministic 2048x256 city and hills RGBA strips, inward-facing quads inside `SKY_ENCLOSURE`, and the warm sky material pattern. Do not edit `scene.ts`.
+    - _Requirements: 1.1, 1.4, 1.9, 4.5, 5.9_
+  - [x] 5.51 Detail the 3D skyline (W3)
+    - Use `src/render/production/integration/skyline.ts` and `src/render/production/integration/skyline.test.ts` to add district-facing windows, stepped roofs, water tanks and chimneys within the existing guards. Keep the canal gaps, sky bounds and tower clearance.
+    - _Requirements: 1.1, 1.4, 1.9, 4.5, 5.9_
+  - [x] 5.52 Add localized practical light pools (W4)
+    - Author `src/render/production/integration/practicalGlow.ts` and `src/render/production/integration/practicalGlow.test.ts` for deterministic lamp, storefront and canal-streak rects clipped to ground patches and public spaces, with an additive radial material. Do not edit `scene.ts`.
+    - _Requirements: 2.3, 2.5, 4.2, 4.5, 5.9_
+  - [x] 5.53 Correct the drain and recompose the Plaza and Canal anchors (W5)
+    - Use `src/render/production/place/ground.ts` to clip `DRAINS[0]` to the side-lane patch, and `src/render/production/place/district.ts` for `ANCHORS.plaza` and `ANCHORS.canal` only. Add the no-overlap drain test. Keep every other anchor and all clearance guards unchanged.
+    - _Requirements: 1.5, 1.7, 4.5, 5.3, 5.6_
+  - [x] 5.54 Improve railway legibility (W6)
+    - Use `src/render/production/integration/railway.ts` and `src/render/production/integration/railway.test.ts` for catenary masts, cross-arms, contact wire, deck lamps, three carriages and the raised protection volume. Do not touch `context.ts` constants.
+    - _Requirements: 1.2, 1.4, 1.6, 4.5, 5.9_
+  - [x] 5.55 Integrate the approved candidate modules (Opus integrator)
+    - In `src/render/production/scene.ts` only, after W2 and W4 land, mount the skyline cards and practical glow for the integrated blue-hour candidate with shadow flags and guarded error handling. Verify the cards render inside the camera far plane; raise the far only for the candidate path if clipped, and record it.
+    - Captured at `69e1c59` in `~/nocity-morning-review/review-0115/`: six warm plus six neutral poses, both card layers and practical glow mounted, camera far 200, maximum card distance 145.5 m (Overview), `poseClear` and `clearance` true. Far plane was not raised.
+    - _Requirements: 4.5, 5.6, 5.7, 5.9_
