@@ -138,7 +138,7 @@ export async function createProductionLivePage(
   options: ProductionLiveOptions,
 ): Promise<{ deviceType: string }> {
   const params = new URLSearchParams(window.location.search);
-  const light = readChoice<SliceLight>(params, 'light', ['neutral', 'warm'], 'warm');
+  const light = readChoice<SliceLight>(params, 'light', ['neutral', 'warm'], 'neutral');
   const view = readChoice<'gameplay' | 'topdown'>(params, 'view', ['gameplay', 'topdown'], 'gameplay');
   const clearance = params.get('clearance') !== 'off';
   // `source` and `preset` are ignored here: the live route always renders the

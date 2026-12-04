@@ -1,5 +1,5 @@
 import './style.css';
-import { PRODUCTION_ROOT_ENABLED, resolveRoute } from './routing';
+import { resolveRoute } from './routing';
 import { markdownStore } from './storage/markdownStore';
 import { mountThoughtCapture } from './ui/thoughtCapture';
 import type { ThoughtCaptureController } from './ui/thoughtCapture';
@@ -42,19 +42,12 @@ function mountNotes(continuation: boolean): ThoughtCaptureController | null {
 
 async function main(): Promise<void> {
   // Query precedence lives in `resolveRoute`: gallery, bench, blockout, place,
-  // legacy, city2 (+live), then the root. Other review routes keep their
-  // precedence and do not mount the note UI; only the primary page and the
-  // live production routes mount it.
-  const route = resolveRoute(window.location.search, PRODUCTION_ROOT_ENABLED);
+  // city2 (+live), then the root. Review routes do not mount the note UI; the
+  // root (the main experience) and `?city2&live` mount it with continuation.
+  const route = resolveRoute(window.location.search);
 
-  const mountsNotes =
-    route.kind === 'primary' ||
-    route.kind === 'legacy' ||
-    route.kind === 'city2-live' ||
-    route.kind === 'production-root';
-  // `continuation: true` enables saved threads claiming production note sites.
-  const continuation = route.kind === 'city2-live' || route.kind === 'production-root';
-  const thoughts = mountsNotes ? mountNotes(continuation) : null;
+  const mountsNotes = route.kind === 'city2-live' || route.kind === 'production-root';
+  const thoughts = mountsNotes ? mountNotes(true) : null;
 
   const canvas = document.querySelector<HTMLCanvasElement>('#city');
   const status = document.querySelector<HTMLElement>('#status');
@@ -129,29 +122,14 @@ async function main(): Promise<void> {
         status.textContent = "Notes couldn't start here. You can still look around.";
         return;
       }
-      case 'primary':
-      case 'legacy': {
-        // The primary page loads its note-derived city independently of the note
-        // UI. The note UI is already mounted above, so capture and reading keep
-        // working if this module or the graphics device fails to initialize.
-        status.classList.add('notes-status');
-        const { createCityScene } = await import('./render/cityScene');
-        await createCityScene(canvas, {
-          store: markdownStore,
-          thoughts: thoughts ?? null,
-          onStatus: (text) => {
-            status.textContent = text;
-          },
-        });
-        return;
-      }
     }
   } catch (error) {
     console.error(error);
-    if (route.kind === 'primary' || route.kind === 'legacy' || route.kind === 'production-root') {
-      // Keep the explanation readable above the notes panel on the primary and
-      // promoted-root routes. Gallery, benchmark, blockout, and place keep
-      // their existing failure status.
+    if (route.kind === 'city2-live' || route.kind === 'production-root') {
+      // The note UI is already mounted above, so capture and reading keep
+      // working when the renderer module or the graphics device fails. Keep the
+      // explanation readable above the notes panel. Gallery, benchmark,
+      // blockout, and place keep their existing failure status.
       status.classList.add('notes-status-failure');
       status.textContent = '3D view unavailable — your notes still work.';
     } else {

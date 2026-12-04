@@ -26,6 +26,22 @@ export interface CameraRigOptions {
    * pages and tests.
    */
   protectedVolumes?: () => readonly ProtectedVolume[];
+  /** Vertical FOV for a distance. Defaults to the narrow-far `fovFor`. */
+  fovAtDistance?: (distance: number) => number;
+  /** Pitch limits in degrees. Defaults to `minPitchFor(distance)`..60. */
+  pitchRange?: { min: number; max: number };
+  /** Keeps the orbit target inside this XZ rect. Defaults to unbounded. */
+  targetBounds?: { x0: number; z0: number; x1: number; z1: number };
+}
+
+/** Clamps an orbit target into an XZ rect; pure, exported for tests. */
+export function clampTarget(
+  target: { x: number; z: number },
+  bounds: { x0: number; z0: number; x1: number; z1: number } | undefined,
+): void {
+  if (bounds === undefined) return;
+  target.x = Math.min(bounds.x1, Math.max(bounds.x0, target.x));
+  target.z = Math.min(bounds.z1, Math.max(bounds.z0, target.z));
 }
 
 /** Narrow FOV far away (`visual-style.md`). */
@@ -70,6 +86,7 @@ export class CameraRig {
   private flying = false;
   private lastReportedDistance = 0;
   private volumeProvider: () => readonly ProtectedVolume[];
+  private readonly listeners = new AbortController();
 
   constructor(
     private readonly camera: Entity,
@@ -100,6 +117,12 @@ export class CameraRig {
    */
   isExteriorPoseClear(state: CameraState = this.current): boolean {
     return poseIsClear(state, this.volumeProvider(), this.clearanceOptions());
+  }
+
+  /** Removes every input listener; the rig no longer reacts to input. */
+  dispose(): void {
+    this.listeners.abort();
+    this.pointers.clear();
   }
 
   /** Moves smoothly to `state` (slower than direct input). */
@@ -163,7 +186,7 @@ export class CameraRig {
     return {
       nearClip: this.camera.camera?.nearClip ?? 0.5,
       aspect: this.canvas.clientHeight > 0 ? this.canvas.clientWidth / this.canvas.clientHeight : 1,
-      fovAtDistance: fovFor,
+      fovAtDistance: this.options.fovAtDistance ?? fovFor,
     };
   }
 
@@ -177,7 +200,7 @@ export class CameraRig {
   private place(): void {
     const c = this.current;
     const cameraComponent = this.camera.camera;
-    if (cameraComponent) cameraComponent.fov = fovFor(c.distance);
+    if (cameraComponent) cameraComponent.fov = (this.options.fovAtDistance ?? fovFor)(c.distance);
     this.camera.setEulerAngles(-c.pitch, c.yaw, 0);
     const back = this.camera.forward.clone().mulScalar(-c.distance);
     this.camera.setPosition(c.target.x + back.x, c.target.y + back.y, c.target.z + back.z);
@@ -190,12 +213,16 @@ export class CameraRig {
   private clampDesired(): void {
     const d = this.desired;
     d.distance = Math.min(this.options.maxDistance, Math.max(this.options.minDistance, d.distance));
-    d.pitch = Math.min(MAX_PITCH, Math.max(minPitchFor(d.distance), d.pitch));
+    const range = this.options.pitchRange;
+    d.pitch = range
+      ? Math.min(range.max, Math.max(range.min, d.pitch))
+      : Math.min(MAX_PITCH, Math.max(minPitchFor(d.distance), d.pitch));
+    clampTarget(d.target, this.options.targetBounds);
   }
 
   /** World units per screen pixel at the target, for panning. */
   private unitsPerPixel(): number {
-    const fov = (fovFor(this.current.distance) * Math.PI) / 180;
+    const fov = ((this.options.fovAtDistance ?? fovFor)(this.current.distance) * Math.PI) / 180;
     return (2 * this.current.distance * Math.tan(fov / 2)) / Math.max(1, this.canvas.clientHeight);
   }
 
@@ -210,6 +237,7 @@ export class CameraRig {
     const pitchFactor = 1 / Math.max(0.35, Math.sin((this.current.pitch * Math.PI) / 180));
     this.desired.target.x += -dx * s * rx + dy * s * fx * pitchFactor;
     this.desired.target.z += -dx * s * rz + dy * s * fz * pitchFactor;
+    clampTarget(this.desired.target, this.options.targetBounds);
     this.flying = false;
   }
 
@@ -228,14 +256,15 @@ export class CameraRig {
 
   private bindInput(): void {
     const canvas = this.canvas;
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    const signal = this.listeners.signal;
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button, type: e.pointerType });
       this.gesture = undefined;
       this.tapStart =
         this.pointers.size === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() } : undefined;
-    });
+    }, { signal });
     canvas.addEventListener('pointermove', (e) => {
       const last = this.pointers.get(e.pointerId);
       if (!last) return;
@@ -262,7 +291,7 @@ export class CameraRig {
         }
         this.gesture = { span, angle, mx, my };
       }
-    });
+    }, { signal });
     const release = (e: PointerEvent) => {
       const tap = this.tapStart;
       if (tap && tap.id === e.pointerId && e.type === 'pointerup') {
@@ -273,15 +302,15 @@ export class CameraRig {
       this.pointers.delete(e.pointerId);
       this.gesture = undefined;
     };
-    canvas.addEventListener('pointerup', release);
-    canvas.addEventListener('pointercancel', release);
+    canvas.addEventListener('pointerup', release, { signal });
+    canvas.addEventListener('pointercancel', release, { signal });
     canvas.addEventListener(
       'wheel',
       (e) => {
         e.preventDefault();
         this.zoom(Math.exp(e.deltaY * 0.0012));
       },
-      { passive: false },
+      { passive: false, signal },
     );
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
@@ -328,6 +357,6 @@ export class CameraRig {
           return;
       }
       e.preventDefault();
-    });
+    }, { signal });
   }
 }

@@ -16,6 +16,8 @@ import { BoundingBox, Color, Entity, StandardMaterial, Vec3 } from 'playcanvas';
 import type { Material, MeshInstance } from 'playcanvas';
 import type { Box } from '../../core/kit';
 import { boxesToEntity } from '../boxMesh';
+import { CameraRig } from '../cameraRig';
+import type { CameraState } from '../cameraRig';
 import { PLATE } from '../layout';
 import { placeOnGround } from '../slice/bAssets';
 import { loadC2Assets } from '../slice/c2/assets';
@@ -163,6 +165,38 @@ function cloneAnchor(anchor: CameraAnchor): CameraAnchor {
     pitch: anchor.pitch,
     distance: anchor.distance,
   };
+}
+
+/** Orbit-rig state for an anchor; the rig and `eyeFor` share one convention. */
+export function rigStateFor(anchor: CameraAnchor): CameraState {
+  return {
+    target: new Vec3(anchor.target[0], anchor.target[1], anchor.target[2]),
+    yaw: anchor.yaw,
+    pitch: anchor.pitch,
+    distance: anchor.distance,
+  };
+}
+
+/** Anchor for an orbit-rig state; inverse of `rigStateFor`. */
+export function anchorFromRig(state: CameraState): CameraAnchor {
+  return {
+    target: [state.target.x, state.target.y, state.target.z],
+    yaw: state.yaw,
+    pitch: state.pitch,
+    distance: state.distance,
+  };
+}
+
+function sameAnchor(a: CameraAnchor, b: CameraAnchor): boolean {
+  const eps = 1e-4;
+  return (
+    Math.abs(a.target[0] - b.target[0]) < eps &&
+    Math.abs(a.target[1] - b.target[1]) < eps &&
+    Math.abs(a.target[2] - b.target[2]) < eps &&
+    Math.abs(a.yaw - b.yaw) < eps &&
+    Math.abs(a.pitch - b.pitch) < eps &&
+    Math.abs(a.distance - b.distance) < eps
+  );
 }
 
 function fovFor(view: 'gameplay' | 'topdown'): number {
@@ -359,6 +393,12 @@ export async function createProductionScene(
     plan.anchors.gameplay,
   ];
 
+  /**
+   * Free orbit, pan and zoom camera; created once the scene is assembled. An
+   * anchor jump re-seeds it so anchor buttons and free motion never fight.
+   */
+  let rig: CameraRig | null = null;
+
   const applyAnchor = (anchor: CameraAnchor, anchorView: 'gameplay' | 'topdown'): void => {
     const eye = eyeFor(anchor);
     stage.camera.setPosition(eye);
@@ -378,6 +418,7 @@ export async function createProductionScene(
     }
     currentAnchor = cloneAnchor(anchor);
     currentView = anchorView;
+    rig?.jumpTo(rigStateFor(anchor));
   };
 
   const guard = (desired: CameraAnchor): ResolvedExteriorPose => {
@@ -1422,6 +1463,41 @@ export async function createProductionScene(
     else volumes = [...volumes, volume];
   };
 
+  // --- free camera ------------------------------------------------------------
+  // Orbit (right drag, Shift/Ctrl drag, Q/E, R/F), pan (drag, arrows) and zoom
+  // (wheel, +/-), clamped to the district bounds, pitch and distance only. No
+  // clearance guard runs during free motion; anchors keep their guard.
+  {
+    const margin = 6;
+    rig = new CameraRig(stage.camera, canvas, {
+      minDistance: 4,
+      maxDistance: 90,
+      initial: rigStateFor(currentAnchor),
+      fovAtDistance: () => fovFor(currentView),
+      pitchRange: { min: 3, max: 88 },
+      targetBounds: {
+        x0: plan.bounds.x0 - margin,
+        z0: plan.bounds.z0 - margin,
+        x1: plan.bounds.x1 + margin,
+        z1: plan.bounds.z1 + margin,
+      },
+    });
+    const freeRig = rig;
+    stage.onUpdate((dt) => {
+      if (sceneDisposed) return;
+      freeRig.update(dt);
+      const next = anchorFromRig(freeRig.current);
+      if (sameAnchor(next, currentAnchor)) return;
+      const eye = eyeFor(next);
+      for (const tree of trees) {
+        tree.entity.enabled = Math.hypot(tree.x - eye.x, tree.z - eye.z) >= 15;
+      }
+      currentAnchor = next;
+      stage.setFocus({ x: next.target[0], y: next.target[1], z: next.target[2] }, next.distance);
+      stage.markViewChanged();
+    });
+  }
+
   const handle: ProductionSceneHandle = {
     deviceType: stage.deviceType,
     source: resolved.source,
@@ -1429,6 +1505,8 @@ export async function createProductionScene(
     dispose(): void {
       sceneDisposed = true;
       endAllNoteCues();
+      rig?.dispose();
+      rig = null;
       detachPicking?.();
       waterReflection?.dispose();
       waterReflection = null;
