@@ -28,9 +28,12 @@ const ALLOWED_MATERIALS: ReadonlySet<MaterialKey> = new Set<MaterialKey>([
   'timber',
   'metal',
   'roof',
+  'cloth',
   'soil',
   'canopyDeep',
   'flowerWhite',
+  'paintedWood',
+  'sign',
 ]);
 
 interface Rect {
@@ -172,6 +175,10 @@ function rectGap(a: Rect, b: Rect): number {
 
 function clusterRect(cluster: DressingCluster): Rect {
   return { x0: cluster.x0, z0: cluster.z0, x1: cluster.x1, z1: cluster.z1 };
+}
+
+function marketClusters(plan: PlacePlan): DressingCluster[] {
+  return dressingClusters(plan).filter((cluster) => cluster.reason === 'market-promenade');
 }
 
 function triangleTotal(plan: PlacePlan): number {
@@ -405,13 +412,13 @@ describe('buildDressingMeshes', () => {
     expect(dressingClusters(buildIntegratedPlacePlan())).toEqual(dressingClusters(buildIntegratedPlacePlan()));
   });
 
-  it('publishes four reviewed clusters with unique ids and real reasons', () => {
+  it('publishes the nine reviewed clusters with unique ids and real reasons', () => {
     const clusters = dressingClusters(buildIntegratedPlacePlan());
-    expect(clusters).toHaveLength(4);
+    expect(clusters).toHaveLength(9);
     expect(clusters.length).toBeLessThanOrEqual(DRESSING_BUDGETS.clusterLimit);
     expect(new Set(clusters.map((cluster) => cluster.id)).size).toBe(clusters.length);
     expect(new Set(clusters.map((cluster) => cluster.reason))).toEqual(
-      new Set(['cafe-terrace', 'fountain-pocket', 'canal-promenade', 'south-garden']),
+      new Set(['cafe-terrace', 'fountain-pocket', 'canal-promenade', 'south-garden', 'market-promenade']),
     );
     for (const cluster of clusters) {
       expect(cluster.x1).toBeGreaterThan(cluster.x0);
@@ -446,6 +453,7 @@ describe('buildDressingMeshes', () => {
     }
     expect(triangles).toBeGreaterThan(0);
     expect(triangles).toBeLessThan(DRESSING_BUDGETS.triangleLimit);
+    expect(triangles).toBeLessThan(12000);
     expect(triangles).toBe(triangleTotal(plan));
   });
 
@@ -554,5 +562,92 @@ describe('buildDressingMeshes', () => {
     expect(gardenRect.x1).toBeLessThanOrEqual(garden!.x1 + EPS);
     expect(gardenRect.z0).toBeGreaterThanOrEqual(garden!.z0 - EPS);
     expect(gardenRect.z1).toBeLessThanOrEqual(garden!.z1 + EPS);
+  });
+
+  it('keeps the café terrace at least 1.6 m from the café front wall', () => {
+    const plan = buildIntegratedPlacePlan();
+    const cafe = plan.buildings.find((spec) => spec.style === 'cafe');
+    expect(cafe).toBeDefined();
+    // The south-facing café front face is the line the terrace must clear.
+    const frontZ = cafe!.z + cafe!.depth / 2;
+    expect(frontZ).toBeCloseTo(0, 9);
+
+    const cluster = dressingClusters(plan).find((candidate) => candidate.reason === 'cafe-terrace');
+    expect(cluster).toBeDefined();
+    expect(cluster!.z0 - frontZ).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
+    expect(cluster!.z0 - frontZ).toBeLessThan(2.5);
+    // The south edge still sits in the street furniture band, not in the room.
+    expect(cluster!.z0).toBeGreaterThan(frontZ);
+    expect(cluster!.z1).toBeLessThan(6.8);
+  });
+
+  it('adds four kiosk stalls and a bench row on the primary street south edge', () => {
+    const plan = buildIntegratedPlacePlan();
+    const market = marketClusters(plan);
+    expect(market).toHaveLength(5);
+
+    const stalls = market.filter((cluster) => cluster.id.startsWith('dressing-market-stall'));
+    expect(stalls.length).toBeGreaterThanOrEqual(3);
+    expect(stalls.length).toBeLessThanOrEqual(4);
+    expect(market.some((cluster) => cluster.id === 'dressing-market-bench-row')).toBe(true);
+
+    for (const cluster of market) {
+      expect(cluster.x1).toBeGreaterThan(cluster.x0);
+      expect(cluster.z1).toBeGreaterThan(cluster.z0);
+      expect(insideRect(clusterRect(cluster), cluster.x, cluster.z)).toBe(true);
+    }
+  });
+
+  it('leaves at least 1.6 m of clear walking between the market furniture and the street kerb', () => {
+    const plan = buildIntegratedPlacePlan();
+    const street = plan.streets.find((candidate) => candidate.id === 'street-primary-street');
+    expect(street).toBeDefined();
+    expect(street!.z1).toBeCloseTo(6.8, 9);
+
+    for (const cluster of marketClusters(plan)) {
+      expect(cluster.z0 - street!.z1).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
+    }
+  });
+
+  it('spaces every market cluster at least 1.6 m from the next one', () => {
+    const market = marketClusters(buildIntegratedPlacePlan());
+    expect(market.length).toBeGreaterThan(1);
+    for (let i = 0; i < market.length; i++) {
+      for (let j = i + 1; j < market.length; j++) {
+        expect(rectGap(clusterRect(market[i]!), clusterRect(market[j]!))).toBeGreaterThanOrEqual(
+          DRESSING_BUDGETS.circulation - EPS,
+        );
+      }
+    }
+  });
+
+  it('keeps every market cluster inside bounds and clear of water, sites, crossings, fabric and the approach', () => {
+    const plan = buildIntegratedPlacePlan();
+    const segments = canalSegments(plan);
+    const approach = approachRect(plan);
+    const footprints = [...plan.buildings, ...plan.background].map(buildingRect);
+    const market = marketClusters(plan);
+    expect(market).toHaveLength(5);
+
+    for (const cluster of market) {
+      const rect = clusterRect(cluster);
+      expect(rect.x0).toBeGreaterThanOrEqual(plan.bounds.x0 - EPS);
+      expect(rect.x1).toBeLessThanOrEqual(plan.bounds.x1 + EPS);
+      expect(rect.z0).toBeGreaterThanOrEqual(plan.bounds.z0 - EPS);
+      expect(rect.z1).toBeLessThanOrEqual(plan.bounds.z1 + EPS);
+      for (const segment of segments) {
+        expect(segmentRectGap(segment, rect)).toBeGreaterThan(segment.half + plan.canal.bankWidth + EPS);
+      }
+      for (const crossing of plan.ground.crossings) {
+        expect(rectsOverlap(rect, crossing)).toBe(false);
+      }
+      for (const site of plan.sites) {
+        expect(rectsOverlap(rect, site)).toBe(false);
+      }
+      for (const footprint of footprints) {
+        expect(rectsOverlap(rect, footprint)).toBe(false);
+      }
+      expect(rectsOverlap(rect, approach)).toBe(false);
+    }
   });
 });

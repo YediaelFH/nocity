@@ -10,11 +10,12 @@
  *   the south garden. Tall canopies stay out of the frontage sightline band,
  *   away from entrances, water/banks, crossings, reserved sites, building
  *   footprints and the tower approach; shrubs keep the important openings low.
- * - `buildDressingMeshes()` adds four human-scale public-life clusters (café
- *   terrace, fountain pocket, canal promenade, south garden) using only the
- *   shared C2 material keys. Geometry stays inside the plan bounds, clear of
- *   water, sites, crossings and the tower approach, and leaves a 1.6 m
- *   circulation strip in front of every frontage face.
+ * - `buildDressingMeshes()` adds human-scale public-life clusters (café
+ *   terrace, fountain pocket, canal promenade, south garden, and a market row
+ *   along the primary street's south edge) using only the shared C2 material
+ *   keys. Geometry stays inside the plan bounds, clear of water, sites,
+ *   crossings and the tower approach, and leaves a 1.6 m circulation strip in
+ *   front of every frontage face and between the market stalls.
  *
  * Everything is data-derived and table-explicit: no PlayCanvas, no DOM, no
  * clock and no randomness, so two calls always return deeply equal results.
@@ -39,7 +40,12 @@ export interface CanopyPlacement {
   kind: CanopyKind;
 }
 
-export type DressingReason = 'cafe-terrace' | 'fountain-pocket' | 'canal-promenade' | 'south-garden';
+export type DressingReason =
+  | 'cafe-terrace'
+  | 'fountain-pocket'
+  | 'canal-promenade'
+  | 'south-garden'
+  | 'market-promenade';
 
 /** One public-life cluster, with its plan-view footprint for clearance checks. */
 export interface DressingCluster {
@@ -74,7 +80,7 @@ export const DRESSING_BUDGETS = {
   entranceClearance: 2.0,
   approachPad: 0.8,
   focusPad: 1.0,
-  clusterLimit: 6,
+  clusterLimit: 9,
   triangleLimit: 6000,
   circulation: 1.6,
 } as const;
@@ -374,21 +380,38 @@ function benchParts(x: number, z: number): Part[] {
   ];
 }
 
+/**
+ * A slimmer café chair: thin seat plank, thin back plank and four slim steel
+ * legs. There is deliberately no solid block under the seat, so the terrace
+ * reads as furniture at gameplay distance instead of a stack of crates.
+ */
 function chairParts(x: number, z: number, back: 1 | -1): Part[] {
+  const leg = 0.03;
+  const legY = 0;
+  const legH = 0.44;
+  const legInset = 0.17;
   return [
-    { key: 'timber', x, z, w: 0.4, d: 0.4, h: 0.05, y: 0.44 },
-    { key: 'timber', x, z: z + back * 0.2, w: 0.4, d: 0.05, h: 0.4, y: 0.49 },
-    { key: 'metal', x, z, w: 0.32, d: 0.32, h: 0.44, y: 0 },
+    { key: 'timber', x, z, w: 0.4, d: 0.4, h: 0.04, y: 0.44 },
+    { key: 'timber', x, z: z + back * 0.18, w: 0.4, d: 0.035, h: 0.38, y: 0.48 },
+    { key: 'metal', x: x - legInset, z: z - legInset, w: leg, d: leg, h: legH, y: legY },
+    { key: 'metal', x: x + legInset, z: z - legInset, w: leg, d: leg, h: legH, y: legY },
+    { key: 'metal', x: x - legInset, z: z + legInset, w: leg, d: leg, h: legH, y: legY },
+    { key: 'metal', x: x + legInset, z: z + legInset, w: leg, d: leg, h: legH, y: legY },
   ];
 }
 
+/** Thin table top on four slim legs: no central plinth or thick foot block. */
 function cafeSetParts(x: number, z: number): Part[] {
+  const leg = 0.04;
+  const legInset = 0.32;
   return [
-    { key: 'timber', x, z, w: 0.82, d: 0.82, h: 0.06, y: 0.7 },
-    { key: 'metal', x, z, w: 0.06, d: 0.06, h: 0.7, y: 0 },
-    { key: 'metal', x, z, w: 0.42, d: 0.28, h: 0.04, y: 0.01 },
-    ...chairParts(x, z - 0.68, -1),
-    ...chairParts(x, z + 0.68, 1),
+    { key: 'timber', x, z, w: 0.78, d: 0.78, h: 0.06, y: 0.72 },
+    { key: 'metal', x: x - legInset, z: z - legInset, w: leg, d: leg, h: 0.72, y: 0 },
+    { key: 'metal', x: x + legInset, z: z - legInset, w: leg, d: leg, h: 0.72, y: 0 },
+    { key: 'metal', x: x - legInset, z: z + legInset, w: leg, d: leg, h: 0.72, y: 0 },
+    { key: 'metal', x: x + legInset, z: z + legInset, w: leg, d: leg, h: 0.72, y: 0 },
+    ...chairParts(x, z - 0.62, -1),
+    ...chairParts(x, z + 0.62, 1),
   ];
 }
 
@@ -439,6 +462,65 @@ function planterParts(x: number, z: number, scale = 1): Part[] {
   ];
 }
 
+/**
+ * Produce table: a thin timber top on four slim legs, with two shallow crates
+ * of produce. Used twice per stall in front of the counter.
+ */
+function produceTableParts(x: number, z: number): Part[] {
+  const leg = 0.04;
+  return [
+    { key: 'timber', x, z, w: 0.95, d: 0.5, h: 0.06, y: 0.78 },
+    { key: 'metal', x: x - 0.4, z: z - 0.2, w: leg, d: leg, h: 0.78, y: 0 },
+    { key: 'metal', x: x + 0.4, z: z - 0.2, w: leg, d: leg, h: 0.78, y: 0 },
+    { key: 'metal', x: x - 0.4, z: z + 0.2, w: leg, d: leg, h: 0.78, y: 0 },
+    { key: 'metal', x: x + 0.4, z: z + 0.2, w: leg, d: leg, h: 0.78, y: 0 },
+    { key: 'paintedWood', x: x - 0.24, z, w: 0.32, d: 0.38, h: 0.16, y: 0.81 },
+    { key: 'paintedWood', x: x + 0.22, z, w: 0.3, d: 0.36, h: 0.14, y: 0.81 },
+    { key: 'canopyDeep', x: x - 0.24, z, w: 0.24, d: 0.3, h: 0.07, y: 0.97 },
+    { key: 'soil', x: x + 0.22, z, w: 0.22, d: 0.28, h: 0.06, y: 0.95 },
+  ];
+}
+
+/**
+ * One market kiosk: thin timber counter on a painted-wood body, four steel
+ * posts carrying a wide cloth awning with a hanging valance, a blank sign, two
+ * produce tables and one planter. Local +x is the planter side; local -z faces
+ * the street kerb, so the awning shades the produce toward the walkway.
+ */
+function marketStallParts(): Part[] {
+  const parts: Part[] = [];
+  // Back wall, counter top and slim side cheeks: a stall, not a solid crate.
+  parts.push({ key: 'paintedWood', x: 0, z: 0.68, w: 2.0, d: 0.06, h: 1.05, y: 0.02 });
+  parts.push({ key: 'timber', x: 0, z: 0.35, w: 2.1, d: 0.55, h: 0.06, y: 0.92 });
+  parts.push({ key: 'paintedWood', x: -0.97, z: 0.35, w: 0.06, d: 0.55, h: 0.9, y: 0.02 });
+  parts.push({ key: 'paintedWood', x: 0.97, z: 0.35, w: 0.06, d: 0.55, h: 0.9, y: 0.02 });
+  // Four slim posts carry the awning; no bulk under the canopy.
+  for (const px of [-1.0, 1.0]) {
+    for (const pz of [-0.7, 0.7]) {
+      parts.push({ key: 'metal', x: px, z: pz, w: 0.05, d: 0.05, h: 2.33, y: 0.02 });
+    }
+  }
+  parts.push({ key: 'cloth', x: 0, z: 0, w: 2.2, d: 1.6, h: 0.08, y: 2.32 });
+  parts.push({ key: 'cloth', x: 0, z: -0.78, w: 2.2, d: 0.04, h: 0.3, y: 2.06 });
+  parts.push({ key: 'sign', x: 0, z: -0.66, w: 1.0, d: 0.03, h: 0.3, y: 1.92 });
+  // Two produce tables in front of the counter.
+  parts.push(...produceTableParts(-0.5, -0.42));
+  parts.push(...produceTableParts(0.5, -0.42));
+  // A planter closes the east end of the stall.
+  parts.push(...planterParts(1.55, 0.1, 0.7));
+  return parts;
+}
+
+/** Two benches facing the street, flanked by two planters: a short bench row. */
+function marketBenchRowParts(): Part[] {
+  return [
+    ...benchParts(-1.15, 0),
+    ...benchParts(1.15, 0),
+    ...planterParts(-2.5, 0.1, 0.7),
+    ...planterParts(2.5, 0.1, 0.7),
+  ];
+}
+
 interface ClusterSource {
   id: string;
   reason: DressingReason;
@@ -449,15 +531,17 @@ interface ClusterSource {
 }
 
 /**
- * Four clusters, each attached to a real place:
+ * Clusters, each attached to a real place:
  *
- * - the café's east frontage gets a table, two chairs, a blank board and two
- *   planters, leaving the entrance approach on the west side open;
+ * - the café's east frontage gets a slim table, two slim chairs, a blank board
+ *   and two planters, leaving the entrance approach on the west side open;
  * - the corner-pocket fountain gets a bench row facing the water and planters
  *   on the room's south edge;
  * - the promenade gets a bench facing the canal and a planter beside the
  *   existing promenade lamp;
- * - the south garden gets a picnic table, a bench and two planters.
+ * - the south garden gets a picnic table, a bench and two planters;
+ * - the primary street's south edge gets four market kiosks and a bench row,
+ *   set back 1.6 m from the kerb so both sides of the street read as frontage.
  *
  * No cluster touches a building, site, crossing, water or the tower approach.
  */
@@ -510,6 +594,46 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
       ...planterParts(-1.05, -1.0, 0.9),
       ...planterParts(1.7, -1.05, 0.9),
     ],
+  },
+  {
+    id: 'dressing-market-stall-west',
+    reason: 'market-promenade',
+    x: -26.8,
+    z: 9.25,
+    yaw: 0,
+    parts: marketStallParts(),
+  },
+  {
+    id: 'dressing-market-stall-mid',
+    reason: 'market-promenade',
+    x: -21.5,
+    z: 9.25,
+    yaw: 0,
+    parts: marketStallParts(),
+  },
+  {
+    id: 'dressing-market-stall-east',
+    reason: 'market-promenade',
+    x: -11.8,
+    z: 9.25,
+    yaw: 0,
+    parts: marketStallParts(),
+  },
+  {
+    id: 'dressing-market-stall-pocket',
+    reason: 'market-promenade',
+    x: 0.2,
+    z: 9.25,
+    yaw: 0,
+    parts: marketStallParts(),
+  },
+  {
+    id: 'dressing-market-bench-row',
+    reason: 'market-promenade',
+    x: -5.5,
+    z: 8.85,
+    yaw: 0,
+    parts: marketBenchRowParts(),
   },
 ];
 
