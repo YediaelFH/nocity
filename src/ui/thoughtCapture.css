@@ -7,16 +7,40 @@
  */
 
 .notes-root {
+  --nc-panel: rgba(9, 12, 20, 0.86);
+  --nc-line: rgba(238, 242, 247, 0.14);
+  --nc-ink: #eef2f7;
+  --nc-muted: rgba(238, 242, 247, 0.66);
+  --nc-amber: #ffd68a;
+  --nc-amber-bg: rgba(92, 66, 30, 0.7);
+  --nc-ok-line: rgba(150, 220, 180, 0.5);
+  --nc-radius: 14px;
+  --nc-radius-sm: 10px;
+  --nc-ui: system-ui, sans-serif;
+  --nc-read: ui-serif, Georgia, 'Times New Roman', serif;
   position: fixed;
   inset: 0;
   z-index: 20;
   pointer-events: none;
-  font-family: system-ui, sans-serif;
+  font-family: var(--nc-ui);
   color: #e7eef7;
 }
 
 .notes-root [hidden] {
   display: none !important;
+}
+
+/* Accessible labels without a visible footprint (no webfonts, no layout). */
+.notes-root .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .notes-panel {
@@ -30,11 +54,17 @@
   width: min(360px, calc(100vw - 24px));
   padding: 14px;
   border: 1px solid rgba(215, 227, 240, 0.18);
-  border-radius: 14px;
+  border-radius: var(--nc-radius);
   background: rgba(6, 10, 18, 0.84);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(8px);
   pointer-events: auto;
+}
+
+/* Reading and writing get more room; the list keeps its compact column. */
+.notes-root[data-view='reader'] .notes-panel,
+.notes-root[data-form='open'] .notes-panel {
+  width: min(440px, calc(100vw - 24px));
 }
 
 /*
@@ -78,15 +108,47 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-height: 44px;
+}
+
+.notes-heading-group {
+  min-width: 0;
 }
 
 .notes-heading {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #ffd68a;
+  text-transform: none;
+  color: var(--nc-amber);
+}
+
+.notes-tagline {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--nc-muted);
+}
+
+.notes-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Only the narrow-screen bottom sheet stacks vertically enough to need this. */
+.notes-collapse {
+  display: none;
+  padding: 6px 10px;
+  border: 1px solid var(--nc-line);
+  border-radius: var(--nc-radius-sm);
+  background: rgba(22, 28, 44, 0.9);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .notes-new,
@@ -131,7 +193,12 @@
 .notes-title:focus-visible,
 .notes-body:focus-visible,
 .notes-continuation-body:focus-visible,
-.notes-row:focus-visible {
+.notes-row:focus-visible,
+.notes-collapse:focus-visible,
+.notes-empty-cta:focus-visible,
+.notes-search:focus-visible,
+.notes-revisit:focus-visible,
+.notes-export:focus-visible {
   outline: 2px solid #ffd68a;
   outline-offset: 2px;
 }
@@ -305,6 +372,42 @@
   color: rgba(231, 238, 247, 0.72);
 }
 
+/* Empty state: two lines of orientation plus the same capture entry point. */
+.notes-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+}
+
+.notes-empty-title {
+  font-size: 14px;
+  color: var(--nc-ink);
+}
+
+.notes-empty-text {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--nc-muted);
+}
+
+.notes-empty-cta {
+  margin-top: 2px;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 214, 138, 0.55);
+  border-radius: var(--nc-radius-sm);
+  background: var(--nc-amber-bg);
+  color: #ffe6b8;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.notes-empty-cta:hover {
+  background: rgba(120, 86, 40, 0.8);
+}
+
 .notes-unreadable {
   border: 1px solid rgba(255, 196, 120, 0.4);
   background: rgba(76, 54, 20, 0.55);
@@ -315,6 +418,104 @@
   border: 1px solid rgba(255, 150, 150, 0.4);
   background: rgba(82, 30, 36, 0.6);
   color: #ffc9c2;
+}
+
+.notes-list-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nc-muted);
+}
+
+/* Search + Revisit: find a thought again without leaving the panel. */
+.notes-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.notes-search-field {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.notes-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid var(--nc-line);
+  border-radius: var(--nc-radius-sm);
+  background: rgba(3, 6, 12, 0.85);
+  color: var(--nc-ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.notes-search::placeholder {
+  color: rgba(238, 242, 247, 0.4);
+}
+
+.notes-revisit {
+  padding: 7px 10px;
+  border: 1px solid var(--nc-line);
+  border-radius: var(--nc-radius-sm);
+  background: rgba(22, 28, 44, 0.9);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.notes-revisit:hover {
+  border-color: rgba(255, 214, 138, 0.4);
+}
+
+.notes-search-empty,
+.notes-revisit-status {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--nc-muted);
+}
+
+.notes-list-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.notes-export {
+  align-self: flex-start;
+  padding: 7px 12px;
+  border: 1px solid var(--nc-line);
+  border-radius: var(--nc-radius-sm);
+  background: rgba(22, 28, 44, 0.9);
+  color: var(--nc-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.notes-export:hover:not(:disabled) {
+  border-color: rgba(255, 214, 138, 0.4);
+}
+
+.notes-export:disabled {
+  cursor: progress;
+  opacity: 0.65;
+}
+
+.notes-export-error {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(96, 30, 34, 0.55);
+  color: #ffc3b8;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .notes-list {
@@ -365,6 +566,29 @@
   color: rgba(231, 238, 247, 0.6);
 }
 
+/* Context at a glance: the first body line and where the thought lives. */
+.notes-row-excerpt {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--nc-muted);
+}
+
+.notes-row-place {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--nc-line);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--nc-amber);
+}
+
 /* Reader ---------------------------------------------------------------- */
 
 .notes-reader {
@@ -379,7 +603,8 @@
 
 .notes-reader-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 20px;
+  font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -390,12 +615,21 @@
   color: rgba(231, 238, 247, 0.6);
 }
 
+/* Live route only: names the building the open thought inhabits. */
+.notes-reader-place {
+  margin: 0;
+  font-size: 13px;
+  color: var(--nc-amber);
+}
+
 .notes-reader-body {
+  max-width: 62ch;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
-  font-size: 14px;
-  line-height: 1.55;
+  font-family: var(--nc-read);
+  font-size: 16px;
+  line-height: 1.65;
 }
 
 /* Reader continuation --------------------------------------------------- */
@@ -426,9 +660,21 @@
 }
 
 .notes-continuation-body {
-  min-height: 72px;
-  max-height: 28vh;
-  font-size: 13px;
+  min-height: 56px;
+  max-height: 40vh;
+  font-size: 14px;
+  line-height: 1.5;
+  transition: min-height 120ms ease;
+}
+
+.notes-continuation-body:focus {
+  min-height: 120px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-continuation-body {
+    transition: none;
+  }
 }
 
 .notes-continuation-error,
@@ -481,6 +727,27 @@
   background: rgba(12, 18, 30, 0.72);
 }
 
+/* New follow-up: amber edge plus a brief background fade, then quiet. */
+.notes-history-item--new {
+  border-left: 3px solid var(--nc-amber);
+  animation: notes-history-flash 1.5s ease-out;
+}
+
+@keyframes notes-history-flash {
+  from {
+    background-color: rgba(255, 214, 138, 0.22);
+  }
+  to {
+    background-color: rgba(12, 18, 30, 0.72);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-history-item--new {
+    animation: none;
+  }
+}
+
 .notes-history-time {
   display: block;
   margin-bottom: 4px;
@@ -528,11 +795,61 @@
     bottom: 8px;
     left: 8px;
     width: auto;
-    max-height: 78vh;
+    max-height: 58vh;
+    max-height: min(58svh, 58vh);
     padding: 12px;
+  }
+
+  /* The list without the composer leaves more of the city visible. */
+  .notes-root[data-view='list'][data-form='closed'] .notes-panel {
+    max-height: 40vh;
+    max-height: min(40svh, 40vh);
+  }
+
+  /* A narrow sheet already spans the viewport; the wide-column rule yields. */
+  .notes-root[data-view='reader'] .notes-panel,
+  .notes-root[data-form='open'] .notes-panel {
+    width: auto;
+  }
+
+  /* Collapse leaves only the header, roughly 56px tall. */
+  .notes-root[data-collapsed='true'] .notes-view {
+    display: none;
+  }
+
+  .notes-root[data-collapsed='true'] .notes-panel {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .notes-root[data-collapsed='true'] .notes-tagline {
+    display: none;
+  }
+
+  .notes-collapse {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  /* Touch targets stay 40px on every narrow-screen control. */
+  .notes-root button {
+    min-height: 40px;
+  }
+
+  /* Move the exception status line above the sheet, clear of its content. */
+  #status.notes-status:not(.notes-status-failure) {
+    top: 64px;
+    right: 8px;
+    bottom: auto;
+    left: auto;
+    text-align: right;
   }
 
   .notes-body {
     max-height: 32vh;
+  }
+
+  .notes-header {
+    align-items: center;
   }
 }

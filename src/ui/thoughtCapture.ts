@@ -130,6 +130,22 @@ function titleOf(entry: Entry): string {
   return title === '' ? 'Untitled thought' : title;
 }
 
+/** First non-empty line of a body, used as the one-line list excerpt. */
+function excerptOf(body: string): string {
+  for (const line of body.split(/\r\n|\r|\n/)) {
+    const trimmed = line.trim();
+    if (trimmed !== '') {
+      return trimmed;
+    }
+  }
+  return '';
+}
+
+/** Chip labels read as names; the reader sentence keeps the caller's casing. */
+function chipLabel(label: string): string {
+  return label === '' ? label : label.charAt(0).toLocaleUpperCase() + label.slice(1);
+}
+
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   node.className = className;
@@ -155,17 +171,31 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   root.classList.add('notes-root');
 
   const panel = element('section', 'notes-panel');
-  panel.setAttribute('aria-label', 'Thought capture');
+  panel.setAttribute('aria-label', 'Your thoughts');
 
   const header = element('header', 'notes-header');
+  const headingGroup = element('div', 'notes-heading-group');
   const heading = element('h1', 'notes-heading');
-  heading.textContent = 'Thoughts';
+  heading.textContent = 'Nocity';
+  const tagline = element('p', 'notes-tagline');
+  tagline.textContent = 'A place to think, rediscover, and make ideas.';
+  headingGroup.append(heading, tagline);
+
+  const headerActions = element('div', 'notes-header-actions');
   const newButton = element('button', 'notes-new');
   newButton.type = 'button';
   newButton.dataset.action = 'open-capture';
   newButton.textContent = 'New thought';
   newButton.setAttribute('aria-expanded', 'false');
-  header.append(heading, newButton);
+  // Narrow-screen collapse: hidden by CSS above 640px, where the panel is a
+  // side sheet rather than a bottom sheet.
+  const collapseButton = element('button', 'notes-collapse');
+  collapseButton.type = 'button';
+  collapseButton.dataset.action = 'toggle-collapse';
+  collapseButton.textContent = 'Hide';
+  collapseButton.setAttribute('aria-expanded', 'true');
+  headerActions.append(newButton, collapseButton);
+  header.append(headingGroup, headerActions);
 
   const listView = element('div', 'notes-view notes-list-view');
 
@@ -221,7 +251,7 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   success.setAttribute('role', 'status');
   success.hidden = true;
   const successText = element('span', 'notes-success-text');
-  successText.textContent = 'Your thought is saved in this browser. ';
+  successText.textContent = 'Thought saved. Stored in this browser. ';
   const openThoughtButton = element('button', 'notes-open-thought');
   openThoughtButton.type = 'button';
   openThoughtButton.dataset.action = 'open-thought';
@@ -237,7 +267,19 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   loading.textContent = 'Loading saved thoughts…';
 
   const empty = element('p', 'notes-empty');
-  empty.textContent = 'No saved thoughts yet. Use New thought to write the first one.';
+  const emptyReady = element('strong', 'notes-empty-title');
+  emptyReady.textContent = 'Your city is ready.';
+  const emptyText = element('span', 'notes-empty-text');
+  emptyText.textContent =
+    options.continuation === true
+      ? 'Write a thought and it moves into a café or an apartment on these streets. Add to it later and the building grows.'
+      : 'Write a thought and it becomes a building here. Tap it any time to read it again.';
+  const emptyCta = element('button', 'notes-empty-cta');
+  emptyCta.type = 'button';
+  emptyCta.dataset.action = 'open-capture-empty';
+  emptyCta.textContent = 'Write your first thought';
+  emptyCta.addEventListener('click', () => openComposer());
+  empty.append(emptyReady, emptyText, emptyCta);
   empty.hidden = true;
 
   const readError = element('p', 'notes-read-error');
@@ -249,11 +291,65 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   unreadable.setAttribute('role', 'status');
   unreadable.hidden = true;
 
+  const listHeading = element('h2', 'notes-list-heading');
+  listHeading.hidden = true;
+
+  // Search and Revisit appear only once the list is long enough to need them.
+  const tools = element('div', 'notes-tools');
+  const searchField = element('div', 'notes-search-field');
+  const searchLabel = element('label', 'visually-hidden');
+  searchLabel.htmlFor = 'notes-search-input';
+  searchLabel.textContent = 'Search your thoughts';
+  const searchInput = element('input', 'notes-search');
+  searchInput.type = 'search';
+  searchInput.id = 'notes-search-input';
+  searchInput.placeholder = 'Search titles and text';
+  searchInput.autocomplete = 'off';
+  searchField.append(searchLabel, searchInput);
+  const revisitButton = element('button', 'notes-revisit');
+  revisitButton.type = 'button';
+  revisitButton.dataset.action = 'revisit';
+  revisitButton.textContent = 'Revisit a thought';
+  tools.append(searchField, revisitButton);
+  tools.hidden = true;
+
+  const searchEmpty = element('p', 'notes-search-empty');
+  searchEmpty.setAttribute('role', 'status');
+  searchEmpty.hidden = true;
+
+  const revisitStatus = element('p', 'notes-revisit-status');
+  revisitStatus.setAttribute('role', 'status');
+  revisitStatus.hidden = true;
+
+  const listFooter = element('div', 'notes-list-footer');
+  const exportButton = element('button', 'notes-export');
+  exportButton.type = 'button';
+  exportButton.dataset.action = 'export';
+  exportButton.textContent = 'Export Markdown (.zip)';
+  exportButton.hidden = true;
+  const exportAlert = element('p', 'notes-export-error');
+  exportAlert.setAttribute('role', 'alert');
+  exportAlert.textContent = 'Export failed. Your notes are unchanged.';
+  exportAlert.hidden = true;
+  listFooter.append(exportButton, exportAlert);
+  listFooter.hidden = true;
+
   const list = element('ul', 'notes-list');
   list.setAttribute('aria-label', 'Saved thoughts');
   list.hidden = true;
 
-  listRegion.append(loading, empty, readError, unreadable, list);
+  listRegion.append(
+    loading,
+    empty,
+    readError,
+    unreadable,
+    listHeading,
+    tools,
+    searchEmpty,
+    revisitStatus,
+    list,
+    listFooter,
+  );
 
   // Reader ---------------------------------------------------------------
   const readerView = element('section', 'notes-view notes-reader');
@@ -266,6 +362,8 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   backButton.textContent = 'Back to thoughts';
   const readerTitle = element('h2', 'notes-reader-title');
   const readerTime = element('time', 'notes-reader-time');
+  const readerPlace = element('p', 'notes-reader-place');
+  readerPlace.hidden = true;
   const readerBody = element('div', 'notes-reader-body');
 
   // Reader continuation -------------------------------------------------
@@ -280,11 +378,12 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   continuationForm.noValidate = true;
   const continuationField = element('label', 'notes-field');
   const continuationLabel = element('span', 'notes-field-label');
+  continuationLabel.classList.add('visually-hidden');
   continuationLabel.textContent = 'Follow-up';
   const continuationBody = element('textarea', 'notes-body notes-continuation-body');
   continuationBody.name = 'continuation';
-  continuationBody.rows = 3;
-  continuationBody.placeholder = 'Add a follow-up to this thought…';
+  continuationBody.rows = 2;
+  continuationBody.placeholder = 'What do you think now?';
   continuationField.append(continuationLabel, continuationBody);
 
   const continuationError = element('p', 'notes-continuation-error');
@@ -305,7 +404,7 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   continuationForm.append(continuationField, continuationError, continuationActions);
 
   const historyHeading = element('h3', 'notes-history-heading');
-  historyHeading.textContent = 'Follow-ups';
+  historyHeading.textContent = 'Follow-ups (0)';
   const historyLoading = element('p', 'notes-history-loading');
   historyLoading.setAttribute('role', 'status');
   historyLoading.textContent = 'Loading follow-ups…';
@@ -319,22 +418,25 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   const historyList = element('ol', 'notes-history');
   historyList.setAttribute('aria-label', 'Follow-ups');
 
+  // Reading order: the thought first, then its follow-ups, then the place to
+  // add another. The form is always visible; it is never hidden behind a toggle.
   continuationSection.append(
-    continuationHeading,
-    continuationForm,
-    continuationStatus,
     historyHeading,
     historyLoading,
     historyError,
     historyEmpty,
     historyList,
+    continuationHeading,
+    continuationForm,
+    continuationStatus,
   );
 
-  readerView.append(backButton, readerTitle, readerTime, readerBody);
+  readerView.append(backButton, readerTitle, readerTime);
   if (options.continuation === true) {
-    readerView.append(continuationSection);
+    readerView.append(readerPlace, readerBody, continuationSection);
   } else {
     continuationSection.hidden = true;
+    readerView.append(readerBody);
   }
 
   listView.append(composer, success, listRegion);
@@ -370,10 +472,18 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   const commitFeedback = new Map<string, string>();
   let lastSaveId: string | null = null;
   let lastContinuationId: string | null = null;
+  /** Live-route place labels by thread; empty on the primary route. */
+  const places = new Map<string, { label: string; detail?: string }>();
+  /** Threads opened this session, so Revisit never repeats one unnecessarily. */
+  const openedThreads = new Set<string>();
+  let searchQuery = '';
+  let exporting = false;
+  let highlightHistoryId: string | null = null;
+  let highlightTimer: number | null = null;
 
   /** Truthful primary-page fallback: the note is local, not a city claim. */
-  const SAVE_FALLBACK = 'Your thought is saved in this browser.';
-  const CONTINUATION_FALLBACK = 'Your follow-up is saved in this browser.';
+  const SAVE_FALLBACK = 'Thought saved. Stored in this browser.';
+  const CONTINUATION_FALLBACK = 'Follow-up saved. Stored in this browser.';
 
   function updateStarterButtons(): void {
     for (const button of starters.querySelectorAll<HTMLButtonElement>('[data-starter]')) {
@@ -404,7 +514,16 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     form.setAttribute('aria-busy', String(next));
   }
 
+  function setCollapsed(collapsed: boolean): void {
+    root.dataset.collapsed = String(collapsed);
+    collapseButton.textContent = collapsed ? 'Show' : 'Hide';
+    collapseButton.setAttribute('aria-expanded', String(!collapsed));
+  }
+
   function openComposer(): void {
+    if (root.dataset.collapsed === 'true') {
+      setCollapsed(false);
+    }
     if (!readerView.hidden) {
       readerView.hidden = true;
       listView.hidden = false;
@@ -474,16 +593,46 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
       const rowTime = element('time', 'notes-row-time');
       rowTime.dateTime = entry.created;
       rowTime.textContent = formatCreated(entry.created);
-      row.append(rowTitle, rowTime);
+      const rowExcerpt = element('span', 'notes-row-excerpt');
+      rowExcerpt.textContent = excerptOf(entry.body);
+      row.append(rowTitle, rowTime, rowExcerpt);
+      const place = places.get(entry.thread);
+      if (place !== undefined) {
+        const rowPlace = element('span', 'notes-row-place');
+        rowPlace.textContent = chipLabel(place.label);
+        row.append(rowPlace);
+      }
       row.addEventListener('click', () => {
         lastOpenButton = row;
         openNote(entry.id);
       });
+      // Query text is derived only from the entry, never from inserted markup.
+      item.dataset.search = `${titleOf(entry)} ${entry.body}`.toLocaleLowerCase();
       item.appendChild(row);
       list.appendChild(item);
     }
 
     list.hidden = entries.length === 0;
+    listHeading.textContent = `Your thoughts · ${entries.length}`;
+    listHeading.hidden = entries.length === 0;
+    tools.hidden = entries.length < 3;
+    searchField.hidden = entries.length < 3;
+    revisitButton.hidden = entries.length < 3;
+    if (entries.length < 3) {
+      searchQuery = '';
+      searchInput.value = '';
+      searchEmpty.hidden = true;
+    } else {
+      applySearchFilter();
+    }
+    if (!exporting) {
+      exportButton.disabled = false;
+      exportButton.textContent = 'Export Markdown (.zip)';
+    }
+    const exportAvailable = options.onExport !== undefined && entries.length > 0;
+    listFooter.hidden = !exportAvailable;
+    exportButton.hidden = !exportAvailable;
+
     loading.hidden = readState !== 'loading';
     readError.hidden = readState !== 'error';
     empty.hidden = !(readState === 'ready' && entries.length === 0 && unreadableCount === 0);
@@ -507,6 +656,23 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     }
   }
 
+  /** In-memory filter over the rendered rows; hidden rows keep their markup. */
+  function applySearchFilter(): void {
+    let visible = 0;
+    for (const item of list.children) {
+      const elementItem = item as HTMLElement;
+      const matches = searchQuery === '' || (elementItem.dataset.search ?? '').includes(searchQuery);
+      elementItem.hidden = !matches;
+      if (matches) {
+        visible += 1;
+      }
+    }
+    searchEmpty.hidden = searchQuery === '' || visible > 0;
+    if (searchQuery !== '' && visible === 0) {
+      searchEmpty.textContent = `No thoughts match “${searchInput.value.trim()}”.`;
+    }
+  }
+
   /** Adds entries without removing anything already shown, then keeps chronology. */
   function mergeHistory(entries: ReadonlyArray<Entry>): void {
     const seen = new Set(history.map((entry) => entry.id));
@@ -523,9 +689,16 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     if (!continuationEnabled) {
       return;
     }
+    historyHeading.textContent = `Follow-ups (${history.length})`;
     historyList.replaceChildren();
+    let newest: HTMLLIElement | null = null;
     for (const entry of history) {
       const item = element('li', 'notes-history-item');
+      item.dataset.id = entry.id;
+      if (entry.id === highlightHistoryId) {
+        item.classList.add('notes-history-item--new');
+        newest = item;
+      }
       const time = element('time', 'notes-history-time');
       time.dateTime = entry.created;
       time.textContent = formatCreated(entry.created);
@@ -540,6 +713,19 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     historyLoading.hidden = !(historyState === 'loading' && history.length === 0);
     historyError.hidden = historyState !== 'error';
     historyEmpty.hidden = !(historyState === 'ready' && history.length === 0);
+
+    if (newest !== null) {
+      newest.scrollIntoView({ block: 'nearest' });
+      if (highlightTimer === null) {
+        highlightTimer = window.setTimeout(() => {
+          highlightTimer = null;
+          highlightHistoryId = null;
+          for (const node of historyList.querySelectorAll('.notes-history-item--new')) {
+            node.classList.remove('notes-history-item--new');
+          }
+        }, 1500);
+      }
+    }
   }
 
   function showContinuationError(message: string): void {
@@ -589,10 +775,29 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     renderHistory();
   }
 
+  /** Shows where the open thread lives; the live route alone supplies places. */
+  function applyReaderPlace(threadId: string): void {
+    const place = places.get(threadId);
+    if (place === undefined) {
+      readerPlace.hidden = true;
+      readerPlace.textContent = '';
+      return;
+    }
+    const detail = place.detail?.trim() ?? '';
+    readerPlace.textContent =
+      detail === '' ? `Lives in the ${place.label}` : `Lives in the ${place.label} · ${detail}`;
+    readerPlace.hidden = false;
+  }
+
   function openNote(id: string): void {
     const entry = notes.get(id);
     if (entry === undefined) {
       return;
+    }
+    openedThreads.add(entry.thread);
+    revisitStatus.hidden = true;
+    if (root.dataset.collapsed === 'true') {
+      setCollapsed(false);
     }
     if (continuationEnabled) {
       const threadChanged = entry.thread !== historyThread;
@@ -620,6 +825,9 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     readerTime.dateTime = entry.created;
     readerTime.textContent = formatCreated(entry.created);
     readerBody.textContent = entry.body;
+    if (continuationEnabled) {
+      applyReaderPlace(entry.thread);
+    }
     listView.hidden = true;
     readerView.hidden = false;
     root.dataset.view = 'reader';
@@ -665,6 +873,49 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     lastOpenButton = null;
     openNote(entry.id);
     return true;
+  }
+
+  /**
+   * Live-route place labels. The map is replaced wholesale on every call so a
+   * removed placement cannot leave a stale chip or reader line behind.
+   */
+  function setPlaces(next: ReadonlyArray<{ threadId: string; label: string; detail?: string }>): void {
+    places.clear();
+    for (const place of next) {
+      places.set(place.threadId, { label: place.label, detail: place.detail });
+    }
+    renderList();
+    if (continuationEnabled && activeThread !== null && !readerView.hidden) {
+      applyReaderPlace(activeThread);
+    }
+  }
+
+  /**
+   * Opens a random note not opened this session. When the pool is exhausted the
+   * session set is reset once so a different note can still be offered; if no
+   * other note exists the current one is never reopened and a status is shown.
+   */
+  function revisit(): void {
+    const current = activeThread;
+    const candidates = (): Entry[] =>
+      [...notes.values()].filter((entry) => entry.thread !== current && !openedThreads.has(entry.thread));
+    let pool = candidates();
+    if (pool.length === 0) {
+      openedThreads.clear();
+      pool = candidates();
+    }
+    if (pool.length === 0) {
+      revisitStatus.textContent = 'No other thoughts to revisit yet.';
+      revisitStatus.hidden = false;
+      return;
+    }
+    revisitStatus.hidden = true;
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    if (chosen === undefined) {
+      return;
+    }
+    lastOpenButton = null;
+    openNote(chosen.id);
   }
 
   function onCommitted(listener: (entry: Entry) => void): () => void {
@@ -804,6 +1055,11 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
         mergeHistory([entry]);
       }
       if (activeThread === entry.thread) {
+        if (highlightTimer !== null) {
+          window.clearTimeout(highlightTimer);
+          highlightTimer = null;
+        }
+        highlightHistoryId = entry.id;
         renderHistory();
       }
       publishCommitted(entry);
@@ -865,8 +1121,48 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
       continuationStatus.hidden = true;
     });
   }
+  async function runExport(): Promise<void> {
+    if (options.onExport === undefined || exporting) {
+      return;
+    }
+    exporting = true;
+    exportAlert.hidden = true;
+    exportButton.disabled = true;
+    exportButton.textContent = 'Preparing…';
+    try {
+      await options.onExport();
+    } catch (error) {
+      console.error(error);
+      exportAlert.textContent = 'Export failed. Your notes are unchanged.';
+      exportAlert.hidden = false;
+    } finally {
+      exporting = false;
+      exportButton.disabled = false;
+      exportButton.textContent = 'Export Markdown (.zip)';
+    }
+  }
+
   newButton.addEventListener('click', openComposer);
   cancelButton.addEventListener('click', closeComposer);
+  searchInput.addEventListener('input', () => {
+    searchQuery = searchInput.value.trim().toLocaleLowerCase();
+    applySearchFilter();
+  });
+  searchInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      searchInput.value = '';
+      searchQuery = '';
+      applySearchFilter();
+    }
+  });
+  revisitButton.addEventListener('click', revisit);
+  exportButton.addEventListener('click', () => {
+    void runExport();
+  });
+  collapseButton.addEventListener('click', () => {
+    setCollapsed(root.dataset.collapsed !== 'true');
+  });
   openThoughtButton.addEventListener('click', () => {
     const id = openThoughtButton.dataset.thoughtId;
     if (id !== undefined) {
@@ -882,6 +1178,7 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
 
   root.dataset.view = 'list';
   root.dataset.form = 'closed';
+  root.dataset.collapsed = 'false';
   renderList();
 
   async function loadInitial(): Promise<void> {
@@ -906,7 +1203,7 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
 
   void loadInitial();
 
-  const controller: ThoughtCaptureController = { openThought, onCommitted, noteFeedback };
+  const controller: ThoughtCaptureController = { openThought, onCommitted, noteFeedback, setPlaces };
   controllers.set(root, controller);
   return controller;
 }
