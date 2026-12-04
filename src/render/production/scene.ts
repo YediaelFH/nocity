@@ -468,6 +468,90 @@ export async function createProductionScene(
         setback: 0.2,
       });
     }
+    // West continuation. The plan seam closes at x -56 and the hand-authored
+    // west fabric only covers z -26..4, so the primary street used to run west
+    // into bare haze. These ambient masses step the same frontage line beyond
+    // the seam on both sides and close the vista with one cross row.
+    //
+    // The cap at x ~-84 is deliberate: the sky enclosure's west wall sits at
+    // x -85 (integration/sky.ts `SKY_ENCLOSURE.x0`) and writes depth, so any
+    // mass placed further west cannot be seen. Keeping the row inside the wall
+    // makes the continuation visible instead of adding hidden geometry.
+    const WEST_FLANK_Z = { north: -7.5, south: 11.5 } as const;
+    const westNorth = [
+      { x: -68.0, width: 5.8, depth: 8.0, height: 6.4, ridge: 8.2, roof: 'gable' },
+      { x: -74.8, width: 5.8, depth: 7.4, height: 5.4, ridge: 6.6, roof: 'flat' },
+      { x: -81.6, width: 5.6, depth: 8.4, height: 8.2, ridge: 10.2, roof: 'gable' },
+    ] as const;
+    const westSouth = [
+      { x: -60.0, width: 5.8, depth: 7.0, height: 5.8, ridge: 7.0, roof: 'gable' },
+      { x: -66.8, width: 5.8, depth: 7.4, height: 8.6, ridge: 10.4, roof: 'gable' },
+      { x: -73.6, width: 5.8, depth: 7.6, height: 6.6, ridge: 7.8, roof: 'flat' },
+      { x: -80.2, width: 5.6, depth: 6.8, height: 9.2, ridge: 11.0, roof: 'gable' },
+    ] as const;
+    westNorth.forEach((mass, i) => {
+      context.push({
+        id: `context-west-north-${i}`,
+        x: mass.x,
+        z: WEST_FLANK_Z.north,
+        width: mass.width,
+        depth: mass.depth,
+        height: mass.height,
+        ridge: mass.ridge,
+        floors: mass.height >= 7 ? 3 : 2,
+        facing: 2,
+        style: 'townhouse',
+        roof: mass.roof,
+        palette: (i % 2 === 0 ? 3 : 5) as 3 | 5,
+        accent: 2,
+        features: [],
+        setback: 0.2,
+      });
+    });
+    westSouth.forEach((mass, i) => {
+      context.push({
+        id: `context-west-south-${i}`,
+        x: mass.x,
+        z: WEST_FLANK_Z.south,
+        width: mass.width,
+        depth: mass.depth,
+        height: mass.height,
+        ridge: mass.ridge,
+        floors: mass.height >= 7 ? 3 : 2,
+        facing: 0,
+        style: 'townhouse',
+        roof: mass.roof,
+        palette: (i % 2 === 0 ? 5 : 3) as 3 | 5,
+        accent: 4,
+        features: [],
+        setback: 0.2,
+      });
+    });
+    // Cross row closing the street axis. Facing east into the review camera.
+    const westCross = [
+      { z: -17.0, depth: 6.0, height: 8.4, ridge: 10.2, roof: 'gable' },
+      { z: 4.0, depth: 5.2, height: 10.4, ridge: 10.4, roof: 'flat' },
+      { z: 19.0, depth: 5.5, height: 7.6, ridge: 9.4, roof: 'gable' },
+    ] as const;
+    westCross.forEach((mass, i) => {
+      context.push({
+        id: `context-west-cross-${i}`,
+        x: -80.6,
+        z: mass.z,
+        width: 5.6,
+        depth: mass.depth,
+        height: mass.height,
+        ridge: mass.ridge,
+        floors: mass.height >= 7 ? 3 : 2,
+        facing: 1,
+        style: 'townhouse',
+        roof: mass.roof,
+        palette: (i % 2 === 0 ? 3 : 5) as 3 | 5,
+        accent: 1,
+        features: [],
+        setback: 0.2,
+      });
+    });
     for (const spec of context) buildOne(spec);
   }
 
