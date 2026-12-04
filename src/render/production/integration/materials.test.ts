@@ -140,38 +140,28 @@ describe('candidate paving response', () => {
     const shipped = groundSurfaceFor(materials);
     const candidate = groundSurfaceFor(materials, { response: 'candidate' });
 
-    const kinds = ['apron', 'coolJoints', 'room', 'warmJoints'] as const;
-    const shippedTints = [
-      tintOf(shipped('stone')),
-      tintOf(designSurface('apron', materials)),
-      tintOf(designSurface('coolJoints', materials)),
-      tintOf(designSurface('room', materials)),
-      tintOf(designSurface('warmJoints', materials)),
-      tintOf(shipped('paving')),
-    ];
-    const candidateTints = [
-      tintOf(candidate('stone')),
-      tintOf(designSurface('apron', materials, { response: 'candidate' })),
-      tintOf(designSurface('coolJoints', materials, { response: 'candidate' })),
-      tintOf(designSurface('room', materials, { response: 'candidate' })),
-      tintOf(designSurface('warmJoints', materials, { response: 'candidate' })),
-      tintOf(candidate('paving')),
-    ];
+    // 5.49 sets the candidate carriageway to the approved mid-tone road value.
+    // The footway stays the brightest paved role and the plaza rooms sit
+    // between the apron and the footway.
+    expect(tintOf(candidate('stone'))).toEqual([0.36, 0.36, 0.37]);
+    expect(luma({ r: 0.36, g: 0.36, b: 0.37 })).toBeLessThan(luma(candidate('paving').diffuse));
 
-    // The role ordering survives: the street stays the darkest paved role and
-    // the footway the brightest, with the plaza rooms between them.
+    const designKinds = ['apron', 'coolJoints', 'room', 'warmJoints'] as const;
+    const shippedTints = designKinds.map((kind) => tintOf(designSurface(kind, materials)));
+    const candidateTints = designKinds.map((kind) => tintOf(designSurface(kind, materials, { response: 'candidate' })));
+
     const lumas = candidateTints.map((tint) => luma({ r: tint[0], g: tint[1], b: tint[2] }));
     expect(lumas[0]).toBeLessThan(lumas[1]!);
-    expect(lumas[1]).toBeLessThan(lumas[3]!);
-    expect(lumas[3]).toBeLessThan(lumas[5]!);
-    expect(lumas[5]).toBeLessThan(
+    expect(lumas[1]).toBeLessThan(lumas[2]!);
+    expect(lumas[2]).toBeLessThan(lumas[3]!);
+    expect(lumas[3]).toBeLessThan(
       Math.min(...PALETTE_TINTS.map((tint) => luma({ r: tint[0], g: tint[1], b: tint[2] }))),
     );
 
-    // Modest, per-role deltas: no channel moves more than 0.02 and the street
-    // cools while the plaza warms, so this is not one global grade.
-    let cooledStreet = false;
-    let warmedPlaza = false;
+    // Modest, per-role deltas for the design surfaces: no channel moves more
+    // than 0.02 and the street cools while the plaza warms, so this is not one
+    // global grade. The candidate street sett is deliberately the larger,
+    // approved road-value change and is checked above.
     candidateTints.forEach((tint, index) => {
       const before = shippedTints[index]!;
       tint.forEach((channel, c) => {
@@ -181,17 +171,38 @@ describe('candidate paving response', () => {
         expect(Math.abs(channel - (before[c] ?? 0))).toBeLessThanOrEqual(0.0201);
       });
     });
-    cooledStreet = (candidateTints[0]![2] ?? 0) > (shippedTints[0]![2] ?? 0);
-    warmedPlaza =
+    const cooledStreet = candidate('stone').diffuse.b > shipped('stone').diffuse.b;
+    const warmedPlaza =
       (candidateTints[3]![0] ?? 0) > (shippedTints[3]![0] ?? 0) &&
       (candidateTints[3]![2] ?? 0) < (shippedTints[3]![2] ?? 0);
     expect(cooledStreet).toBe(true);
     expect(warmedPlaza).toBe(true);
 
     // Every design kind is defined for the candidate, not just the four sampled.
-    for (const kind of kinds) {
+    for (const kind of designKinds) {
       expect(designSurface(kind, materials, { response: 'candidate' })).not.toBe(designSurface(kind, materials));
     }
+    expect(shipped('stone')).not.toBe(candidate('stone'));
+  });
+
+  it('maps candidate drains to a matte non-metal sett clone created once per scene', () => {
+    const materials = neutralMaterials();
+    const shipped = groundSurfaceFor(materials);
+    const candidate = groundSurfaceFor(materials, { response: 'candidate' });
+    const drain = candidate('metal');
+
+    // The shipped response keeps the shared C2 metal byte-for-byte.
+    expect(shipped('metal')).toBe(materials.metal);
+    // The candidate replaces the near-black metal with a sett clone.
+    expect(drain).not.toBe(materials.metal);
+    expect(candidate('metal')).toBe(drain);
+    expect([drain.diffuse.r, drain.diffuse.g, drain.diffuse.b]).toEqual([0.22, 0.22, 0.23]);
+    expect(drain.metalness).toBe(0);
+    expect(drain.gloss).toBeCloseTo(0.1, 6);
+    expect(drain.diffuseMap).toBe(materials.paving.diffuseMap);
+    expect(drain.diffuseMapTiling.x).toBeCloseTo(candidate('stone').diffuseMapTiling.x, 6);
+    // A fresh resolver for the same base reuses the same scene-owned clone.
+    expect(groundSurfaceFor(materials, { response: 'candidate' })('metal')).toBe(drain);
   });
 
   it('keeps the paving family, texture and shared-key resolution unchanged', () => {
@@ -201,7 +212,10 @@ describe('candidate paving response', () => {
 
     expect(candidate('paving').diffuseMap).toBe(materials.paving.diffuseMap);
     expect(candidate('stone').diffuseMap).toBe(materials.paving.diffuseMap);
-    expect(candidate('metal')).toBe(materials.metal);
+    // The candidate drain keeps the sett texture family but is its own clone.
+    expect(candidate('metal')).not.toBe(materials.metal);
+    expect(shipped('metal')).toBe(materials.metal);
+    expect(candidate('metal').diffuseMap).toBe(materials.paving.diffuseMap);
     expect(candidate('plaster')).toBe(materials.plaster);
     expect(candidate('paving').diffuseMapTiling.x).toBeCloseTo(shipped('paving').diffuseMapTiling.x, 6);
     expect(candidate('stone').diffuseMapTiling.x).toBeCloseTo(shipped('stone').diffuseMapTiling.x, 6);

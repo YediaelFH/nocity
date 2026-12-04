@@ -11,13 +11,15 @@
  * - The scene fog becomes `FOG_LINEAR` for a fixed world-space range. Linear
  *   fog is the approved direction because it fades distance without the
  *   sun-coloured volumetric veil.
- * - The fog colour is the authored horizon for the active light state. Warm is
- *   the production warm sky gradient's `y = 0` stop; neutral is the C2
- *   backdrop's base stop. Both are authored sRGB bytes in
- *   `performance/presets.ts`, beside the sky they belong to.
+ * - The fog colour is the approved dusk haze for the active light state. Warm
+ *   is a violet-grey haze authored for this candidate; neutral keeps the
+ *   production neutral sky horizon. Both are authored sRGB bytes.
  * - The volumetric fog pass is disabled. Its scale, steps and local-light
  *   settings are left as the shared preset wrote them, so re-enabling the pass
  *   restores the previous configuration.
+ * - SSAO is forced off and the vignette is capped at 0.2, the two settings the
+ *   blue-hour review found responsible for crushing secondary shadows. Both are
+ *   re-asserted on drift like the fog.
  *
  * ## Colour space (checked against PlayCanvas 2.24.3)
  *
@@ -41,7 +43,7 @@
  * Pure data and state: no PlayCanvas objects are allocated, no render target,
  * no DOM, no clock and no randomness.
  */
-import { FOG_LINEAR } from 'playcanvas';
+import { FOG_LINEAR, SSAOTYPE_NONE } from 'playcanvas';
 import { PRODUCTION_SKY_HORIZON } from '../performance/presets';
 import type { SliceLight } from '../../slice/c2/contract';
 
@@ -51,14 +53,30 @@ import type { SliceLight } from '../../slice/c2/contract';
  * The matched gameplay anchors sit roughly 30-45 m from the place, so fog does
  * not begin inside the focus and the street, café, canal and near frontage keep
  * their material response. The furthest authored enclosure corner is about
- * 125 m from the Overview; the 5.45 calibration pushes both stops back so that
- * corner sits under half haze instead of near saturation. That keeps the
- * silhouette layers behind the near fabric readable and stops the pale horizon
- * colour reading as a flat card, while distant fabric still fades before the
- * fog reaches full strength. These are scene distances, not screen-space or
+ * 125 m from the Overview; 5.49 pushes both stops back so that corner sits
+ * under half haze instead of near saturation. That keeps the silhouette
+ * layers behind the near fabric readable and stops the pale horizon colour
+ * reading as a flat card, while distant fabric still fades before the fog
+ * reaches full strength. These are scene distances, not screen-space or
  * view-distance values: the same skyline fades the same way from every anchor.
  */
-export const HORIZON_FOG_RANGE = { start: 65, end: 190 } as const;
+export const HORIZON_FOG_RANGE = { start: 60, end: 210 } as const;
+
+/**
+ * The approved dusk haze per light state, as sRGB bytes.
+ *
+ * Warm is a violet-grey haze that sits behind the warm practicals without
+ * matching the sky gradient, so distant masses read as darker silhouettes
+ * instead of dissolving into the horizon. Neutral keeps the production neutral
+ * horizon unchanged.
+ */
+export const CANDIDATE_DUSK_HAZE = {
+  warm: [132, 118, 142],
+  neutral: PRODUCTION_SKY_HORIZON.neutral,
+} as const;
+
+/** The blue-hour review caps the vignette here so secondary shadows stay open. */
+const CANDIDATE_VIGNETTE_MAX = 0.2;
 
 /** Tolerance for comparing authored colour channels and distances. */
 const EPSILON = 1e-6;
@@ -89,6 +107,10 @@ export interface CandidateHorizonFogTarget {
   };
   readonly frame: {
     readonly volumetricFog: { enabled: boolean };
+    /** SSAO effect; forced to `SSAOTYPE_NONE` so secondary shadows stay open. */
+    readonly ssao: { type: string };
+    /** Vignette effect; its intensity is capped, never raised. */
+    readonly vignette: { intensity: number };
     /** Present on `CameraFrame`; called only when the values changed. */
     update?(): void;
   };
@@ -102,9 +124,9 @@ interface ActiveCandidate {
 /** One listener per host; a later light choice retargets it. */
 const active = new WeakMap<CandidateHorizonFogTarget, ActiveCandidate>();
 
-/** Authored horizon in sRGB bytes, as the fog colour must be written. */
+/** Authored dusk haze in sRGB bytes, as the fog colour must be written. */
 export function candidateHorizonRgb(light: SliceLight): readonly [number, number, number] {
-  return PRODUCTION_SKY_HORIZON[light];
+  return CANDIDATE_DUSK_HAZE[light];
 }
 
 function apply(target: CandidateHorizonFogTarget, light: SliceLight): void {
@@ -137,6 +159,21 @@ function apply(target: CandidateHorizonFogTarget, light: SliceLight): void {
   const volumetric = target.frame.volumetricFog;
   if (volumetric.enabled) {
     volumetric.enabled = false;
+    changed = true;
+  }
+
+  // SSAO at radius 12 darkens whole blocks, so the candidate turns it off.
+  const ssao = target.frame.ssao;
+  if (ssao.type !== SSAOTYPE_NONE) {
+    ssao.type = SSAOTYPE_NONE;
+    changed = true;
+  }
+
+  // Cap only: a lower authored vignette is left alone, a higher one is pulled
+  // back to the review maximum.
+  const vignette = target.frame.vignette;
+  if (vignette.intensity > CANDIDATE_VIGNETTE_MAX) {
+    vignette.intensity = CANDIDATE_VIGNETTE_MAX;
     changed = true;
   }
 

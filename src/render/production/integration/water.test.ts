@@ -317,6 +317,24 @@ describe('candidate water response', () => {
   });
 
   it('lowers the full emissive glare while keeping a readable water value', () => {
+    // Warm is the reviewed candidate: deeper blue diffuse and a sky-blue
+    // emissive instead of the old warm-white self-glow.
+    expect(productionWaterSpec('warm', 'candidate', { atlas: false })).toMatchObject({
+      albedo: [0.07, 0.11, 0.14],
+      emissive: [0.46, 0.52, 0.72],
+      emissiveIntensity: 0.5,
+      gloss: 0.88,
+      metalness: 0.1,
+    });
+    // Neutral candidate values are unchanged from the earlier calibration.
+    expect(productionWaterSpec('neutral', 'candidate', { atlas: false })).toMatchObject({
+      albedo: [0.15, 0.18, 0.2],
+      emissive: [0.86, 0.93, 1],
+      emissiveIntensity: 0.52,
+      gloss: 0.8,
+      metalness: 0.15,
+    });
+
     for (const light of ['warm', 'neutral'] as const) {
       const shipped = productionWaterSpec(light, 'shipped');
       const candidate = productionWaterSpec(light, 'candidate');
@@ -328,7 +346,7 @@ describe('candidate water response', () => {
       // Above the near-black evaluation albedo in every channel, and lifted
       // enough to read as blue-grey water instead of a black trough.
       expect(candidate.albedo.every((value, index) => value > (evaluation.albedo[index] ?? 0))).toBe(true);
-      expect(Math.min(...candidate.albedo)).toBeGreaterThanOrEqual(0.12);
+      expect(Math.min(...candidate.albedo)).toBeGreaterThanOrEqual(0.06);
       expect(candidate.albedo[2]).toBeGreaterThan(candidate.albedo[1]);
       expect(candidate.albedo[1]).toBeGreaterThan(candidate.albedo[0]);
       expect(candidate.gloss).toBeGreaterThan(0.5);
@@ -337,8 +355,9 @@ describe('candidate water response', () => {
       expect(candidate.useLighting).toBe(true);
       expect(candidate.useFog).toBe(true);
     }
-    expect(productionWaterSpec('warm', 'candidate').emissive[0]).toBeGreaterThan(
-      productionWaterSpec('warm', 'candidate').emissive[2],
+    // The warm emissive is a sky reflection: blue-dominant, not warm-white.
+    expect(productionWaterSpec('warm', 'candidate').emissive[2]).toBeGreaterThan(
+      productionWaterSpec('warm', 'candidate').emissive[0],
     );
   });
 
@@ -361,7 +380,10 @@ describe('candidate water response', () => {
       // visible surface.
       expect(noAtlas.emissiveIntensity).toBeGreaterThan(atlas.emissiveIntensity);
       expect(noAtlas.emissiveIntensity).toBeGreaterThanOrEqual(0.4);
-      expect(atlas.metalness).toBeGreaterThan(noAtlas.metalness);
+      // Warm holds a constant low metalness in both modes; neutral still gains
+      // metalness with the atlas. Neither branch gets less reflective.
+      expect(atlas.metalness).toBeGreaterThanOrEqual(noAtlas.metalness);
+      if (light === 'neutral') expect(atlas.metalness).toBeGreaterThan(noAtlas.metalness);
       expect(atlas.albedo).toEqual(noAtlas.albedo);
     }
   });

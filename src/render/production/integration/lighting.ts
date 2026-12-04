@@ -43,6 +43,11 @@
  * frontage without turning the fill into a uniform blue grade; the practical
  * roles, count, placement and intensity hierarchy are unchanged. Neutral and
  * the comparison sources never enter this branch.
+ *
+ * `place-visual` 5.49 recalibrates the same branch from the Opus review: a
+ * stronger, slightly cooler ambient lift, a small exposure rise, a neutral
+ * grade, and a softer practical hierarchy that lights the café's neighbours
+ * instead of spotlighting the café alone.
  */
 import { Color, Entity, Vec3 } from 'playcanvas';
 import type { SliceMaterials } from '../../slice/cAssets';
@@ -158,46 +163,49 @@ export function productionDuskBalance(
 /**
  * Where blue hour pulls the ambient: cooler than dusk, but at least as
  * luminous as the dusk balance so unlit street and frontage keep a readable
- * value instead of crushing to black. Lifted and slightly de-blued in 5.45.
+ * value instead of crushing to black. Lifted and slightly de-blued in 5.45;
+ * 5.49 lifts both the value and the blue bias toward the approved target.
  */
-const BLUE_HOUR_AMBIENT_TARGET: Rgb = [0.35, 0.43, 0.58];
+const BLUE_HOUR_AMBIENT_TARGET: Rgb = [0.56, 0.6, 0.74];
 /** Share of the blue-hour ambient target mixed into the environment ambient. */
-const BLUE_HOUR_AMBIENT_MIX = 0.62;
+const BLUE_HOUR_AMBIENT_MIX = 0.75;
 
 /**
  * The blue-hour refinement of a dusk balance.
  *
  * The sun drops to a cool key that still casts the grounding shadows (Stage
  * disables shadows below 0.4), the ambient fill meets or slightly exceeds the
- * dusk-balance luminance, exposure sits near but below unity, and the amber
- * practicals gain authority without a wider reach. The values are deliberately
- * bounded: no uniform blue tint and no floodlighting of the streets.
+ * dusk-balance luminance, exposure sits just above unity, and the amber
+ * practicals keep local authority without a wide reach. The values are
+ * deliberately bounded: no uniform blue tint and no floodlighting of the
+ * streets. 5.49 softens the practical hierarchy so the café's neighbours are
+ * lit too.
  */
 function refineBlueHour(ambient: Rgb): DuskBalance {
   return {
     ambient: mixRgb(ambient, BLUE_HOUR_AMBIENT_TARGET, BLUE_HOUR_AMBIENT_MIX),
     paving: [0.53, 0.56, 0.6],
-    // Near the top of the authored range: a small shadow-floor lift that keeps
-    // the amber practicals dominant instead of brightening the whole frame.
-    exposure: 0.99,
-    grading: { contrast: 0.1, saturation: 0.02, tint: [0.96, 0.99, 1.05] },
+    // Just above unity: a small shadow-floor lift that keeps the amber
+    // practicals dominant instead of brightening the whole frame.
+    exposure: 1.06,
+    grading: { contrast: 0.02, saturation: 0, tint: [0.98, 0.99, 1.02] },
     materials: {
       interior: 1.14,
-      windowGlow: 0.96,
-      sign: 1.08,
-      bulb: 4.6,
+      windowGlow: 1.05,
+      sign: 1.0,
+      bulb: 4.2,
       glassOpacity: 0.16,
       glassEmissive: 0.11,
     },
     lights: {
-      hero: { color: [1, 0.72, 0.44], intensity: 3.2, range: 10 },
-      awning: { color: [1, 0.68, 0.4], intensity: 1.3, range: 7 },
-      lamp: { color: [1, 0.63, 0.34], intensity: 4.1, range: 7.5 },
+      hero: { color: [1, 0.72, 0.44], intensity: 2.0, range: 12 },
+      awning: { color: [1, 0.68, 0.4], intensity: 0.8, range: 7 },
+      lamp: { color: [1, 0.63, 0.34], intensity: 3.2, range: 9 },
       street: { color: [1, 0.66, 0.38], intensity: 2.45, range: 10 },
-      sky: { color: [0.42, 0.6, 0.94], intensity: 1.45, range: 42 },
-      rim: { color: [0.36, 0.52, 0.9], intensity: 0.9, range: 30 },
+      sky: { color: [0.5, 0.62, 0.9], intensity: 2.0, range: 70 },
+      rim: { color: [0.42, 0.54, 0.86], intensity: 1.3, range: 55 },
     },
-    sun: { color: [0.74, 0.82, 0.96], intensity: 1.15 },
+    sun: { color: [0.8, 0.82, 0.96], intensity: 0.85 },
   };
 }
 

@@ -250,10 +250,16 @@ const LIGHT_PAVING_TINT: readonly [number, number, number] = [0.48, 0.462, 0.432
 
 /**
  * Candidate street setts: the same sett family with a slightly cooler, darker
- * value. The delta from the shipped street tint is under 0.02 per channel, so
- * the road separates from the footway without a global exposure change.
+ * value. 5.49 approaches the approved road value, so the road separates from
+ * the footway without a global exposure change.
  */
-const CANDIDATE_DARK_SETT_TINT: readonly [number, number, number] = [0.282, 0.286, 0.278];
+const CANDIDATE_DARK_SETT_TINT: readonly [number, number, number] = [0.36, 0.36, 0.37];
+/**
+ * Candidate drain setts: drains reuse the street sett family as a matte,
+ * non-metal surface. Without an environment atlas the shared C2 metal renders
+ * nearly black and reads as a hard diagonal line across the road.
+ */
+const CANDIDATE_DRAIN_SETT_TINT: readonly [number, number, number] = [0.22, 0.22, 0.23];
 /**
  * Candidate footway slabs: a slightly warmer neutral. This is a hue shift, not
  * a brightness boost; the tile stays below every façade tint.
@@ -300,14 +306,17 @@ function pavingClone(
  *
  * `stone` (carriageways, courts, kerbs) is one dark stone-sett clone; `paving`
  * (footways, rooms) is one light-paving clone; `metal` (drains) is the shared C2
- * metal; every other key falls through to the shared C2 family. Both paving
- * clones keep the stone slab texture/tiling, so the ground reads as setts and
- * slabs instead of a flat colour or a `trim`/`wood` checker. Cloned once per
- * scene and response, not per patch.
+ * metal or, for the candidate response, a matte non-metal sett clone; every
+ * other key falls through to the shared C2 family. Both paving clones keep the
+ * stone slab texture/tiling, so the ground reads as setts and slabs instead of a
+ * flat colour or a `trim`/`wood` checker. Cloned once per scene and response,
+ * not per patch.
  *
- * The candidate response changes only the two tint constants. It does not
- * scale every surface by one grade, does not introduce a material family and
- * does not alter the texture, tiling or shared-key resolution.
+ * The candidate response changes the two paving tints and, because the scene
+ * runs without an environment atlas, maps drains to a non-metal sett clone
+ * instead of the near-black shared metal. It does not scale every surface by
+ * one grade, does not introduce a material family and does not alter the
+ * texture, tiling or shipped-key resolution.
  */
 export function groundSurfaceFor(
   materials: SliceMaterials,
@@ -328,14 +337,28 @@ export function groundSurfaceFor(
     candidate ? CANDIDATE_LIGHT_PAVING_TINT : LIGHT_PAVING_TINT,
     SIDEWALK_SLAB_REPEAT,
   );
+  const drain = candidate ? drainClone(materials) : null;
   const surface = (key: MaterialKey): StandardMaterial => {
     if (key === 'stone') return dark;
     if (key === 'paving') return light;
-    if (key === 'metal') return materials.metal;
+    if (key === 'metal') return drain ?? materials.metal;
     return materials[key];
   };
   cache.set(response, surface);
   return surface;
+}
+
+/**
+ * The candidate drain surface: the sett family with no metalness, a low gloss
+ * and a slightly cooler diffuse, so drains read as wet stone rather than a
+ * black mirror. Created once per scene through the response cache.
+ */
+function drainClone(materials: SliceMaterials): StandardMaterial {
+  const drain = pavingClone(materials, CANDIDATE_DRAIN_SETT_TINT, ROAD_SETT_REPEAT);
+  drain.metalness = 0;
+  drain.gloss = 0.1;
+  drain.update();
+  return drain;
 }
 
 // ---------------------------------------------------------------------------
