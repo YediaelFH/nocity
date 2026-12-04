@@ -8,6 +8,7 @@
  * kept clear, and protection that encloses the rendered solids without filling
  * the pedestrian gap. No PlayCanvas and no DOM.
  */
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { builtMeshProblems } from '../contract';
 import type { BuiltMesh } from '../contract';
@@ -19,6 +20,17 @@ import type { RailwayPlanWithApproaches } from './railway';
 const APPROACH = { x0: 11.55, x1: 13.85, z0: -28.3, z1: -17.6 } as const;
 const MAX_HEIGHT = 6.1;
 const EPS = 1e-6;
+/** Mirrors the builder's deck slab thickness for the underpass head-room check. */
+const DECK_THICKNESS = 0.38;
+/** Pedestrian head height that must stay clear beneath the raised deck. */
+const UNDER_PASS_HEAD = 1.8;
+/**
+ * The production scene adds the railway entity to the untranslated
+ * `production` root and concatenates `railwayProtection(plan)` into the
+ * clearance set directly. Mesh vertices and protected volumes therefore share
+ * one world frame with no extra PLATE lift.
+ */
+const SCENE_RAIL_OFFSET = { x: 0, y: 0, z: 0 } as const;
 
 interface Vertex {
   x: number;
@@ -51,6 +63,15 @@ function vertices(meshes: readonly BuiltMesh[]): Vertex[] {
 
 function groupVertices(meshes: readonly BuiltMesh[], material: string): Vertex[] {
   return vertices(meshes.filter((mesh) => mesh.material === material));
+}
+
+/** Builder output already lives in the scene's world frame; this keeps that explicit. */
+function sceneVertex(vertex: Vertex): Vertex {
+  return {
+    x: vertex.x + SCENE_RAIL_OFFSET.x,
+    y: vertex.y + SCENE_RAIL_OFFSET.y,
+    z: vertex.z + SCENE_RAIL_OFFSET.z,
+  };
 }
 
 /** Triangles whose three corners all lie on the horizontal plane `y`. */
@@ -486,6 +507,156 @@ describe('buildRailwayMeshes', () => {
     // the body top under the pinned stack height.
     expect(roof.minX).toBeLessThan(body.minX);
     expect(roof.minY).toBeCloseTo(body.maxY, 6);
+  });
+
+  // Feature: place-visual, Property 9: Rail clearance encloses emitted solids
+  it('Property 9: every emitted rail vertex is protected and the underpass stays open', () => {
+    const startX = fc.double({ min: 3.2, max: 3.6, noNaN: true });
+    const endX = fc.double({ min: 14.7, max: 15.1, noNaN: true });
+    const lateralZ = fc.double({ min: -24.8, max: -24.4, noNaN: true });
+    /** Raised deck candidates across the pinned and integrated-height range. */
+    const deckY = fc.oneof(
+      fc.double({ min: 3.8, max: 4.4, noNaN: true }),
+      // Explicit integrated north-deck samples rather than relying on doubles.
+      fc.constant(7.2),
+      fc.constant(9.8),
+    );
+    const width = fc.double({ min: 1.9, max: 2.4, noNaN: true });
+    /** Continuation is valid at zero as well as at a requested rendered run. */
+    const approach = fc.oneof(
+      fc.constant(0),
+      fc.double({ min: 0.01, max: 13, noNaN: true }),
+      // Explicit integrated continuation samples.
+      fc.constant(9.8),
+      fc.constant(13),
+    );
+    /** Keeps the whole 6 m train and the locomotive nose on the supported path. */
+    const trainAt = fc.double({ min: 0.36, max: 0.64, noNaN: true });
+
+    const assertCandidate = (
+      sx: number,
+      ex: number,
+      z: number,
+      dy: number,
+      w: number,
+      west: number,
+      east: number,
+      train: number,
+    ): void => {
+      const plan = buildIntegratedPlacePlan();
+      plan.railway.points = [
+        { x: sx, z },
+        { x: ex, z },
+      ];
+      plan.railway.width = w;
+      plan.railway.deckY = dy;
+      plan.railway.trainAt = train;
+      (plan.railway as RailwayPlanWithApproaches).approaches = { west, east };
+
+      const total = ex - sx;
+      const trainReach = 3 + 0.31;
+      // The candidate is a supported, straight north rail with a train that
+      // stays on the path instead of overhanging an unprotected end.
+      expect(train * total - trainReach).toBeGreaterThan(0);
+      expect((1 - train) * total - trainReach).toBeGreaterThan(0);
+
+      const meshes = buildRailwayMeshes(plan);
+      const volumes = railwayProtection(plan);
+
+      // Real emitted solids, not an empty success.
+      expect(meshes.length).toBeGreaterThan(0);
+      expect(volumes.length).toBeGreaterThan(0);
+      let triangles = 0;
+      for (const mesh of meshes) {
+        expect(builtMeshProblems(mesh)).toEqual([]);
+        expect(mesh.indices.length).toBeGreaterThan(0);
+        triangles += mesh.indices.length / 3;
+      }
+      expect(triangles).toBeGreaterThan(0);
+      for (const key of ['stone', 'paintedWood', 'metal', 'plaster', 'roof', 'windowGlow'] as const) {
+        const group = meshes.filter((mesh) => mesh.material === key);
+        expect(group.length).toBeGreaterThan(0);
+        expect(group.reduce((count, mesh) => count + mesh.indices.length / 3, 0)).toBeGreaterThan(0);
+      }
+
+      const emitted = vertices(meshes);
+      expect(emitted.length).toBeGreaterThan(0);
+      // Scene world coordinates: the railway entity is added to the
+      // untranslated production root, and the same protection volumes are
+      // concatenated for clearance. No extra PLATE lift is applied.
+      for (const vertex of emitted) {
+        expect(volumes.some((volume) => inside(volume, sceneVertex(vertex)))).toBe(true);
+      }
+
+      // The riding surface is continuous along the actual straight path and
+      // through any requested continuation, so the supported length is real.
+      const deckTop = flatTriangles(meshes, dy);
+      expect(deckTop.length).toBeGreaterThan(0);
+      const inset = Math.min(0.2, w / 2);
+      for (let index = 0; index <= 6; index++) {
+        const x = sx + (total * index) / 6;
+        for (const across of [-w / 2 + inset, 0, w / 2 - inset]) {
+          expect(covered(deckTop, x, z + across)).toBe(true);
+        }
+      }
+      if (west > 0) {
+        expect(covered(deckTop, sx - west + Math.min(0.2, west / 2), z)).toBe(true);
+      }
+      if (east > 0) {
+        expect(covered(deckTop, ex + east - Math.min(0.2, east / 2), z)).toBe(true);
+      }
+
+      // The train silhouette is centred on the requested path fraction.
+      const body = aabb(groupVertices(meshes, 'plaster'));
+      expect(body.maxX - body.minX).toBeGreaterThan(4.5);
+      expect((body.minX + body.maxX) / 2 - sx).toBeCloseTo(train * total, 4);
+
+      // The raised deck volume actually spans the pedestrian approach, but
+      // its floor is the deck underside, so the underpass stays walkable.
+      const deckVolume = volumes.find((volume) => volume.id === 'railway-deck');
+      expect(deckVolume).toBeDefined();
+      if (!deckVolume) return;
+      expect(deckVolume.min.y).toBeCloseTo(dy - DECK_THICKNESS, 6);
+      expect(deckVolume.min.y).toBeGreaterThan(UNDER_PASS_HEAD);
+
+      const underpassX0 = Math.max(APPROACH.x0 + 0.1, sx);
+      const underpassX1 = Math.min(APPROACH.x1 - 0.1, ex);
+      expect(underpassX1).toBeGreaterThan(underpassX0);
+      const underpassZ0 = z - w / 2 + 0.05;
+      const underpassZ1 = z + w / 2 - 0.05;
+      expect(underpassZ1).toBeGreaterThan(underpassZ0);
+      const midX = (underpassX0 + underpassX1) / 2;
+      // The volume is present above the walkway...
+      expect(inside(deckVolume, { x: midX, y: deckVolume.min.y + 0.05, z })).toBe(true);
+      // ...and absent from ground to head height across the actual underpass.
+      for (const x of [underpassX0, midX, underpassX1]) {
+        for (const underZ of [underpassZ0, z, underpassZ1]) {
+          for (const y of [0, UNDER_PASS_HEAD / 2, UNDER_PASS_HEAD]) {
+            expect(volumes.some((volume) => inside(volume, { x, y, z: underZ }))).toBe(false);
+          }
+        }
+      }
+      // No registered solid over the approach is a ground-to-roof block.
+      for (const volume of volumes) {
+        if (!overlapsPlan(volume, APPROACH)) continue;
+        expect(volume.min.y).toBeGreaterThanOrEqual(deckVolume.min.y - EPS);
+      }
+    };
+
+    // Explicit integrated samples alongside the generator: both raised deck
+    // heights and both long continuation lengths are always exercised.
+    for (const [dy, west, east] of [
+      [7.2, 9.8, 13],
+      [7.2, 13, 9.8],
+      [9.8, 9.8, 13],
+      [9.8, 13, 9.8],
+    ] as const) {
+      assertCandidate(3.6, 14.7, -24.6, dy, 1.9, west, east, 0.56);
+    }
+
+    fc.assert(fc.property(startX, endX, lateralZ, deckY, width, approach, approach, trainAt, assertCandidate), {
+      numRuns: 150,
+    });
   });
 });
 
