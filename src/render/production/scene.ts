@@ -1,0 +1,707 @@
+/**
+ * Production district scene (`?city2`), the C2 hybrid baseline.
+ *
+ * `source=production` uses the static production seam: `buildPlacePlan()` and
+ * `buildBuilding()` from `./place` and `./buildings`, the production ground
+ * meshes, C2 props, and the C2 material/lighting stack. There is no legacy
+ * fallback: a production failure surfaces instead of rendering the place stack.
+ *
+ * `source=place` is the before-state and loads the legacy composition lazily, so
+ * the production path never executes it. `source=c2` is intercepted in
+ * `index.ts` and mounts the C2 slice directly.
+ *
+ * Camera clearance (`cameraClearance.ts`) is wired only here.
+ */
+import { BoundingBox, Color, Entity, Vec3 } from 'playcanvas';
+import type { Box } from '../../core/kit';
+import { boxesToEntity } from '../boxMesh';
+import { PLATE } from '../layout';
+import { placeOnGround } from '../slice/bAssets';
+import { loadC2Assets } from '../slice/c2/assets';
+import type { C2AssetKey } from '../slice/c2/contract';
+import { buildBuilding } from './buildings';
+import { buildPlacePlan, buildProductionGround } from './place';
+import { Stage } from '../stage';
+import type { SliceLight } from '../slice/c2/contract';
+import { GAMEPLAY, TOPDOWN, anchorFromPose } from './contract';
+import type { CameraAnchor, MaterialKey, PlanSource, SceneStats, SiteSpec } from './contract';
+import {
+  clearanceOptions,
+  collectProtectedVolumes,
+  poseIsClear,
+  resolveExteriorPose,
+  stateFromAnchor,
+} from './integration/clearance';
+import type { ProtectedVolume, ResolvedExteriorPose } from './integration/clearance';
+import { applyProductionLighting } from './integration/lighting';
+import { buildCanal, buildRailway } from './integration/canal';
+import { buildDesignGround } from './integration/designGround';
+import {
+  createProductionMaterials,
+  designSurface,
+  groundSurfaceFor,
+  surfaceFor,
+} from './integration/materials';
+import { buildBackdropEnclosure } from './integration/sky';
+import { meshesToEntity } from './integration/meshes';
+import { resolveC2Plan } from './integration/plan';
+import type { ResolvedPlan } from './integration/plan';
+import { applyProductionPreset, readProductionRenderSettings, summarizePreset } from './performance/presets';
+import type { AppliedPresetSettings, ProductionPreset, ProductionRenderSettings } from './performance/presets';
+
+export interface ProductionSceneOptions {
+  source?: PlanSource;
+  light: SliceLight;
+  view?: 'gameplay' | 'topdown';
+  /** `?clearance=off` switch; defaults to on. */
+  clearance?: boolean;
+  /** Reversible `?preset=` preview; `undefined` keeps the shipped rendering. */
+  preset?: ProductionPreset;
+}
+
+export interface ProductionSceneHandle {
+  readonly deviceType: string;
+  readonly source: 'production' | 'place' | 'c2';
+  ready: Promise<void>;
+  dispose(): void;
+  showAnchor(id: string): Promise<void>;
+  cameraState(): CameraAnchor;
+  anchors(): string[];
+  stats(): SceneStats;
+  protectedVolumes(): readonly ProtectedVolume[];
+  isExteriorPoseClear(): boolean;
+  clearance(): { enabled: boolean; volumes: number; clear: boolean; adjusted: boolean };
+  /** Applied preview preset and its live render settings, or `null` when unflagged. */
+  presetState(): { readonly id: string; readonly settings: ProductionRenderSettings } | null;
+  /** Live render settings regardless of flag, for unflagged parity verification. */
+  renderSettings(): ProductionRenderSettings;
+  publishOccupiedSite(site: SiteSpec): Promise<boolean>;
+}
+
+// ---------------------------------------------------------------------------
+// Camera helpers
+// ---------------------------------------------------------------------------
+
+/** Eye position of an orbit anchor; exact inverse of `anchorFromPose`. */
+function eyeFor(anchor: CameraAnchor): Vec3 {
+  const DEG = Math.PI / 180;
+  const yaw = anchor.yaw * DEG;
+  const pitch = anchor.pitch * DEG;
+  const horizontal = anchor.distance * Math.cos(pitch);
+  return new Vec3(
+    anchor.target[0] + horizontal * Math.sin(yaw),
+    anchor.target[1] + anchor.distance * Math.sin(pitch),
+    anchor.target[2] + horizontal * Math.cos(yaw),
+  );
+}
+
+function cloneAnchor(anchor: CameraAnchor): CameraAnchor {
+  return {
+    target: [anchor.target[0], anchor.target[1], anchor.target[2]],
+    yaw: anchor.yaw,
+    pitch: anchor.pitch,
+    distance: anchor.distance,
+  };
+}
+
+function fovFor(view: 'gameplay' | 'topdown'): number {
+  return view === 'topdown' ? TOPDOWN.fov : GAMEPLAY.fov;
+}
+
+function clearColorFor(light: SliceLight): Color {
+  return light === 'warm' ? new Color(0.47, 0.42, 0.55) : new Color(0.6, 0.68, 0.76);
+}
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+
+interface StatsTally {
+  drawCalls: number;
+  triangles: number;
+}
+
+/** Draw calls and triangles of every render component under `root`. */
+function tallyRender(root: Entity): StatsTally {
+  let drawCalls = 0;
+  let triangles = 0;
+  for (const render of root.findComponents('render')) {
+    for (const instance of render.meshInstances) {
+      drawCalls += 1;
+      const mesh = instance.mesh;
+      if (!mesh) continue;
+      for (const primitive of mesh.primitive ?? []) triangles += Math.floor((primitive.count ?? 0) / 3);
+    }
+  }
+  return { drawCalls, triangles };
+}
+
+// ---------------------------------------------------------------------------
+// Scene
+// ---------------------------------------------------------------------------
+
+export async function createProductionScene(
+  canvas: HTMLCanvasElement,
+  options: ProductionSceneOptions,
+): Promise<ProductionSceneHandle> {
+  const light = options.light;
+  const view = options.view ?? 'gameplay';
+  const clearanceEnabled = options.clearance !== false;
+
+  const stage = await Stage.create(canvas, {
+    time: light === 'warm' ? 'dusk' : 'midday',
+    weather: 'clear',
+    quality: 'high',
+  });
+
+  // Apply the reversible preview before anything is published as ready. It
+  // writes render knobs only; plan, poses, and authored lights are untouched.
+  const appliedPreset: AppliedPresetSettings | null =
+    options.preset === undefined ? null : applyProductionPreset(stage, options.preset);
+  if (appliedPreset !== null && options.preset !== undefined) {
+    console.info(
+      `city2: preview preset ${summarizePreset(options.preset)} (pooled budget ${appliedPreset.realLights})`,
+    );
+  }
+
+  const requested = options.source ?? 'auto';
+  let resolved: ResolvedPlan;
+  if (requested === 'place') {
+    // Before-state only; loaded lazily so production never executes it.
+    const { resolvePlacePlan } = await import('./integration/legacyPlace');
+    resolved = resolvePlacePlan();
+  } else if (requested === 'c2') {
+    resolved = resolveC2Plan();
+  } else {
+    // Production and auto are the static production seam. A throw surfaces;
+    // there is no catch-to-place and no legacy building fallback.
+    resolved = { source: 'production', plan: buildPlacePlan(), legacy: null };
+  }
+  const plan = resolved.plan;
+  console.info(`city2: plan source "${resolved.source}"`);
+
+  let volumes: ProtectedVolume[] = clearanceEnabled ? collectProtectedVolumes(plan) : [];
+  const nearClip = stage.camera.camera?.nearClip ?? 0.5;
+  const motionOptions = clearanceOptions(canvas, () => fovFor(view), nearClip);
+  let clearanceAdjusted = false;
+
+  const pose = view === 'topdown' ? TOPDOWN : GAMEPLAY;
+  let currentAnchor = anchorFromPose(pose);
+  let currentView: 'gameplay' | 'topdown' = view;
+  /** Loaded C2 tree instances, hidden per anchor when they block the eye. */
+  let trees: { entity: Entity; x: number; z: number }[] = [];
+
+  const fallbackAnchors = (): (CameraAnchor | undefined)[] => [
+    plan.anchors.overview,
+    plan.anchors.street,
+    plan.anchors.gameplay,
+  ];
+
+  const applyAnchor = (anchor: CameraAnchor, anchorView: 'gameplay' | 'topdown'): void => {
+    const eye = eyeFor(anchor);
+    stage.camera.setPosition(eye);
+    stage.camera.lookAt(new Vec3(anchor.target[0], anchor.target[1], anchor.target[2]));
+    const camera = stage.camera.camera;
+    if (camera) {
+      camera.fov = fovFor(anchorView);
+      camera.nearClip = 0.1;
+      camera.farClip = 200;
+      camera.clearColor = clearColorFor(light);
+    }
+    stage.setFocus({ x: anchor.target[0], y: anchor.target[1], z: anchor.target[2] }, anchor.distance);
+    stage.markViewChanged();
+    // Per-anchor canopy keep-out: a tree closer than 15 m to this eye is hidden.
+    for (const tree of trees) {
+      tree.entity.enabled = Math.hypot(tree.x - eye.x, tree.z - eye.z) >= 15;
+    }
+    currentAnchor = cloneAnchor(anchor);
+    currentView = anchorView;
+  };
+
+  const guard = (desired: CameraAnchor): ResolvedExteriorPose => {
+    if (!clearanceEnabled) return { anchor: cloneAnchor(desired), adjusted: false };
+    return resolveExteriorPose(currentAnchor, desired, volumes, motionOptions, fallbackAnchors());
+  };
+
+  // Initial pose. A blocked start is resolved before it is ever published.
+  {
+    const attempted = cloneAnchor(currentAnchor);
+    const resolvedPose = guard(attempted);
+    if (resolvedPose.adjusted) {
+      clearanceAdjusted = true;
+      console.info(
+        `city2: initial pose adjusted by clearance (blocked by ${resolvedPose.blockedBy ?? 'unknown volume'})`,
+      );
+    }
+    applyAnchor(resolvedPose.anchor, view);
+  }
+
+  const sharedSky = stage.app.root.findByName('sky');
+  if (sharedSky) sharedSky.enabled = false;
+  const skyLayer = stage.app.scene.layers.getLayerByName('Skybox');
+  if (skyLayer) skyLayer.enabled = false;
+
+  const materials = createProductionMaterials(stage, light);
+  const root = new Entity('production');
+  stage.app.root.addChild(root);
+  // The resolved source (never the requested `auto`) decides whether the
+  // production-only dusk balance applies; `place`/`c2` keep the C2 treatment.
+  applyProductionLighting(stage, root, materials, light, plan, resolved.source);
+
+  let buildingCount = 0;
+  let meshCount = 0;
+  let boxCount = 0;
+
+  // --- base plate: muted warm-grey apron under the whole district -----------
+  {
+    const { x0, z0, x1, z1 } = plan.bounds;
+    const base: Box = {
+      x: (x0 + x1) / 2,
+      y: -0.325,
+      z: (z0 + z1) / 2,
+      w: x1 - x0 + 160,
+      h: 0.55,
+      d: z1 - z0 + 160,
+      material: 'stone',
+    };
+    root.addChild(
+      boxesToEntity(stage.device, [base], () => designSurface('apron', materials), 'ground-base'),
+    );
+    boxCount += 1;
+  }
+
+  // --- production ground meshes (paving, kerbs, drains) ----------------------
+  try {
+    const groundMeshes = buildProductionGround(plan);
+    if (groundMeshes.length > 0) {
+      const ground = meshesToEntity(stage.device, groundMeshes, groundSurfaceFor(materials), 'ground');
+      if (ground.drawCalls > 0) root.addChild(ground.entity);
+    }
+    // C2 canal and ambient railway (never through the café frontage).
+    const canal = buildCanal(plan);
+    const canalLookup = (key: MaterialKey) =>
+      key === 'water' ? materials.water : key === 'asphalt' ? materials.asphalt : materials.stone;
+    for (const [name, meshes] of [
+      ['canal-stone', canal.stone],
+      ['canal-water', canal.water],
+      ['railway', buildRailway(plan)],
+    ] as const) {
+      if (meshes.length === 0) continue;
+      const entity = meshesToEntity(stage.device, meshes, canalLookup, name);
+      if (entity.drawCalls > 0) root.addChild(entity.entity);
+    }
+
+    // Scene-level design: raised rooms, street curbs, paving overlay bands.
+    for (const group of buildDesignGround(plan)) {
+      const lookup =
+        group.surface === 'room' || group.surface === 'warmJoints' || group.surface === 'coolJoints'
+          ? () => designSurface(group.surface as 'room' | 'warmJoints' | 'coolJoints', materials)
+          : () => materials.stone;
+      const entity = meshesToEntity(stage.device, group.meshes, lookup, group.name);
+      if (entity.drawCalls > 0) root.addChild(entity.entity);
+    }
+  } catch (error) {
+    console.error(`city2: ground build failed: ${String(error)}`);
+  }
+
+  // --- C2 gradient sky enclosure (clear colour is fallback only) ------------
+  try {
+    const sky = buildBackdropEnclosure();
+    const entity = meshesToEntity(stage.device, sky, () => materials.backdrop, 'sky-enclosure');
+    if (entity.drawCalls > 0) root.addChild(entity.entity);
+  } catch (error) {
+    console.error(`city2: sky enclosure failed: ${String(error)}`);
+  }
+
+  // --- buildings: smooth production meshes, no box fallback ------------------
+  const buildOne = (spec: Parameters<typeof buildBuilding>[0]): void => {
+    try {
+      const built = buildBuilding(spec);
+      const meshes = built.meshes ?? [];
+      if (meshes.length === 0) {
+        console.error(`city2: building "${spec.id}" returned 0 meshes; skipped`);
+        return;
+      }
+      const builtEntity = meshesToEntity(
+        stage.device,
+        meshes,
+        surfaceFor(built.palette, built.accent, { brandedSign: spec.style === 'cafe' }),
+        `building:${spec.id}`,
+      );
+      if (builtEntity.drawCalls === 0) {
+        console.error(`city2: building "${spec.id}" meshes had no valid groups; skipped`);
+        return;
+      }
+      // bakeMeshes is world-space on y 0; stand the kit on the paving plate.
+      builtEntity.entity.setPosition(0, PLATE, 0);
+      root.addChild(builtEntity.entity);
+      meshCount += meshes.length;
+      buildingCount += 1;
+    } catch (error) {
+      console.error(`city2: building "${spec.id}" failed: ${String(error)}`);
+    }
+  };
+  for (const spec of plan.buildings) buildOne(spec);
+  for (const spec of plan.background) buildOne(spec);
+
+  // Second, lower-detail context row beyond the plan bounds: muted smooth-kit
+  // masses below the hero roofline so the overview is not a district on a bare
+  // apron. Deterministic, no note binding.
+  {
+    const context: Parameters<typeof buildBuilding>[0][] = [];
+    const yawFacing = (z: number): 0 | 2 => (z < (plan.bounds.z0 + plan.bounds.z1) / 2 ? 2 : 0);
+    for (let i = 0; i < 7; i++) {
+      const x = plan.bounds.x0 + 8 + i * 14;
+      context.push({
+        id: `context-north-${i}`,
+        x,
+        z: plan.bounds.z0 - 15,
+        width: 10,
+        depth: 7,
+        height: 5.2,
+        ridge: 6.2,
+        floors: 2,
+        facing: yawFacing(plan.bounds.z0 - 15),
+        style: 'townhouse',
+        roof: 'flat',
+        palette: (i % 3 === 0 ? 5 : 3) as 3 | 5,
+        accent: 2,
+        features: [],
+        setback: 0.2,
+      });
+    }
+    for (let i = 0; i < 6; i++) {
+      context.push({
+        id: `context-south-${i}`,
+        x: plan.bounds.x0 + 10 + i * 13,
+        z: plan.bounds.z1 + 18,
+        width: 9,
+        depth: 7,
+        height: 4.6,
+        ridge: 5.6,
+        floors: 2,
+        facing: 0,
+        style: 'townhouse',
+        roof: 'flat',
+        palette: (i % 2 === 0 ? 5 : 3) as 3 | 5,
+        accent: 4,
+        features: [],
+        setback: 0.2,
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      context.push({
+        id: `context-east-${i}`,
+        x: plan.bounds.x1 + 16,
+        z: plan.bounds.z0 + 10 + i * 12,
+        width: 9,
+        depth: 8,
+        height: 4.8,
+        ridge: 5.8,
+        floors: 2,
+        facing: 3,
+        style: 'townhouse',
+        roof: 'flat',
+        palette: (i % 2 === 0 ? 3 : 5) as 3 | 5,
+        accent: 1,
+        features: [],
+        setback: 0.2,
+      });
+    }
+    for (const spec of context) buildOne(spec);
+  }
+
+  // --- life: C2 assets at human scale ---------------------------------------
+  try {
+    const assets = await loadC2Assets(stage.app);
+    if (assets === null) {
+      console.error('city2: C2 props unavailable; rendering ground and buildings only');
+    } else {
+      const life = new Entity('production-life');
+      root.addChild(life);
+      const skipped = new Map<string, number>();
+      const skip = (kind: string): void => {
+        skipped.set(kind, (skipped.get(kind) ?? 0) + 1);
+      };
+      const treeEntities: { entity: Entity; x: number; z: number }[] = [];
+      const clone = (key: C2AssetKey, x: number, z: number, yaw: number, height: number): Entity => {
+        const entity = assets.clone(key);
+        placeOnGround(entity, x, z, PLATE, yaw, height);
+        life.addChild(entity);
+        if (key === 'tree') treeEntities.push({ entity, x, z });
+        return entity;
+      };
+      // Explicit tree entities are hidden per anchor by `applyAnchor`.
+      trees = treeEntities;
+
+      const eye = GAMEPLAY.eye;
+      const nearEye = (x: number, z: number): boolean => Math.hypot(x - eye[0], z - eye[2]) < 12;
+      for (const seed of plan.vegetation) {
+        if (nearEye(seed.x, seed.z)) continue;
+        switch (seed.kind) {
+          case 'tree':
+          case 'blossom':
+            clone('tree', seed.x, seed.z, seed.yaw, clamp(4.5 * seed.scale, 3, 5.5));
+            break;
+          case 'shrub':
+            clone('tree', seed.x, seed.z, seed.yaw, clamp(1.6 * seed.scale, 1, 3));
+            break;
+          default:
+            skip(seed.kind);
+        }
+      }
+      for (const prop of plan.props) {
+        if (nearEye(prop.x, prop.z) && (prop.kind === 'tree' || prop.kind === 'blossom-tree')) continue;
+        switch (prop.kind) {
+          case 'tree':
+          case 'blossom-tree':
+            clone('tree', prop.x, prop.z, prop.yaw, clamp(4.5 * prop.scale, 3, 5.5));
+            break;
+          case 'lamp-post':
+            clone('lamp', prop.x, prop.z, prop.yaw, 3.3 * prop.scale);
+            break;
+          case 'cafe-table':
+            clone('table', prop.x, prop.z, prop.yaw, 0.74);
+            break;
+          case 'cafe-chair':
+            clone('chair', prop.x, prop.z, prop.yaw, 0.92);
+            break;
+          default:
+            skip(prop.kind);
+        }
+      }
+      if (skipped.size > 0) {
+        const summary = [...skipped.entries()].map(([kind, count]) => `${kind}:${count}`).join(', ');
+        console.info(`city2: life kinds skipped this pass: ${summary}`);
+      }
+
+      // --- clustered life: rooms, café terrace, frontage rhythm -------------
+      const tree = (x: number, z: number, height: number, yaw = 0): void => {
+        // Keep the opening gameplay frame readable: no clustered canopy within
+        // 7 m of the review eye.
+        if (Math.hypot(x - eye[0], z - eye[2]) < 10) return;
+        clone('tree', x, z, yaw, clamp(height, 3, 5.5));
+      };
+
+      for (const space of plan.publicSpaces) {
+        const fx = space.focus?.x ?? (space.x0 + space.x1) / 2;
+        const fz = space.focus?.z ?? (space.z0 + space.z1) / 2;
+        tree(fx + 1.1, fz - 0.7, 4.2, 15);
+        clone('lamp', space.x0 + 0.9, space.z0 + 0.9, 0, 3.3);
+      }
+
+      const cafe = plan.buildings.find((spec) => spec.style === 'cafe');
+      if (cafe) {
+        const dir =
+          cafe.facing === 0
+            ? { x: 0, z: -1 }
+            : cafe.facing === 1
+              ? { x: 1, z: 0 }
+              : cafe.facing === 3
+                ? { x: -1, z: 0 }
+                : { x: 0, z: 1 };
+        const lateral = { x: dir.z, z: dir.x };
+        const front = {
+          x: cafe.x + dir.x * (dir.x === 0 ? cafe.depth / 2 : cafe.width / 2) + dir.x * 1.7,
+          z: cafe.z + dir.z * (dir.z === 0 ? cafe.width / 2 : cafe.depth / 2) + dir.z * 1.7,
+        };
+        for (const offset of [-1.5, 0, 1.5]) {
+          const tx = front.x + lateral.x * offset;
+          const tz = front.z + lateral.z * offset;
+          clone('table', tx, tz, 0, 0.74);
+          clone('chair', tx + lateral.x * 0.65, tz + lateral.z * 0.65, 0, 0.92);
+          clone('chair', tx - lateral.x * 0.65, tz - lateral.z * 0.65, 0, 0.92);
+        }
+        tree(front.x - lateral.x * 3.0, front.z - lateral.z * 3.0, 4.4, 10);
+        clone('lamp', front.x + lateral.x * 3.0, front.z + lateral.z * 3.0, 0, 3.3);
+      }
+
+      // Re-apply the current anchor so the new tree set is filtered for it.
+      applyAnchor(currentAnchor, currentView);
+
+      const street = plan.streets.find((candidate) => candidate.kind === 'street');
+      if (street) {
+        for (let x = street.x0 + 4; x <= street.x1 - 4; x += 7) {
+          tree(x, street.z1 - 2.2, 4.2, 20);
+        }
+        // Opposite frontage row so both sides of the street read planted.
+        for (let x = street.x0 + 7; x <= street.x1 - 4; x += 9) {
+          tree(x, street.z0 + 2.2, 4.0, 200);
+        }
+      }
+
+      // South plaza foreground: trees, lamps and simple stone furniture so the
+      // street shot's left side is not empty.
+      const south = plan.publicSpaces.reduce<(typeof plan.publicSpaces)[number] | null>(
+        (best, space) => (best === null || space.z1 > best.z1 ? space : best),
+        null,
+      );
+      if (south !== null) {
+        const cx = (south.x0 + south.x1) / 2;
+        const cz = (south.z0 + south.z1) / 2;
+        tree(cx - 2.8, cz + 1.2, 4.0, 35);
+        tree(cx + 2.6, cz + 1.8, 3.8, 205);
+        tree(cx + 0.4, cz - 2.4, 4.0, 120);
+        clone('lamp', south.x0 + 1.2, south.z1 - 1.2, 0, 3.3);
+        clone('lamp', south.x1 - 1.2, south.z0 + 1.2, 0, 3.3);
+        const furniture: Box[] = [
+          { x: cx - 2.4, y: PLATE + 0.22, z: cz - 1.4, w: 1.4, h: 0.44, d: 0.8, material: 'stone' },
+          { x: cx - 2.4, y: PLATE + 0.46, z: cz - 1.4, w: 1.2, h: 0.08, d: 0.62, material: 'soil' },
+          { x: cx + 2.2, y: PLATE + 0.45, z: cz - 0.8, w: 1.7, h: 0.1, d: 0.5, material: 'stone' },
+          { x: cx + 1.5, y: PLATE + 0.22, z: cz - 0.8, w: 0.14, h: 0.44, d: 0.44, material: 'stone' },
+          { x: cx + 2.9, y: PLATE + 0.22, z: cz - 0.8, w: 0.14, h: 0.44, d: 0.44, material: 'stone' },
+        ];
+        root.addChild(
+          boxesToEntity(stage.device, furniture, () => materials.stone, 'plaza-furniture', { seed: 0x9a21 }),
+        );
+        boxCount += furniture.length;
+      }
+    }
+  } catch (error) {
+    // Never fall back to `buildPlaceLife`: the C2 asset path is the replacement.
+    console.error(`city2: C2 life failed; rendering ground and buildings only: ${String(error)}`);
+  }
+
+  // Fit the one sun shadow map to the plan, not the camera view.
+  stage.setShadowCasterBounds(
+    new BoundingBox(
+      new Vec3(plan.bounds.x0 - 4, 0, plan.bounds.z0 - 4),
+      new Vec3(plan.bounds.x1 + 4, 20, plan.bounds.z1 + 4),
+    ),
+  );
+
+  const nextFrame = (): Promise<void> =>
+    new Promise((resolve) => {
+      stage.app.once('frameend', () => resolve());
+    });
+
+  const poseClear = (): boolean =>
+    !clearanceEnabled || poseIsClear(stateFromAnchor(currentAnchor), volumes, motionOptions);
+
+  const stats = (): SceneStats => {
+    const tally = tallyRender(root);
+    return {
+      source: resolved.source,
+      buildings: buildingCount,
+      boxes: boxCount,
+      meshes: meshCount,
+      drawCalls: tally.drawCalls,
+      triangles: tally.triangles,
+      lights: root.findComponents('light').length,
+      volumes: volumes.length,
+      siteVolumes: volumes.filter((volume) => volume.id?.startsWith('site:') === true).length,
+      poseClear: poseClear(),
+      clearance: clearanceEnabled,
+    };
+  };
+  const publishStats = (): void => {
+    canvas.dataset.city2Stats = JSON.stringify(stats());
+  };
+  publishStats();
+
+  const addSiteVolume = (site: SiteSpec): void => {
+    const related = plan.buildings.filter((spec) => spec.site === site.key);
+    const height = related.length > 0 ? Math.max(...related.map((spec) => Math.max(spec.height, spec.ridge))) : 8;
+    const volume: ProtectedVolume = {
+      id: `site:${site.key}`,
+      min: { x: site.x0, y: 0, z: site.z0 },
+      max: { x: site.x1, y: height, z: site.z1 },
+    };
+    const index = volumes.findIndex((candidate) => candidate.id === volume.id);
+    if (index >= 0) volumes[index] = volume;
+    else volumes = [...volumes, volume];
+  };
+
+  const handle: ProductionSceneHandle = {
+    deviceType: stage.deviceType,
+    source: resolved.source,
+    ready: nextFrame(),
+    dispose(): void {
+      root.destroy();
+      stage.app.destroy();
+    },
+    async showAnchor(id: string): Promise<void> {
+      const anchor = plan.anchors[id as keyof typeof plan.anchors];
+      if (anchor === undefined) {
+        console.warn(`city2: unknown anchor "${id}"`);
+        return;
+      }
+      const anchorView: 'gameplay' | 'topdown' = id === 'topdown' ? 'topdown' : 'gameplay';
+      const resolvedPose = guard(anchor);
+      if (resolvedPose.adjusted) {
+        clearanceAdjusted = true;
+        console.info(
+          `city2: anchor "${id}" adjusted by clearance (blocked by ${resolvedPose.blockedBy ?? 'unknown volume'})`,
+        );
+      }
+      applyAnchor(resolvedPose.anchor, anchorView);
+      publishStats();
+      await nextFrame();
+    },
+    cameraState(): CameraAnchor {
+      return cloneAnchor(currentAnchor);
+    },
+    anchors(): string[] {
+      return Object.keys(plan.anchors);
+    },
+    stats,
+    protectedVolumes(): readonly ProtectedVolume[] {
+      return volumes;
+    },
+    isExteriorPoseClear(): boolean {
+      return poseClear();
+    },
+    clearance() {
+      return {
+        enabled: clearanceEnabled,
+        volumes: volumes.length,
+        clear: poseClear(),
+        adjusted: clearanceAdjusted,
+      };
+    },
+    presetState() {
+      return appliedPreset === null ? null : { id: appliedPreset.id, settings: readProductionRenderSettings(stage) };
+    },
+    renderSettings() {
+      return readProductionRenderSettings(stage);
+    },
+    async publishOccupiedSite(site: SiteSpec): Promise<boolean> {
+      if (!clearanceEnabled) {
+        // Policy off: no volume bookkeeping, so stats.volumes stays 0.
+        publishStats();
+        return true;
+      }
+      addSiteVolume(site);
+      if (poseClear()) {
+        publishStats();
+        return true;
+      }
+      const repaired = resolveExteriorPose(currentAnchor, currentAnchor, volumes, motionOptions, fallbackAnchors());
+      if (repaired.adjusted) {
+        clearanceAdjusted = true;
+        console.info(
+          `city2: occupied site "${site.key}" moved the camera (blocked by ${repaired.blockedBy ?? 'unknown volume'})`,
+        );
+      }
+      applyAnchor(repaired.anchor, currentView);
+      publishStats();
+      await nextFrame();
+      return poseClear();
+    },
+  };
+
+  for (const spec of plan.buildings.filter((candidate) => candidate.site !== undefined)) {
+    const site = plan.sites.find((candidate) => candidate.key === spec.site);
+    if (site === undefined) continue;
+    try {
+      await handle.publishOccupiedSite(site);
+    } catch (error) {
+      console.error(`city2: occupied site "${site.key}" publish failed: ${String(error)}`);
+    }
+  }
+
+  return handle;
+}
+
+/** Standalone occupied-site publish, for the future real-flow wiring. */
+export async function publishOccupiedSite(handle: ProductionSceneHandle, site: SiteSpec): Promise<boolean> {
+  return handle.publishOccupiedSite(site);
+}
