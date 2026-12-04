@@ -42,6 +42,7 @@ import { buildDressingMeshes, dressingCanopies } from './integration/dressing';
 import { buildRailwayMeshes, railwayProtection } from './integration/railway';
 import { createProductionMaterials, designSurface, groundSurfaceFor, surfaceFor } from './integration/materials';
 import { buildBackdropEnclosure, createProductionWarmSkyMaterial, usesProductionWarmBackdrop } from './integration/sky';
+import { createProductionWaterMaterial, usesProductionWater } from './integration/water';
 import { meshesToEntity } from './integration/meshes';
 import { resolveC2Plan } from './integration/plan';
 import type { ResolvedPlan } from './integration/plan';
@@ -287,8 +288,14 @@ export async function createProductionScene(
     }
     // C2 canal and ambient railway (never through the café frontage).
     const canal = buildCanal(plan);
+    // The sunken channel and the fountain basin need a surface response of their
+    // own. Production binds one scene-owned material; comparison sources keep
+    // the shared C2 `water` material byte-for-byte.
+    const water = usesProductionWater(resolved.source)
+      ? createProductionWaterMaterial(stage.device, light)
+      : materials.water;
     const canalLookup = (key: MaterialKey) =>
-      key === 'water' ? materials.water : key === 'asphalt' ? materials.asphalt : materials.stone;
+      key === 'water' ? water : key === 'asphalt' ? materials.asphalt : materials.stone;
     for (const [name, meshes] of [
       ['canal-stone', canal.stone],
       ['canal-water', canal.water],
@@ -315,7 +322,7 @@ export async function createProductionScene(
     for (const group of buildDesignGround(plan)) {
       const lookup =
         group.surface === 'water'
-          ? () => materials.water
+          ? () => water
           : group.surface === 'room' || group.surface === 'warmJoints' || group.surface === 'coolJoints'
             ? () => designSurface(group.surface as 'room' | 'warmJoints' | 'coolJoints', materials)
             : () => materials.stone;
