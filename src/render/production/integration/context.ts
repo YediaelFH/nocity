@@ -18,8 +18,9 @@
  * so the deck rises to 7.2 m (train roof 8.84 m) while staying below the tower
  * crown and the opening roofline. The path is anchored to the tower's actual
  * entrance: it runs 3.7 m in front of the tower frontage, starts west of the
- * tower and ends tucked behind the tower's west silhouette, and its piers keep
- * the 11.55..13.85 approach strip clear. `buildRailwayMeshes`,
+ * tower, and its east end sits inside the tower's x-envelope but still south of
+ * the tower frontage, so a southern camera sees it against rather than behind
+ * the tower. The piers keep the 11.55..13.85 approach strip clear. `buildRailwayMeshes`,
  * `railwayProtection` and the `PlaceRailwayPlan` shape are unchanged; the
  * scene integration keeps applying protection from the composed plan.
  *
@@ -28,12 +29,20 @@
  * two depth layers per side, with a dedicated West/East street outlet, a north
  * lane outlet and a south mews outlet, a canal gap that lets the water continue
  * out of the district, and a layered skyline that steps up behind the frontage.
+ * The west outlet carries a short grouped paving continuation from the authored
+ * cross-street to the flank face, so the street does not end in a blank apron.
  * They are grouped per material by `bakeMeshes`, so the whole perimeter is a
  * handful of draw calls and a few thousand triangles, cheaper than the rows it
  * replaces.
  *
+ * Height convention. Blocks are authored at local y 0; the scene integrator
+ * stands the whole outer mesh on the production plate (`PLATE`). The west
+ * paving is authored from `-PLATE` to 0 / -0.02 so that lift lands its surface at
+ * the same height as the approach paving rather than on top of it.
+ *
  * Pure: no PlayCanvas, DOM, clock, storage or randomness.
  */
+import { PLATE } from '../../layout';
 import { MeshBuilder, bakeMeshes } from '../buildings/kit';
 import type { BuiltMesh, MaterialKey, PlacePlan, PlaceRailwayPlan } from '../contract';
 
@@ -64,6 +73,16 @@ const SKY_NORTH = -70;
 const SKY_SOUTH = 75;
 /** Extra clearance kept between outer fabric and the canal channel. */
 const CANAL_MARGIN = 2.5;
+/** West row frontage setback from the plan's west bound. */
+const WEST_NEAR_SETBACK = 22;
+const WEST_FAR_SETBACK = 30;
+/**
+ * Local paving tops for the west continuation. The integration stands the whole
+ * outer mesh on the production plate, so these land the continuation flush with
+ * the approach paving (walk top `PLATE`, street top `PLATE - 0.02`).
+ */
+const JOIN_WALK_TOP = 0;
+const JOIN_STREET_TOP = -0.02;
 
 type Side = 'north' | 'south' | 'west' | 'east';
 type RoofKind = 'gable' | 'hip' | 'flat';
@@ -71,7 +90,11 @@ type RoofKind = 'gable' | 'hip' | 'flat';
 export interface OuterDistrictComposition {
   /** A revised plan; only `railway` differs from the input. */
   plan: PlacePlan;
-  /** Grouped perimeter geometry in world space at plate y 0. */
+  /**
+   * Grouped perimeter geometry. Fabric is authored at plate y 0; the west paving
+   * spans local -PLATE..0 so the production plate lift lands it flush with the
+   * approach.
+   */
   meshes: BuiltMesh[];
 }
 
@@ -283,8 +306,8 @@ function outerRows(plan: PlacePlan): OuterBlock[] {
     { side: 'north', front: bounds.z0 - 18, depth: 8, origin: bounds.x0, blocks: NORTH_FAR },
     { side: 'south', front: bounds.z1 + 6, depth: 7, origin: bounds.x0, blocks: SOUTH_NEAR },
     { side: 'south', front: bounds.z1 + 16, depth: 8, origin: bounds.x0, blocks: SOUTH_FAR },
-    { side: 'west', front: bounds.x0 - 22, depth: 6, origin: bounds.z0, blocks: WEST_NEAR },
-    { side: 'west', front: bounds.x0 - 30, depth: 7, origin: bounds.z0, blocks: WEST_FAR },
+    { side: 'west', front: bounds.x0 - WEST_NEAR_SETBACK, depth: 6, origin: bounds.z0, blocks: WEST_NEAR },
+    { side: 'west', front: bounds.x0 - WEST_FAR_SETBACK, depth: 7, origin: bounds.z0, blocks: WEST_FAR },
     { side: 'east', front: bounds.x1 + 10, depth: 7, origin: bounds.z0, blocks: EAST_NEAR },
     { side: 'east', front: bounds.x1 + 22, depth: 8, origin: bounds.z0, blocks: EAST_FAR },
   ];
@@ -305,6 +328,79 @@ function outerRows(plan: PlacePlan): OuterBlock[] {
     }
   }
   return out;
+}
+
+interface Footprint {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
+export interface WestStreetJoin {
+  /** Carriageway continuation from the authored cross-street to the flank terminus. */
+  street: Footprint;
+  /** Footways that fill the flank gap on both sides of the carriageway. */
+  sidewalks: readonly Footprint[];
+  /** Union of the carriageway and both footways. */
+  footprint: Footprint;
+}
+
+/** Resolved outer block footprints, for join and clearance proofs. */
+export function outerFootprints(plan: PlacePlan): Footprint[] {
+  return outerRows(plan).map(({ x0, x1, z0, z1 }) => ({ x0, x1, z0, z1 }));
+}
+
+/**
+ * Short continuation of the authored west street across the outer setback.
+ *
+ * Dimensions come from the plan's own west patches (`west-cross-street` and
+ * `west-seam-street`/`west-seam-sidewalk`) and from the resolved WEST_NEAR gap:
+ * the paving starts at the cross-street's west edge, fills the opening between
+ * the two near blocks and stops at the far row's facade. It therefore joins the
+ * existing paving at both ends without entering the plan bounds or any outer
+ * block footprint.
+ */
+export function westStreetJoin(plan: PlacePlan): WestStreetJoin | null {
+  const cross = plan.ground.patches.find((patch) => patch.id === 'west-cross-street');
+  const street = plan.ground.patches.find((patch) => patch.id === 'west-seam-street');
+  if (!cross || !street) return null;
+
+  const blocks = outerRows(plan);
+  const nearFront = plan.bounds.x0 - WEST_NEAR_SETBACK;
+  const farFront = plan.bounds.x0 - WEST_FAR_SETBACK;
+  const near = blocks.filter((block) => block.side === 'west' && Math.abs(block.x1 - nearFront) < 1e-6);
+  const far = blocks.filter((block) => block.side === 'west' && Math.abs(block.x1 - farFront) < 1e-6);
+  if (near.length === 0) return null;
+
+  // The flank opening is the gap between the near blocks flanking the street.
+  const z0 = near
+    .filter((block) => block.z1 <= street.z0)
+    .reduce((edge, block) => Math.max(edge, block.z1), Number.NEGATIVE_INFINITY);
+  const z1 = near
+    .filter((block) => block.z0 >= street.z1)
+    .reduce((edge, block) => Math.min(edge, block.z0), Number.POSITIVE_INFINITY);
+  if (!Number.isFinite(z0) || !Number.isFinite(z1) || z1 - z0 <= 0.01) return null;
+
+  // The far row closes the vista; stop at its face nearest the street.
+  const terminus = far
+    .filter((block) => block.z1 > z0 && block.z0 < z1)
+    .reduce((face, block) => Math.max(face, block.x1), farFront);
+
+  const x0 = Math.min(terminus, nearFront);
+  const x1 = cross.x0;
+  if (x1 - x0 <= 0.01 || x1 >= plan.bounds.x0) return null;
+
+  const sidewalks = [
+    { x0, x1, z0, z1: street.z0 },
+    { x0, x1, z0: street.z1, z1 },
+  ].filter((rect) => rect.z1 - rect.z0 > 0.01);
+
+  return {
+    street: { x0, x1, z0: street.z0, z1: street.z1 },
+    sidewalks,
+    footprint: { x0, x1, z0, z1 },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -424,11 +520,34 @@ function emitBlock(builder: MeshBuilder, block: OuterBlock, index: number): void
   emitWindows(builder, block, index);
 }
 
+/** One paving slab whose authored top is `top` in the outer mesh's local space. */
+function emitSlab(builder: MeshBuilder, key: MaterialKey, rect: Footprint, top: number): void {
+  const bottom = -PLATE;
+  builder.box(
+    key,
+    [(rect.x0 + rect.x1) / 2, (bottom + top) / 2, (rect.z0 + rect.z1) / 2],
+    [rect.x1 - rect.x0, top - bottom, rect.z1 - rect.z0],
+  );
+}
+
+/**
+ * Carry the authored west street into the outer flank. The scene stands the
+ * outer mesh on the production plate, so the street/walk tops authored at 0 and
+ * -0.02 land flush with the approach paving instead of floating above it.
+ */
+function emitWestStreetJoin(builder: MeshBuilder, plan: PlacePlan): void {
+  const join = westStreetJoin(plan);
+  if (!join) return;
+  for (const walk of join.sidewalks) emitSlab(builder, 'paving', walk, JOIN_WALK_TOP);
+  emitSlab(builder, 'stone', join.street, JOIN_STREET_TOP);
+}
+
 /** Grouped perimeter meshes; empty plan bounds still return a valid empty set. */
 function buildOuterMeshes(plan: PlacePlan): BuiltMesh[] {
   const builder = new MeshBuilder();
   const blocks = outerRows(plan);
   blocks.forEach((block, index) => emitBlock(builder, block, index));
+  emitWestStreetJoin(builder, plan);
   return bakeMeshes(builder, { x: 0, z: 0, yaw: 0 });
 }
 

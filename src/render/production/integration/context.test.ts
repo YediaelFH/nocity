@@ -10,10 +10,11 @@
 import { describe, expect, it } from 'vitest';
 import { cameraPositionFor } from '../../cameraClearance';
 import type { Vec3Like } from '../../cameraClearance';
+import { PLATE } from '../../layout';
 import { builtMeshProblems } from '../contract';
-import type { BuiltMesh, PlacePlan } from '../contract';
+import type { BuiltMesh, MaterialKey, PlacePlan } from '../contract';
 import { buildIntegratedPlacePlan } from '../place/district';
-import { composeOuterDistrict, outerRailwayPlan } from './context';
+import { composeOuterDistrict, outerFootprints, outerRailwayPlan, westStreetJoin } from './context';
 import { buildRailwayMeshes, railwayPierStations, railwayProtection } from './railway';
 
 const SOURCE = buildIntegratedPlacePlan();
@@ -43,11 +44,15 @@ interface Point3 {
 
 interface TrianglePlan {
   ax: number;
+  ay: number;
   az: number;
   bx: number;
+  by: number;
   bz: number;
   cx: number;
+  cy: number;
   cz: number;
+  material: MaterialKey;
 }
 
 interface Rect {
@@ -76,11 +81,15 @@ function planTriangles(meshes: readonly BuiltMesh[]): TrianglePlan[] {
       const ic = mesh.indices[i + 2]! * 3;
       out.push({
         ax: mesh.positions[ia]!,
+        ay: mesh.positions[ia + 1]!,
         az: mesh.positions[ia + 2]!,
         bx: mesh.positions[ib]!,
+        by: mesh.positions[ib + 1]!,
         bz: mesh.positions[ib + 2]!,
         cx: mesh.positions[ic]!,
+        cy: mesh.positions[ic + 1]!,
         cz: mesh.positions[ic + 2]!,
+        material: mesh.material,
       });
     }
   }
@@ -94,6 +103,17 @@ function triangleRect(triangle: TrianglePlan): Rect {
     z0: Math.min(triangle.az, triangle.bz, triangle.cz),
     z1: Math.max(triangle.az, triangle.bz, triangle.cz),
   };
+}
+
+/** True when a triangle's whole horizontal extent lies inside `rect`. */
+function triangleInRect(triangle: TrianglePlan, rect: Rect): boolean {
+  const bounds = triangleRect(triangle);
+  return (
+    bounds.x0 >= rect.x0 - 1e-6 &&
+    bounds.x1 <= rect.x1 + 1e-6 &&
+    bounds.z0 >= rect.z0 - 1e-6 &&
+    bounds.z1 <= rect.z1 + 1e-6
+  );
 }
 
 function overlaps(a: Rect, b: Rect, epsilon = 0): boolean {
@@ -257,18 +277,173 @@ describe('composeOuterDistrict', () => {
       expect(Number.isFinite(point.x)).toBe(true);
       expect(Number.isFinite(point.y)).toBe(true);
       expect(Number.isFinite(point.z)).toBe(true);
-      expect(point.y).toBeGreaterThanOrEqual(-1e-9);
+      expect(point.y).toBeGreaterThanOrEqual(-PLATE - 1e-9);
     }
-    expect(Math.min(...all.map((point) => point.y))).toBeCloseTo(0, 6);
+
+    // Fabric sits at local y 0. Only the west continuation dips a plate below
+    // it so the integrator's +PLATE lift lands it flush with the approach.
+    const join = westStreetJoin(COMPOSED.plan);
+    expect(join).not.toBeNull();
+    const below = all.filter((point) => point.y < -1e-9);
+    expect(below.length).toBeGreaterThan(0);
+    for (const point of below) {
+      expect(point.x).toBeGreaterThanOrEqual(join!.footprint.x0 - 1e-6);
+      expect(point.x).toBeLessThanOrEqual(join!.footprint.x1 + 1e-6);
+      expect(point.z).toBeGreaterThanOrEqual(join!.footprint.z0 - 1e-6);
+      expect(point.z).toBeLessThanOrEqual(join!.footprint.z1 + 1e-6);
+    }
+    expect(Math.min(...all.map((point) => point.y))).toBeCloseTo(-PLATE, 6);
+    expect(Math.min(...all.filter((point) => point.y >= 0).map((point) => point.y))).toBeCloseTo(0, 6);
 
     const triangles = COMPOSED.meshes.reduce((sum, mesh) => sum + mesh.indices.length / 3, 0);
     expect(triangles).toBeGreaterThan(500);
-    // The removed scene context was 28 full-kit buildings; this is a few
-    // thousand triangles and at most one draw group per material.
+    // The removed scene context was 28 full-kit buildings; this stays a few
+    // thousand triangles. The original 15000 ceiling is kept, not relaxed.
     expect(triangles).toBeLessThan(15000);
-    expect(COMPOSED.meshes.length).toBeLessThanOrEqual(6);
+
+    // Draw budget: one group per material, as before. The fabric uses at most
+    // six material groups; the west continuation adds exactly one `paving`
+    // group (its carriageway reuses `stone`), so the total ceiling is 7.
     const materials = COMPOSED.meshes.map((mesh) => mesh.material);
     expect(new Set(materials).size).toBe(materials.length);
+    expect(materials).toContain('paving');
+    expect(materials.filter((material) => material !== 'paving').length).toBeLessThanOrEqual(6);
+    expect(COMPOSED.meshes.length).toBeLessThanOrEqual(7);
+  });
+
+  it('carries the west street across the setback into the flank outlet', () => {
+    const join = westStreetJoin(COMPOSED.plan);
+    expect(join).not.toBeNull();
+    const cross = COMPOSED.plan.ground.patches.find((patch) => patch.id === 'west-cross-street')!;
+    const street = COMPOSED.plan.ground.patches.find((patch) => patch.id === 'west-seam-street')!;
+    const walk = COMPOSED.plan.ground.patches.find((patch) => patch.id === 'west-seam-sidewalk')!;
+    const bounds = COMPOSED.plan.bounds;
+
+    // The continuation starts at the authored cross-street and inherits its
+    // carriageway band from the authored west seam.
+    expect(join!.street.x1).toBe(cross.x0);
+    expect(join!.street.z0).toBe(street.z0);
+    expect(join!.street.z1).toBe(street.z1);
+    expect(join!.footprint.x1).toBeLessThan(bounds.x0);
+    expect(join!.sidewalks[0]!.z0).toBe(walk.z0);
+    expect(join!.sidewalks[0]!.z1).toBe(walk.z1);
+
+    // It spans the full 22 m setback to the western flank front.
+    expect(join!.footprint.x0).toBeLessThanOrEqual(bounds.x0 - 22);
+
+    // No plan interior or authored outer mass sits under the paving.
+    const blocks = outerFootprints(COMPOSED.plan);
+    const insideBounds: Rect = { x0: bounds.x0, x1: bounds.x1, z0: bounds.z0, z1: bounds.z1 };
+    for (const rect of [join!.street, ...join!.sidewalks]) {
+      expect(overlaps(rect, insideBounds)).toBe(false);
+      for (const block of blocks) expect(overlaps(rect, block)).toBe(false);
+    }
+
+    // The join exactly fills the opening between the near-block faces.
+    const flanks = blocks.filter((block) => block.x1 > join!.footprint.x0 && block.x0 < join!.footprint.x1);
+    expect(flanks.some((block) => Math.abs(block.z1 - join!.footprint.z0) < 1e-6)).toBe(true);
+    expect(flanks.some((block) => Math.abs(block.z0 - join!.footprint.z1) < 1e-6)).toBe(true);
+    expect(join!.sidewalks.some((rect) => rect.z1 === street.z0)).toBe(true);
+    expect(join!.sidewalks.some((rect) => rect.z0 === street.z1)).toBe(true);
+
+    // Emitted geometry: stone carriageway and paving footways actually occupy
+    // the join, and after the production plate lift their tops match the
+    // approach (walk `PLATE`, street `PLATE - 0.02`).
+    const triangles = planTriangles(COMPOSED.meshes);
+    const ys = (triangle: TrianglePlan): number[] => [triangle.ay, triangle.by, triangle.cy];
+    const xs = (triangle: TrianglePlan): number[] => [triangle.ax, triangle.bx, triangle.cx];
+    const zs = (triangle: TrianglePlan): number[] => [triangle.az, triangle.bz, triangle.cz];
+
+    const streetTriangles = triangles.filter(
+      (triangle) => triangle.material === 'stone' && triangleInRect(triangle, join!.street),
+    );
+    expect(streetTriangles.length).toBeGreaterThan(0);
+    expect(Math.min(...streetTriangles.flatMap(xs))).toBeCloseTo(join!.street.x0, 6);
+    expect(Math.max(...streetTriangles.flatMap(xs))).toBeCloseTo(join!.street.x1, 6);
+    expect(Math.max(...streetTriangles.flatMap(ys)) + PLATE).toBeCloseTo(PLATE - 0.02, 6);
+    expect(Math.min(...streetTriangles.flatMap(ys)) + PLATE).toBeCloseTo(0, 6);
+
+    // Both footways are emitted, and each band is sampled inside its own rect
+    // within the join rather than any paving anywhere in the mesh.
+    expect(join!.sidewalks).toHaveLength(2);
+    for (const band of join!.sidewalks) {
+      const bandTriangles = triangles.filter(
+        (triangle) => triangle.material === 'paving' && triangleInRect(triangle, band),
+      );
+      expect(bandTriangles.length).toBeGreaterThan(0);
+      expect(Math.min(...bandTriangles.flatMap(xs))).toBeCloseTo(join!.footprint.x0, 6);
+      expect(Math.max(...bandTriangles.flatMap(xs))).toBeCloseTo(join!.footprint.x1, 6);
+      expect(Math.min(...bandTriangles.flatMap(zs))).toBeCloseTo(band.z0, 6);
+      expect(Math.max(...bandTriangles.flatMap(zs))).toBeCloseTo(band.z1, 6);
+      expect(Math.max(...bandTriangles.flatMap(ys)) + PLATE).toBeCloseTo(PLATE, 6);
+      expect(Math.min(...bandTriangles.flatMap(ys)) + PLATE).toBeCloseTo(0, 6);
+    }
+
+    // Combined with the authored cross-street and seam, the street surface is
+    // continuous from the flank face to the plan edge.
+    const coverage = [
+      { x0: join!.street.x0, x1: join!.street.x1 },
+      { x0: cross.x0, x1: cross.x1 },
+      { x0: street.x0, x1: street.x1 },
+    ].sort((a, b) => a.x0 - b.x0);
+    expect(cross.z0).toBeLessThanOrEqual(street.z0);
+    expect(cross.z1).toBeGreaterThanOrEqual(street.z1);
+    for (let index = 1; index < coverage.length; index++) {
+      expect(coverage[index]!.x0).toBeLessThanOrEqual(coverage[index - 1]!.x1 + 1e-6);
+    }
+    expect(coverage[0]!.x0).toBeLessThanOrEqual(bounds.x0 - 22 + 1e-6);
+    expect(coverage[coverage.length - 1]!.x1).toBeGreaterThanOrEqual(bounds.x0 - 1e-6);
+  });
+
+  it('leaves the west outlet plain when the authored seam cannot carry a join', () => {
+    type Patch = (typeof COMPOSED.plan.ground.patches)[number];
+    const withPatches = (transform: (patch: Patch) => Patch | null): PlacePlan => {
+      const patches: Patch[] = [];
+      for (const patch of COMPOSED.plan.ground.patches) {
+        const next = transform(patch);
+        if (next) patches.push(next);
+      }
+      return { ...COMPOSED.plan, ground: { ...COMPOSED.plan.ground, patches } };
+    };
+
+    // Absent authored cross-street: no join, no paving group and no sub-plate
+    // slab, so the outlet falls back to the plain fabric edge.
+    const withoutCross = withPatches((patch) => (patch.id === 'west-cross-street' ? null : patch));
+    expect(westStreetJoin(withoutCross)).toBeNull();
+    const noCross = composeOuterDistrict(withoutCross);
+    expect(noCross.meshes.map((mesh) => mesh.material)).not.toContain('paving');
+    for (const point of vertices(noCross.meshes)) {
+      expect(point.y).toBeGreaterThanOrEqual(-1e-9);
+    }
+
+    // Absent authored seam street: the same null fallback.
+    const withoutStreet = withPatches((patch) => (patch.id === 'west-seam-street' ? null : patch));
+    expect(westStreetJoin(withoutStreet)).toBeNull();
+
+    // No positive width: a cross-street whose west edge already reaches the far
+    // flank terminus cannot bridge a gap, so the join is rejected.
+    const flushCross = withPatches((patch) =>
+      patch.id === 'west-cross-street' ? { ...patch, x0: COMPOSED.plan.bounds.x0 - 30 } : patch,
+    );
+    expect(westStreetJoin(flushCross)).toBeNull();
+
+    // Degenerate footways: a seam street flush with both flank faces leaves no
+    // positive-width sidewalk band, so only the carriageway is emitted.
+    const flushStreet = withPatches((patch) => (patch.id === 'west-seam-street' ? { ...patch, z0: 0, z1: 8 } : patch));
+    const degenerate = westStreetJoin(flushStreet);
+    expect(degenerate).not.toBeNull();
+    expect(degenerate!.sidewalks).toHaveLength(0);
+    expect(degenerate!.street.z0).toBe(0);
+    expect(degenerate!.street.z1).toBe(8);
+    const degenerateMeshes = composeOuterDistrict(flushStreet).meshes;
+    expect(degenerateMeshes.map((mesh) => mesh.material)).not.toContain('paving');
+    const carriageway = planTriangles(degenerateMeshes).filter(
+      (triangle) => triangle.material === 'stone' && triangleInRect(triangle, degenerate!.street),
+    );
+    expect(carriageway.length).toBeGreaterThan(0);
+    const carriagewayXs = carriageway.flatMap((triangle) => [triangle.ax, triangle.bx, triangle.cx]);
+    expect(Math.min(...carriagewayXs)).toBeCloseTo(degenerate!.street.x0, 6);
+    expect(Math.max(...carriagewayXs)).toBeCloseTo(degenerate!.street.x1, 6);
   });
 
   it('keeps outer fabric outside the inner district, sites and the canal sight line', () => {
