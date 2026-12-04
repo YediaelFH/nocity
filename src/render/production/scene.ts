@@ -393,7 +393,11 @@ export async function createProductionScene(
   let clearanceAdjusted = false;
 
   const pose = view === 'topdown' ? TOPDOWN : GAMEPLAY;
-  let currentAnchor = anchorFromPose(pose);
+  // The locked main page opens on the composed Home view (the opening anchor).
+  let currentAnchor =
+    options.lockRotation === true && integrated && view === 'gameplay'
+      ? cloneAnchor(PRODUCTION_OPENING)
+      : anchorFromPose(pose);
   let currentView: 'gameplay' | 'topdown' = view;
   /** Loaded C2 tree instances, hidden per anchor when they block the eye. */
   let trees: { entity: Entity; x: number; z: number }[] = [];
@@ -1489,13 +1493,18 @@ export async function createProductionScene(
     // Inset bounds, a moderate distance range and a high pitch keep the view
     // on the inner district, looking down at streets rather than rear walls.
     const margin = -4;
+    const locked = options.lockRotation === true;
+    // With rotation locked the pitch stays at the starting tilt, so zooming
+    // never tips the camera down, and zoom-out stops near the Home framing.
+    const homePitch = currentAnchor.pitch;
+    const homeDistance = currentAnchor.distance;
     rig = new CameraRig(stage.camera, canvas, {
-      minDistance: 10,
-      maxDistance: 60,
+      minDistance: locked ? Math.max(8, homeDistance * 0.4) : 10,
+      maxDistance: locked ? homeDistance * 1.15 : 60,
       initial: rigStateFor(currentAnchor),
       fovAtDistance: () => fovFor(currentView),
-      pitchRange: { min: 25, max: 75 },
-      lockRotation: options.lockRotation === true,
+      pitchRange: locked ? { min: homePitch, max: homePitch } : { min: 25, max: 75 },
+      lockRotation: locked,
       targetBounds: {
         x0: plan.bounds.x0 - margin,
         z0: plan.bounds.z0 - margin,

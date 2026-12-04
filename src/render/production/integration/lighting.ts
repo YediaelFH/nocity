@@ -200,7 +200,8 @@ function refineBlueHour(ambient: Rgb): DuskBalance {
     materials: {
       interior: 1.8,
       windowGlow: 2.2,
-      sign: 1.4,
+      // Lower than the other practicals: bloom smeared the café lettering.
+      sign: 0.6,
       bulb: 5.0,
       glassOpacity: 0.16,
       glassEmissive: 0.11,
@@ -210,8 +211,9 @@ function refineBlueHour(ambient: Rgb): DuskBalance {
       awning: { color: [1, 0.68, 0.4], intensity: 1.0, range: 7 },
       lamp: { color: [1, 0.63, 0.34], intensity: 3.6, range: 9 },
       street: { color: [1, 0.66, 0.38], intensity: 2.45, range: 10 },
-      sky: { color: [0.46, 0.58, 0.88], intensity: 0.9, range: 45 },
-      rim: { color: [0.42, 0.54, 0.86], intensity: 0.8, range: 40 },
+      // Faint cool fills: stronger values tinted whole facades blue.
+      sky: { color: [0.46, 0.58, 0.88], intensity: 0.35, range: 45 },
+      rim: { color: [0.42, 0.54, 0.86], intensity: 0.3, range: 40 },
     },
     sun: { color: [0.7, 0.76, 0.98], intensity: 0.7 },
     windowFog: false,
