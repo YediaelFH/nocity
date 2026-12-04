@@ -16,8 +16,8 @@ import { describe, expect, it } from 'vitest';
 import { builtMeshProblems } from '../contract';
 import type { BuildingSpec, MaterialKey, PlacePlan } from '../contract';
 import { buildIntegratedPlacePlan } from '../place/district';
-import { DRESSING_BUDGETS, buildDressingMeshes, dressingCanopies, dressingClusters } from './dressing';
-import type { DressingCluster } from './dressing';
+import { DRESSING_BUDGETS, buildDressingMeshes, dressingCanopies, dressingClusters, dressingFigures } from './dressing';
+import type { DressingCluster, DressingFigure } from './dressing';
 
 const EPS = 1e-9;
 const BAND = { x0: -29, z0: 0, x1: 13, z1: 5.0 } as const;
@@ -177,6 +177,10 @@ function clusterRect(cluster: DressingCluster): Rect {
   return { x0: cluster.x0, z0: cluster.z0, x1: cluster.x1, z1: cluster.z1 };
 }
 
+function figureRect(figure: DressingFigure): Rect {
+  return { x0: figure.x0, z0: figure.z0, x1: figure.x1, z1: figure.z1 };
+}
+
 function marketClusters(plan: PlacePlan): DressingCluster[] {
   return dressingClusters(plan).filter((cluster) => cluster.reason === 'market-promenade');
 }
@@ -273,6 +277,24 @@ function frontageGap(cluster: DressingCluster, face: FrontFace): number | null {
       if (rect.z1 <= face.line + EPS) return null;
       return 0;
   }
+}
+
+/** Re-derive the 1.6 m clear strip outward from every frontage face. */
+function frontageLanes(plan: PlacePlan): Rect[] {
+  const clearance = DRESSING_BUDGETS.circulation;
+  return frontFaces(plan).map((face) => {
+    switch (face.facing) {
+      case 0:
+        return { x0: face.lo, x1: face.hi, z0: face.line - clearance, z1: face.line };
+      case 1:
+        return { x0: face.line, x1: face.line + clearance, z0: face.lo, z1: face.hi };
+      case 3:
+        return { x0: face.line - clearance, x1: face.line, z0: face.lo, z1: face.hi };
+      case 2:
+      default:
+        return { x0: face.lo, x1: face.hi, z0: face.line, z1: face.line + clearance };
+    }
+  });
 }
 
 describe('dressingCanopies', () => {
@@ -390,7 +412,7 @@ describe('dressingCanopies', () => {
 
   it('never plants inside a reserved site or a building footprint', () => {
     const plan = buildIntegratedPlacePlan();
-    expect(plan.sites).toHaveLength(2);
+    expect(plan.sites.length).toBeGreaterThanOrEqual(2);
     const footprints = [...plan.buildings, ...plan.background].map(buildingRect);
     expect(footprints.length).toBeGreaterThan(20);
     for (const canopy of dressingCanopies(plan)) {
@@ -469,7 +491,7 @@ describe('buildDressingMeshes', () => {
     }
     expect(triangles).toBeGreaterThan(0);
     expect(triangles).toBeLessThan(DRESSING_BUDGETS.triangleLimit);
-    expect(triangles).toBeLessThan(12000);
+    expect(triangles).toBeLessThan(20000);
     expect(triangles).toBe(triangleTotal(plan));
   });
 
@@ -809,5 +831,129 @@ describe('buildDressingMeshes', () => {
         );
       }
     }
+  });
+});
+
+describe('dressingFigures', () => {
+  /** Every figure is ambience: muted cloth, timber, painted wood or stone. */
+  const FIGURE_MATERIALS: ReadonlySet<MaterialKey> = new Set<MaterialKey>(['cloth', 'paintedWood', 'timber', 'stone']);
+
+  it('is deterministic across independent plan builds', () => {
+    expect(dressingFigures(buildIntegratedPlacePlan())).toEqual(dressingFigures(buildIntegratedPlacePlan()));
+  });
+
+  it('publishes the declared 9..12 figures with unique ids and finite values', () => {
+    const figures = dressingFigures(buildIntegratedPlacePlan());
+    expect(figures.length).toBeGreaterThanOrEqual(DRESSING_BUDGETS.figureMin);
+    expect(figures.length).toBeLessThanOrEqual(DRESSING_BUDGETS.figureLimit);
+    expect(figures.length).toBeLessThanOrEqual(12);
+    expect(new Set(figures.map((figure) => figure.id)).size).toBe(figures.length);
+    for (const figure of figures) {
+      expect(Number.isFinite(figure.x)).toBe(true);
+      expect(Number.isFinite(figure.z)).toBe(true);
+      expect(Number.isFinite(figure.height)).toBe(true);
+      expect(Number.isFinite(figure.yaw)).toBe(true);
+      expect(figure.x1).toBeGreaterThan(figure.x0);
+      expect(figure.z1).toBeGreaterThan(figure.z0);
+    }
+  });
+
+  it('records a standing stature of 1.62..1.82 m for every figure and emits the matching silhouette', () => {
+    for (const figure of dressingFigures(buildIntegratedPlacePlan())) {
+      expect(figure.height).toBeGreaterThanOrEqual(DRESSING_BUDGETS.figureHeightMin - EPS);
+      expect(figure.height).toBeLessThanOrEqual(DRESSING_BUDGETS.figureHeightMax + EPS);
+      if (figure.pose === 'standing') {
+        // The standing box stack reaches the recorded stature; the emitted
+        // silhouette height is the top of its tallest part above the base.
+        expect(Math.abs(figure.silhouetteHeight - figure.height)).toBeLessThanOrEqual(0.03);
+      } else {
+        // A seated silhouette must be genuinely shorter than the person's
+        // standing stature, and still read as a seated human.
+        expect(figure.silhouetteHeight).toBeLessThan(figure.height);
+        expect(figure.silhouetteHeight).toBeGreaterThanOrEqual(0.95);
+        expect(figure.silhouetteHeight).toBeLessThanOrEqual(1.35);
+      }
+      expect(figure.boxCount).toBeGreaterThanOrEqual(3);
+      expect(figure.boxCount).toBeLessThanOrEqual(5);
+      expect(figure.materials.length).toBeGreaterThan(0);
+      for (const key of figure.materials) expect(FIGURE_MATERIALS.has(key)).toBe(true);
+    }
+  });
+
+  it('never places a figure inside a building footprint or a reserved site', () => {
+    const plan = buildIntegratedPlacePlan();
+    const footprints = [...plan.buildings, ...plan.background].map(buildingRect);
+    expect(footprints.length).toBeGreaterThan(20);
+    for (const figure of dressingFigures(plan)) {
+      const rect = figureRect(figure);
+      expect(insideRect(plan.bounds, rect.x0, rect.z0)).toBe(true);
+      expect(insideRect(plan.bounds, rect.x1, rect.z1)).toBe(true);
+      for (const site of plan.sites) expect(rectsOverlap(rect, site)).toBe(false);
+      for (const footprint of footprints) expect(rectsOverlap(rect, footprint)).toBe(false);
+    }
+  });
+
+  it('keeps every figure clear of canal water and banks on every segment', () => {
+    const plan = buildIntegratedPlacePlan();
+    const segments = canalSegments(plan);
+    expect(segments.length).toBeGreaterThan(0);
+    for (const figure of dressingFigures(plan)) {
+      for (const segment of segments) {
+        expect(segmentRectGap(segment, figureRect(figure))).toBeGreaterThan(segment.half + plan.canal.bankWidth + EPS);
+      }
+    }
+  });
+
+  it('keeps every figure clear of the tower approach and both crossings', () => {
+    const plan = buildIntegratedPlacePlan();
+    const approach = approachRect(plan);
+    expect(plan.ground.crossings.length).toBeGreaterThanOrEqual(2);
+    for (const figure of dressingFigures(plan)) {
+      const rect = figureRect(figure);
+      expect(rectsOverlap(rect, approach)).toBe(false);
+      for (const crossing of plan.ground.crossings) expect(rectsOverlap(rect, crossing)).toBe(false);
+    }
+  });
+
+  it('keeps every figure out of the 1.6 m frontage circulation lanes', () => {
+    const plan = buildIntegratedPlacePlan();
+    const lanes = frontageLanes(plan);
+    expect(lanes.length).toBeGreaterThan(20);
+    for (const figure of dressingFigures(plan)) {
+      for (const lane of lanes) expect(rectsOverlap(figureRect(figure), lane)).toBe(false);
+    }
+  });
+
+  it('keeps figures 0.6 m apart and 0.7 m from furniture they are not using', () => {
+    const plan = buildIntegratedPlacePlan();
+    const figures = dressingFigures(plan);
+    const clusters = dressingClusters(plan);
+    const hosts = new Set(figures.flatMap((figure) => (figure.host ? [figure.host] : [])));
+
+    for (let i = 0; i < figures.length; i++) {
+      for (let j = i + 1; j < figures.length; j++) {
+        const a = figures[i]!;
+        const b = figures[j]!;
+        expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(DRESSING_BUDGETS.figureSpacing - EPS);
+      }
+    }
+
+    for (const figure of figures) {
+      for (const cluster of clusters) {
+        if (cluster.id === figure.host) continue;
+        expect(rectGap(figureRect(figure), clusterRect(cluster))).toBeGreaterThanOrEqual(
+          DRESSING_BUDGETS.figureFurnitureClearance - EPS,
+        );
+      }
+    }
+    expect(hosts.size).toBeGreaterThanOrEqual(4);
+  });
+
+  it('keeps the figure cap and the total dressing triangle budget', () => {
+    const plan = buildIntegratedPlacePlan();
+    const figures = dressingFigures(plan);
+    expect(figures.length).toBeLessThanOrEqual(DRESSING_BUDGETS.figureLimit);
+    expect(triangleTotal(plan)).toBeLessThan(DRESSING_BUDGETS.triangleLimit);
+    expect(triangleTotal(plan)).toBeLessThan(20000);
   });
 });

@@ -21,6 +21,13 @@
  *   three low planting beds between the market row and the fountain, so the
  *   former bare apron reads as a room rather than a field. Every new run keeps
  *   the 1.6 m circulation clear and stays below 0.9 m.
+ * - `dressingFigures()` adds a small table of static human silhouettes: three
+ *   to five axis-aligned boxes each, reused C2 material keys only, placed
+ *   beside the café terrace, market row, canal promenade, fountain pocket and
+ *   primary-street sidewalk. Figures are ambience, never signs: muted cloth,
+ *   timber, painted wood and stone, no faces, text, animation or new material.
+ *   They stay out of footprints, sites, water/banks, the tower approach,
+ *   crossings and the 1.6 m frontage circulation lanes.
  *
  * Everything is data-derived and table-explicit: no PlayCanvas, no DOM, no
  * clock and no randomness, so two calls always return deeply equal results.
@@ -51,8 +58,42 @@ export type DressingReason =
   | 'canal-promenade'
   | 'south-garden'
   | 'market-promenade'
+  | 'street-sidewalk'
   | 'plaza-edge'
   | 'plaza-bed';
+
+/** Static figures are either standing or seated; nothing animates. */
+export type FigurePose = 'standing' | 'seated';
+
+/** One static human silhouette the scene can render as merged dressing boxes. */
+export interface DressingFigure {
+  id: string;
+  reason: DressingReason;
+  /** Centre in world space. */
+  x: number;
+  z: number;
+  /** World yaw in degrees; kept to quarter-turns so every box stays axis-aligned. */
+  yaw: number;
+  /**
+   * Standing stature in metres (1.62..1.82). A seated figure keeps a shorter
+   * seated silhouette while this records the person's standing height.
+   */
+  height: number;
+  pose: FigurePose;
+  /** Plan-view footprint, used by clearance checks. */
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  /** Number of box parts: legs, torso, head, and up to two optional parts. */
+  boxCount: number;
+  /** Actual top of the emitted box stack above the figure base, in metres. */
+  silhouetteHeight: number;
+  /** Unique C2 material keys used by this figure, all from the muted set. */
+  materials: MaterialKey[];
+  /** Cluster id whose furniture this figure is using, when it is seated at it. */
+  host?: string;
+}
 
 /** One public-life cluster, with its plan-view footprint for clearance checks. */
 export interface DressingCluster {
@@ -78,6 +119,8 @@ export interface DressingCluster {
  *   shrubs stay at or below `lowCanopyMax`.
  * - entrance/approach/focus clearances are the same guards the tests assert.
  * - clusters and triangles bound the public-life geometry.
+ * - `figureLimit` caps the static human silhouettes; their stature range,
+ *   mutual spacing and furniture clearance are also fixed here.
  * - `plazaPlantMax` caps the plaza hedge runs and planting beds.
  * - `circulation` is the clear strip kept between furniture and a frontage.
  */
@@ -91,7 +134,13 @@ export const DRESSING_BUDGETS = {
   approachPad: 0.8,
   focusPad: 1.0,
   clusterLimit: 16,
-  triangleLimit: 6000,
+  figureLimit: 12,
+  figureMin: 9,
+  figureHeightMin: 1.62,
+  figureHeightMax: 1.82,
+  figureSpacing: 0.6,
+  figureFurnitureClearance: 0.7,
+  triangleLimit: 20000,
   plazaPlantMax: 0.9,
   circulation: 1.6,
 } as const;
@@ -193,6 +242,12 @@ function pointSegmentDistance(px: number, pz: number, segment: CanalSegment): nu
 function pointRectDistance(px: number, pz: number, rect: Rect): number {
   const dx = Math.max(rect.x0 - px, 0, px - rect.x1);
   const dz = Math.max(rect.z0 - pz, 0, pz - rect.z1);
+  return Math.hypot(dx, dz);
+}
+
+function rectGap(a: Rect, b: Rect): number {
+  const dx = Math.max(a.x0 - b.x1, b.x0 - a.x1, 0);
+  const dz = Math.max(a.z0 - b.z1, b.z0 - a.z1, 0);
   return Math.hypot(dx, dz);
 }
 
@@ -602,6 +657,194 @@ function plantingBedParts(w: number, d: number): Part[] {
   ];
 }
 
+/**
+ * A standing silhouette: one leg block, one torso block, one head block, plus
+ * an optional coat flare and one optional carried arm or bag. Proportions sum
+ * to the declared stature, so the published height is the real box height.
+ */
+function standingFigureParts(
+  stature: number,
+  torsoKey: 'cloth' | 'paintedWood',
+  coat: boolean,
+  carry: 'arm' | 'bag' | null,
+): Part[] {
+  const legH = stature * 0.45;
+  const torsoH = stature * 0.42;
+  const headH = stature - legH - torsoH;
+  const parts: Part[] = [
+    { key: 'timber', x: 0, z: 0, w: 0.26, d: 0.22, h: legH, y: 0 },
+    { key: torsoKey, x: 0, z: 0, w: 0.42, d: 0.28, h: torsoH, y: legH },
+    { key: 'stone', x: 0, z: 0, w: 0.18, d: 0.18, h: headH, y: legH + torsoH },
+  ];
+  if (coat) {
+    parts.push({ key: torsoKey, x: 0, z: 0, w: 0.5, d: 0.34, h: torsoH * 0.6, y: legH });
+  }
+  if (carry === 'arm') {
+    parts.push({ key: torsoKey, x: 0.26, z: 0, w: 0.1, d: 0.2, h: torsoH * 0.8, y: legH + torsoH * 0.1 });
+  } else if (carry === 'bag') {
+    parts.push({ key: 'timber', x: 0.3, z: 0.06, w: 0.18, d: 0.16, h: 0.28, y: legH * 0.55 });
+  }
+  return parts;
+}
+
+/**
+ * A seated silhouette. The chair supplies the seat height, so the figure's own
+ * leg block stops at the seat, the torso sits above it and the head tops out
+ * near 1.25 m. The published `height` remains the standing stature.
+ */
+function seatedFigureParts(torsoKey: 'cloth' | 'paintedWood'): Part[] {
+  const legH = 0.46;
+  const torsoH = 0.58;
+  const headH = 0.21;
+  return [
+    { key: 'timber', x: 0, z: 0, w: 0.28, d: 0.36, h: legH, y: 0 },
+    { key: torsoKey, x: 0, z: 0, w: 0.44, d: 0.28, h: torsoH, y: legH },
+    { key: 'stone', x: 0, z: 0, w: 0.18, d: 0.18, h: headH, y: legH + torsoH },
+    { key: torsoKey, x: 0, z: 0, w: 0.5, d: 0.34, h: 0.26, y: legH - 0.08 },
+  ];
+}
+
+interface FigureSource {
+  id: string;
+  reason: DressingReason;
+  x: number;
+  z: number;
+  yaw: number;
+  /** Standing stature in metres; seated parts are shorter but record this. */
+  height: number;
+  pose: FigurePose;
+  host?: string;
+  parts: readonly Part[];
+}
+
+/**
+ * Static figure table. Every entry is a user of a real place: café table and
+ * awning, market counter and produce frontage, promenade bench and planter,
+ * fountain-pocket bench and rim, and the primary-street sidewalk mid-block.
+ * Heights span 1.62..1.82 m, and quarter-turn yaws keep every box axis-aligned.
+ */
+const FIGURE_TABLE: readonly FigureSource[] = [
+  {
+    id: 'figure-cafe-seated',
+    reason: 'cafe-terrace',
+    x: 2.0,
+    z: 2.08,
+    yaw: 0,
+    height: 1.66,
+    pose: 'seated',
+    host: 'dressing-cafe-terrace',
+    parts: seatedFigureParts('cloth'),
+  },
+  {
+    id: 'figure-cafe-awning',
+    reason: 'cafe-terrace',
+    x: 3.15,
+    z: 1.9,
+    yaw: 270,
+    height: 1.74,
+    pose: 'standing',
+    host: 'dressing-cafe-terrace',
+    parts: standingFigureParts(1.74, 'paintedWood', false, 'arm'),
+  },
+  {
+    id: 'figure-market-vendor',
+    reason: 'market-promenade',
+    x: -21.5,
+    z: 9.75,
+    yaw: 180,
+    height: 1.7,
+    pose: 'standing',
+    host: 'dressing-market-stall-mid',
+    parts: standingFigureParts(1.7, 'cloth', true, null),
+  },
+  {
+    id: 'figure-market-west',
+    reason: 'market-promenade',
+    x: -25.0,
+    z: 8.55,
+    yaw: 0,
+    height: 1.64,
+    pose: 'standing',
+    host: 'dressing-market-stall-west',
+    parts: standingFigureParts(1.64, 'paintedWood', false, 'bag'),
+  },
+  {
+    id: 'figure-market-east',
+    reason: 'market-promenade',
+    x: -10.0,
+    z: 8.55,
+    yaw: 0,
+    height: 1.76,
+    pose: 'standing',
+    host: 'dressing-market-stall-east',
+    parts: standingFigureParts(1.76, 'cloth', false, 'bag'),
+  },
+  {
+    id: 'figure-promenade-seated',
+    reason: 'canal-promenade',
+    x: 17.3,
+    z: -4.5,
+    yaw: 90,
+    height: 1.68,
+    pose: 'seated',
+    host: 'dressing-canal-promenade',
+    parts: seatedFigureParts('cloth'),
+  },
+  {
+    id: 'figure-promenade-stand',
+    reason: 'canal-promenade',
+    x: 16.9,
+    z: -2.4,
+    yaw: 90,
+    height: 1.72,
+    pose: 'standing',
+    host: 'dressing-canal-promenade',
+    parts: standingFigureParts(1.72, 'paintedWood', true, null),
+  },
+  {
+    id: 'figure-fountain-seated',
+    reason: 'fountain-pocket',
+    x: 7.8,
+    z: 7.3,
+    yaw: 0,
+    height: 1.62,
+    pose: 'seated',
+    host: 'dressing-fountain-pocket',
+    parts: seatedFigureParts('paintedWood'),
+  },
+  {
+    id: 'figure-fountain-stand',
+    reason: 'fountain-pocket',
+    x: 9.7,
+    z: 6.6,
+    yaw: 180,
+    height: 1.78,
+    pose: 'standing',
+    host: 'dressing-fountain-pocket',
+    parts: standingFigureParts(1.78, 'cloth', false, 'arm'),
+  },
+  {
+    id: 'figure-street-west',
+    reason: 'street-sidewalk',
+    x: -17.5,
+    z: 2.15,
+    yaw: 90,
+    height: 1.8,
+    pose: 'standing',
+    parts: standingFigureParts(1.8, 'cloth', true, 'bag'),
+  },
+  {
+    id: 'figure-street-east',
+    reason: 'street-sidewalk',
+    x: -12.5,
+    z: 1.95,
+    yaw: 270,
+    height: 1.7,
+    pose: 'standing',
+    parts: standingFigureParts(1.7, 'paintedWood', false, null),
+  },
+];
+
 interface ClusterSource {
   id: string;
   reason: DressingReason;
@@ -786,8 +1029,8 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
   ...PLAZA_EDGE_CLUSTERS,
 ];
 
-/** Plan-view footprint of a cluster source, independent of the mesh builder. */
-function clusterFootprint(source: ClusterSource): Rect {
+/** Plan-view footprint of a cluster or figure source, independent of the mesh builder. */
+function clusterFootprint(source: Pick<ClusterSource, 'x' | 'z' | 'yaw' | 'parts'>): Rect {
   const rad = (source.yaw * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
@@ -828,8 +1071,69 @@ function clusterClear(plan: PlacePlan, rect: Rect): boolean {
   return true;
 }
 
+/** A small extra margin on top of the canal bank, so a figure never toes it. */
+const FIGURE_MARGIN = 0.3;
+
+/** The 1.6 m clear strip outward from every frontage face the planner keeps. */
+function frontageLanes(plan: PlacePlan): Rect[] {
+  const clearance = DRESSING_BUDGETS.circulation;
+  const lanes: Rect[] = [];
+  for (const spec of [...plan.buildings, ...plan.background]) {
+    const rect = buildingRect(spec);
+    switch (spec.facing) {
+      case 0:
+        lanes.push({ x0: rect.x0, x1: rect.x1, z0: rect.z0 - clearance, z1: rect.z0 });
+        break;
+      case 1:
+        lanes.push({ x0: rect.x1, x1: rect.x1 + clearance, z0: rect.z0, z1: rect.z1 });
+        break;
+      case 3:
+        lanes.push({ x0: rect.x0 - clearance, x1: rect.x0, z0: rect.z0, z1: rect.z1 });
+        break;
+      case 2:
+      default:
+        lanes.push({ x0: rect.x0, x1: rect.x1, z0: rect.z1, z1: rect.z1 + clearance });
+        break;
+    }
+  }
+  return lanes;
+}
+
+/** Plan-derived guard: a figure is ambience, so it never blocks water, fabric or a route. */
+function figureClear(plan: PlacePlan, source: FigureSource, rect: Rect, lanes: readonly Rect[]): boolean {
+  if (
+    source.height < DRESSING_BUDGETS.figureHeightMin - EPS ||
+    source.height > DRESSING_BUDGETS.figureHeightMax + EPS
+  ) {
+    return false;
+  }
+  if (!insideRect(plan.bounds, rect.x0, rect.z0) || !insideRect(plan.bounds, rect.x1, rect.z1)) return false;
+  for (const segment of canalSegments(plan)) {
+    if (segmentRectGap(segment, rect) <= segment.half + plan.canal.bankWidth + FIGURE_MARGIN) return false;
+  }
+  for (const crossing of plan.ground.crossings) {
+    if (rectsOverlap(rect, crossing, FIGURE_MARGIN)) return false;
+  }
+  for (const site of plan.sites) {
+    if (rectsOverlap(rect, site, FIGURE_MARGIN)) return false;
+  }
+  for (const spec of [...plan.buildings, ...plan.background]) {
+    if (rectsOverlap(rect, buildingRect(spec), FIGURE_MARGIN)) return false;
+  }
+  const approach = approachRect(plan);
+  if (approach && rectsOverlap(rect, approach, DRESSING_BUDGETS.approachPad)) return false;
+  for (const focus of plan.publicSpaces.flatMap((space) => (space.focus ? [space.focus] : []))) {
+    if (pointRectDistance(focus.x, focus.z, rect) <= focus.radius + DRESSING_BUDGETS.focusPad + EPS) return false;
+  }
+  for (const lane of lanes) {
+    if (rectsOverlap(rect, lane)) return false;
+  }
+  return true;
+}
+
 interface DressingData {
   clusters: DressingCluster[];
+  figures: DressingFigure[];
   meshes: BuiltMesh[];
 }
 
@@ -864,12 +1168,69 @@ function buildDressing(plan: PlacePlan): DressingData {
       height,
     });
   }
-  return { clusters, meshes: bakeMeshes(builder, { x: 0, z: 0, yaw: 0 }) };
+
+  const figures: DressingFigure[] = [];
+  const lanes = frontageLanes(plan);
+  for (const source of FIGURE_TABLE.slice(0, DRESSING_BUDGETS.figureLimit)) {
+    const rect = clusterFootprint(source);
+    if (!figureClear(plan, source, rect, lanes)) continue;
+    // A figure may touch the furniture it is using, but keeps 0.7 m from every
+    // other bench, planter or stall.
+    const crowdsFurniture = clusters.some(
+      (cluster) =>
+        cluster.id !== source.host && rectGap(rect, cluster) < DRESSING_BUDGETS.figureFurnitureClearance - EPS,
+    );
+    if (crowdsFurniture) continue;
+    const tooClose = figures.some(
+      (other) => Math.hypot(source.x - other.x, source.z - other.z) < DRESSING_BUDGETS.figureSpacing - EPS,
+    );
+    if (tooClose) continue;
+
+    const rad = (source.yaw * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const right: Vec3 = [cos, 0, -sin];
+    const forward: Vec3 = [sin, 0, cos];
+    const materials: MaterialKey[] = [];
+    let silhouetteHeight = 0;
+    for (const part of source.parts) {
+      if (!materials.includes(part.key)) materials.push(part.key);
+      silhouetteHeight = Math.max(silhouetteHeight, part.y + part.h);
+      const cx = source.x + part.x * cos + part.z * sin;
+      const cz = source.z - part.x * sin + part.z * cos;
+      const cy = CLUSTER_FLOOR + part.y + part.h / 2;
+      builder.orientedBox(part.key, [cx, cy, cz], [part.w, part.h, part.d], right, [0, 1, 0], forward);
+    }
+    figures.push({
+      id: source.id,
+      reason: source.reason,
+      x: source.x,
+      z: source.z,
+      yaw: source.yaw,
+      height: source.height,
+      pose: source.pose,
+      x0: rect.x0,
+      z0: rect.z0,
+      x1: rect.x1,
+      z1: rect.z1,
+      boxCount: source.parts.length,
+      silhouetteHeight,
+      materials,
+      ...(source.host === undefined ? {} : { host: source.host }),
+    });
+  }
+
+  return { clusters, figures, meshes: bakeMeshes(builder, { x: 0, z: 0, yaw: 0 }) };
 }
 
 /** Public-life clusters with their footprints, for the scene and its tests. */
 export function dressingClusters(plan: PlacePlan): DressingCluster[] {
   return buildDressing(plan).clusters;
+}
+
+/** Static human silhouettes with their footprints and material keys. */
+export function dressingFigures(plan: PlacePlan): DressingFigure[] {
+  return buildDressing(plan).figures;
 }
 
 /**
