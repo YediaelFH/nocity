@@ -125,6 +125,36 @@ function triangleInRect(triangle: TrianglePlan, rect: Rect): boolean {
   );
 }
 
+/**
+ * Segment/triangle intersection with a small end tolerance, used to prove an
+ * authored sightline is free of outer-context geometry.
+ */
+function segmentHitsTriangle(start: Point3, end: Point3, triangle: TrianglePlan): boolean {
+  const e1 = { x: triangle.bx - triangle.ax, y: triangle.by - triangle.ay, z: triangle.bz - triangle.az };
+  const e2 = { x: triangle.cx - triangle.ax, y: triangle.cy - triangle.ay, z: triangle.cz - triangle.az };
+  const dir = { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
+  const h = {
+    x: dir.y * e2.z - dir.z * e2.y,
+    y: dir.z * e2.x - dir.x * e2.z,
+    z: dir.x * e2.y - dir.y * e2.x,
+  };
+  const det = e1.x * h.x + e1.y * h.y + e1.z * h.z;
+  if (Math.abs(det) < 1e-9) return false;
+  const inv = 1 / det;
+  const s = { x: start.x - triangle.ax, y: start.y - triangle.ay, z: start.z - triangle.az };
+  const u = (s.x * h.x + s.y * h.y + s.z * h.z) * inv;
+  if (u < -1e-9 || u > 1 + 1e-9) return false;
+  const q = {
+    x: s.y * e1.z - s.z * e1.y,
+    y: s.z * e1.x - s.x * e1.z,
+    z: s.x * e1.y - s.y * e1.x,
+  };
+  const v = (dir.x * q.x + dir.y * q.y + dir.z * q.z) * inv;
+  if (v < -1e-9 || u + v > 1 + 1e-9) return false;
+  const t = (e2.x * q.x + e2.y * q.y + e2.z * q.z) * inv;
+  return t > 1e-6 && t < 1 - 1e-6;
+}
+
 function overlaps(a: Rect, b: Rect, epsilon = 0): boolean {
   return a.x0 < b.x1 - epsilon && a.x1 > b.x0 + epsilon && a.z0 < b.z1 - epsilon && a.z1 > b.z0 + epsilon;
 }
@@ -458,6 +488,50 @@ describe('composeOuterDistrict', () => {
     }
     expect(coverage[0]!.x0).toBeLessThanOrEqual(bounds.x0 - 22 + 1e-6);
     expect(coverage[coverage.length - 1]!.x1).toBeGreaterThanOrEqual(bounds.x0 - 1e-6);
+  });
+
+  it('opens the west outlet past an offset corner instead of a wall on the axis', () => {
+    const plan = COMPOSED.plan;
+    const bounds = plan.bounds;
+    const blocks = outerFootprints(plan);
+    // The two west planes are the only outer footprints west of the bounds;
+    // the farther one is the quiet back row that used to close the outlet.
+    const farFront = Math.min(...blocks.filter((block) => block.x1 < bounds.x0).map((block) => block.x1));
+    const westFar = blocks.filter((block) => Math.abs(block.x1 - farFront) < 1e-6);
+    expect(westFar.length).toBeGreaterThan(0);
+
+    // No far-row mass stands in the outlet throat on the street axis: the old
+    // 8 m block covered the whole opening, including this z band.
+    const throat: Rect = { x0: farFront - 7, x1: farFront, z0: 4.3, z1: 9.5 };
+    expect(westFar.some((block) => overlaps(block, throat))).toBe(false);
+
+    // A lower, quieter corner mass remains just north of the centreline, so the
+    // back row still frames the route instead of becoming a hole.
+    const quiet = westFar.filter((block) => block.z0 >= -0.5 && block.z1 <= 4.2);
+    expect(quiet.length).toBeGreaterThan(0);
+
+    // That corner stays subordinate to its neighbours and the near row.
+    const tris = planTriangles(COMPOSED.meshes);
+    for (const block of quiet) {
+      const inside = tris.filter((triangle) => triangleInRect(triangle, block));
+      expect(inside.length).toBeGreaterThan(0);
+      const top = Math.max(...inside.map((triangle) => Math.max(triangle.ay, triangle.by, triangle.cy)));
+      expect(top).toBeLessThan(9);
+    }
+
+    // Direct sightline fixture: from the unchanged Street eye, the carriageway
+    // centre-south half stays clear of every outer-context triangle to the
+    // backdrop. The ray starts in the composition's local space (the scene
+    // lifts these meshes by `PLATE`).
+    const eye = eyeFor(plan, 'street');
+    const origin: Point3 = { x: eye.x, y: eye.y - PLATE, z: eye.z };
+    for (const z of [4.5, 5.1, 5.7, 6.3]) {
+      for (const y of [2.2, 3.0, 3.8]) {
+        const target: Point3 = { x: -84, y: y - PLATE, z };
+        const hits = tris.filter((triangle) => segmentHitsTriangle(origin, target, triangle));
+        expect(hits).toHaveLength(0);
+      }
+    }
   });
 
   it('leaves the west outlet plain when the authored seam cannot carry a join', () => {
