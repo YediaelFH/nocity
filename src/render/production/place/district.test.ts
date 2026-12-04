@@ -342,7 +342,9 @@ describe('buildPlacePlan', () => {
     const corridor = { x0: 15.65, x1: 23.35 };
     expect(plan.canal.points.length).toBeGreaterThanOrEqual(6);
     expect(plan.canal.widths).toHaveLength(plan.canal.points.length - 1);
-    expect(plan.canal.waterY).toBeLessThan(0);
+    // Sunken channel: the plan level must clear a real quay wall depth, not a
+    // puddle flush with the paving.
+    expect(plan.canal.waterY).toBeLessThan(-1.0);
 
     // Water, banks and coping stay inside the proven corridor.
     for (let i = 0; i < plan.canal.points.length; i++) {

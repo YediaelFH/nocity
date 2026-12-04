@@ -21,8 +21,11 @@ import type { Vec3 } from '../buildings/contract';
 import type { BuiltMesh, MaterialKey, PlacePlan } from '../contract';
 import { PLATE } from '../../layout';
 
-/** Water surface stays above the scene apron and below the paving. */
-const WATER_FLOOR = PLATE - 0.12;
+/**
+ * Lowest water plane the plan may request: a sunken channel whose quay wall
+ * still clears the scene apron. The plan's own level is honoured above this.
+ */
+const WATER_FLOOR = PLATE - 1.35;
 /** Top of the stone bank, a low quay edge above the promenade. */
 const BANK_TOP = PLATE + 0.12;
 const DECK_THICKNESS = 0.08;

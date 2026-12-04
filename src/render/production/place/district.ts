@@ -51,7 +51,7 @@ type PavingKind = PlaceGroundPlan['patches'][number]['kind'];
 type FeatureSeed = PlaceGroundPlan['features'][number];
 
 /** Clamp the canal corridor used by `src/render/place/ground.ts`. */
-const CANAL = { corridorX0: 15.65, corridorX1: 23.35, centreX: 19.9, width: 3.2, bankWidth: 0.9, waterY: -0.25 } as const;
+const CANAL = { corridorX0: 15.65, corridorX1: 23.35, centreX: 19.9, width: 3.2, bankWidth: 0.9, waterY: -1.15 } as const;
 
 const BOUNDS = { x0: -46, z0: -34, x1: 44, z1: 15 } as const;
 
@@ -418,7 +418,9 @@ const bridgeAt = (z: number): number => canalDistanceAtZ(CANAL_POINTS, z) / CANA
 const CANAL_PLAN: PlaceCanalPlan = {
   points: CANAL_POINTS.map((point) => ({ ...point })),
   widths: [3.2, 3.2, 3.2, 3.2, 3.2, 3.2],
-  waterY: -0.25,
+  // Sunken channel: the water plane sits ~1.27 m below the paving so the stone
+  // quay wall and the bridge arches read as real vertical relief.
+  waterY: -1.15,
   bankWidth: 0.9,
   promenadeWidth: 1.75,
   bridges: [

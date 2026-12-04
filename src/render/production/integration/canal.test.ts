@@ -12,9 +12,9 @@ import type { BuiltMesh } from '../contract';
 import { PLATE } from '../../layout';
 import { buildPlacePlan } from '../place/district';
 import { buildProductionGround } from '../place/ground';
-import { buildCanal, buildRailway, canalBridgeFrame } from './canal';
+import { buildCanal, buildRailway, canalBridgeFrame, canalSections } from './canal';
 
-const WATER_Y = PLATE - 0.12;
+const WATER_Y = buildPlacePlan().canal.waterY;
 const MIN_OPENING = 0.15;
 /** Mirrors the builder's ramp length; the join height is checked independently. */
 const RAMP_LENGTH = 1;
@@ -24,11 +24,13 @@ const DECK_THICKNESS = 0.08;
 /** Central share of the channel width that must stay open beneath a deck. */
 const CENTRAL_FRACTION = 0.7;
 /**
- * Pinned fingerprint of the water meshes captured before the bridge-geometry
- * change: a byte-identical water ribbon proves only crossing geometry moved.
+ * Pinned fingerprint of the water meshes for the sunken-channel build. The
+ * previous fingerprint pinned a plane flush with the paving; the water level is
+ * intentionally lowered (plan waterY -1.15) so the quay wall and the bridge
+ * arches have real vertical relief, which changes these bytes.
  */
-const PREVIOUS_WATER_BYTES = 2932;
-const PREVIOUS_WATER_HASH = 'b6b4c3dea58bed1c';
+const SUNKEN_WATER_BYTES = 3076;
+const SUNKEN_WATER_HASH = 'a296e66e37442bcc';
 
 interface Triangle {
   ax: number;
@@ -352,6 +354,70 @@ describe('buildCanal emitted geometry', () => {
     }
   });
 
+  it('sinks the water to the plan level behind a stone quay wall on both banks', () => {
+    const plan = buildPlacePlan();
+    const out = buildCanal(plan);
+
+    // The water plane sits on the planned level and below the paving, not flush
+    // with it.
+    expect(plan.canal.waterY).toBeLessThan(PLATE - 1);
+    for (const mesh of out.water) {
+      for (let i = 1; i < mesh.positions.length; i += 3) {
+        expect(mesh.positions[i]).toBeCloseTo(plan.canal.waterY, 9);
+      }
+    }
+
+    // Interior station clear of both deck planes and the channel ends: the stone
+    // quay wall face runs from the water up to the bank coping on both sides.
+    const sections = canalSections(plan);
+    const station = sections[3]!;
+    const vertices = new Set<string>();
+    for (const mesh of out.stone) {
+      for (let i = 0; i < mesh.positions.length; i += 3) {
+        vertices.add(
+          `${mesh.positions[i]!.toFixed(6)},${mesh.positions[i + 1]!.toFixed(6)},${mesh.positions[i + 2]!.toFixed(6)}`,
+        );
+      }
+    }
+    const BANK_TOP = PLATE + 0.12;
+    const hasVertex = (distance: number, y: number): boolean => {
+      const scale = distance * station.miter;
+      const x = station.x + station.nx * scale;
+      const z = station.z + station.nz * scale;
+      return vertices.has(`${x.toFixed(6)},${y.toFixed(6)},${z.toFixed(6)}`);
+    };
+    for (const side of [-1, 1] as const) {
+      expect(hasVertex(side * station.half, plan.canal.waterY)).toBe(true);
+      expect(hasVertex(side * station.half, BANK_TOP)).toBe(true);
+    }
+  });
+
+  it('raises a readable stone arch over the lowered water at both bridges', () => {
+    const plan = buildPlacePlan();
+    const out = buildCanal(plan);
+    const asphalt = triangles(out.stone.filter((mesh) => mesh.material === 'asphalt'));
+    expect(asphalt.length).toBeGreaterThan(0);
+    for (const bridge of plan.canal.bridges) {
+      const frame = canalBridgeFrame(plan, bridge)!;
+      for (const face of [-1, 1] as const) {
+        const portal = face * (bridge.width / 2);
+        const panel = asphalt.filter((triangle) => {
+          const alongs = [
+            alongOf(frame, triangle.ax, triangle.az),
+            alongOf(frame, triangle.bx, triangle.bz),
+            alongOf(frame, triangle.cx, triangle.cz),
+          ];
+          return alongs.every((along) => Math.abs(along - portal) < 1e-6);
+        });
+        expect(panel.length).toBeGreaterThanOrEqual(2);
+        const ys = panel.flatMap((triangle) => [triangle.ay, triangle.by, triangle.cy]);
+        expect(Math.min(...ys)).toBeCloseTo(plan.canal.waterY, 6);
+        // The arch crown clears the water by at least 0.9 m.
+        expect(Math.max(...ys) - plan.canal.waterY).toBeGreaterThanOrEqual(0.9);
+      }
+    }
+  });
+
   it('keeps every emitted stone and water vertex normal on its geometric face', () => {
     const plan = buildPlacePlan();
     const out = buildCanal(plan);
@@ -596,15 +662,15 @@ describe('buildCanal emitted geometry', () => {
     }
   });
 
-  it('leaves the water meshes byte-identical to the pre-bridge-change build', () => {
+  it('keeps the sunken water ribbon byte-identical to the pinned build', () => {
     const water = buildCanal(buildPlacePlan()).water;
     expect(water).toHaveLength(1);
     expect(water[0]!.material).toBe('water');
     expect(water[0]!.positions).toHaveLength(108);
     expect(water[0]!.indices).toHaveLength(36);
     const bytes = JSON.stringify(water);
-    expect(bytes.length).toBe(PREVIOUS_WATER_BYTES);
-    expect(stableHash(bytes)).toBe(PREVIOUS_WATER_HASH);
+    expect(bytes.length).toBe(SUNKEN_WATER_BYTES);
+    expect(stableHash(bytes)).toBe(SUNKEN_WATER_HASH);
   });
 
   it('is deterministic for the same plan', () => {
