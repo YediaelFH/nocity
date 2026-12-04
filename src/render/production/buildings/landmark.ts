@@ -18,6 +18,8 @@
  * bakes it into world-space `BuiltMesh` records with the normal `localPose`.
  */
 
+import type { ProtectedVolume } from '../../cameraClearance';
+import type { BuiltMesh } from '../contract';
 import type { BuildingSpec, BuiltBuilding, KitBuilder, KitContext, MaterialKey, UV, Vec3 } from './contract';
 import { entranceLocal, localPose } from './contract';
 import { bakeMeshes, MeshBuilder } from './kit';
@@ -900,5 +902,104 @@ export function buildLandmark(spec: BuildingSpec = LANDMARK_SPEC): BuiltBuilding
     meshes: bakeMeshes(builder, localPose(spec)),
     palette: spec.palette,
     accent: spec.accent,
+  };
+}
+
+/** A world-centred tower build plus the world camera volume that contains it. */
+export interface PlacedLandmark {
+  /** Smooth world-space meshes with `groundY` already baked in; add no scene lift. */
+  readonly built: BuiltBuilding;
+  /** World AABB of the final rotated mesh, including overhangs and the same lift. */
+  readonly protectedVolume: ProtectedVolume;
+}
+
+interface TowerFrame {
+  /** Front-plane origin in world space; the kit's local `(0, 0)` maps here. */
+  readonly origin: { readonly x: number; readonly z: number };
+  /** Spec rewritten into kit-local terms: `x/z` at the front plane, local width/depth. */
+  readonly spec: BuildingSpec;
+}
+
+/**
+ * Translate a world-footprint-centred spec into the kit's front-plane frame.
+ *
+ * `BuildingSpec.width/depth` are world x/z extents, so an east/west facing swaps
+ * them into the kit's local frontage/depth axes. The front-plane origin is half
+ * the *local* depth from the world centre along the facing normal, which keeps
+ * `spec.entrance` as an explicit world point on the front face. The 1.2 m floor
+ * mirrors the geometry builder's own footprint clamp so the reported front
+ * plane cannot drift away from the rendered walls on unsupported tiny specs.
+ */
+function towerFrame(spec: BuildingSpec): TowerFrame {
+  const lateral = spec.facing === 0 || spec.facing === 2;
+  const width = Math.max(1.2, lateral ? spec.width : spec.depth);
+  const depth = Math.max(1.2, lateral ? spec.depth : spec.width);
+  const rad = (localPose(spec).yaw * Math.PI) / 180;
+  const origin = {
+    x: spec.x + (depth / 2) * Math.sin(rad),
+    z: spec.z + (depth / 2) * Math.cos(rad),
+  };
+  return {
+    origin,
+    spec: { ...spec, x: origin.x, z: origin.z, width, depth },
+  };
+}
+
+/** World AABB of every baked mesh vertex; a degenerate point if nothing was emitted. */
+function enclosedVolume(id: string, meshes: readonly BuiltMesh[], fallback: Vec3): ProtectedVolume {
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let minZ = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  let maxZ = Number.NEGATIVE_INFINITY;
+  for (const mesh of meshes) {
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      const y = mesh.positions[i + 1]!;
+      const z = mesh.positions[i + 2]!;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      minZ = Math.min(minZ, z);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+      maxZ = Math.max(maxZ, z);
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    return {
+      id,
+      min: { x: fallback[0], y: fallback[1], z: fallback[2] },
+      max: { x: fallback[0], y: fallback[1], z: fallback[2] },
+    };
+  }
+  return { id, min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
+}
+
+/**
+ * Build the authored tower from a world-footprint-centred `BuildingSpec`.
+ *
+ * Unlike `buildLandmark`, `spec.x/z` are the footprint centre, as the place plan
+ * publishes them. The returned meshes are already at `groundY` (the scene's
+ * plate lift) and the protected volume is the exact world AABB of the rotated
+ * final mesh, so a camera registration does not need `collectProtectedVolumes`
+ * (which cannot see mesh overhangs or the vertical lift).
+ */
+export function buildPlacedLandmark(spec: BuildingSpec, groundY: number): PlacedLandmark {
+  const frame = towerFrame(spec);
+  const builder = new MeshBuilder();
+  // Build local, then apply the plate lift once in the bake pose. The bake is
+  // the single vertical-placement seam for this API, so every vertex shifts by
+  // exactly `groundY` and the caller adds no scene transform.
+  buildLandmarkGeometry(frame.spec, { builder, groundY: 0 });
+  const built: BuiltBuilding = {
+    id: spec.id,
+    meshes: bakeMeshes(builder, { ...localPose(frame.spec), groundY }),
+    palette: spec.palette,
+    accent: spec.accent,
+  };
+  return {
+    built,
+    protectedVolume: enclosedVolume(spec.id, built.meshes ?? [], [frame.origin.x, groundY, frame.origin.z]),
   };
 }
