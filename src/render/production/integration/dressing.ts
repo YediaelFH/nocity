@@ -1,0 +1,605 @@
+/**
+ * Deterministic public-life and planting dressing for the flagged production
+ * district.
+ *
+ * The composed plan. This module never moves a room, entrance, crossing or
+ * building; it publishes two bounded, pure datasets that the scene can render:
+ *
+ * - `dressingCanopies()` replaces the repeated street-tree rhythm with a small,
+ *   varied canopy set at the overview frame edges, the plaza/canal accents and
+ *   the south garden. Tall canopies stay out of the frontage sightline band,
+ *   away from entrances, water/banks, crossings, reserved sites, building
+ *   footprints and the tower approach; shrubs keep the important openings low.
+ * - `buildDressingMeshes()` adds four human-scale public-life clusters (café
+ *   terrace, fountain pocket, canal promenade, south garden) using only the
+ *   shared C2 material keys. Geometry stays inside the plan bounds, clear of
+ *   water, sites, crossings and the tower approach, and leaves a 1.6 m
+ *   circulation strip in front of every frontage face.
+ *
+ * Everything is data-derived and table-explicit: no PlayCanvas, no DOM, no
+ * clock and no randomness, so two calls always return deeply equal results.
+ * `DRESSING_BUDGETS` records the numeric caps the module and its tests enforce.
+ */
+import { PLATE } from '../../layout';
+import { bakeMeshes, MeshBuilder } from '../buildings/kit';
+import type { Vec3 } from '../buildings/contract';
+import type { BuildingSpec, BuiltMesh, MaterialKey, PlacePlan } from '../contract';
+
+export type CanopyKind = 'tree' | 'blossom' | 'shrub';
+
+/** One canopy the scene can turn into trunk + crown geometry. */
+export interface CanopyPlacement {
+  id: string;
+  x: number;
+  z: number;
+  /** Crown yaw in degrees; a stable value so the silhouette does not spin. */
+  yaw: number;
+  /** Total canopy height in metres, measured from the plate. */
+  height: number;
+  kind: CanopyKind;
+}
+
+export type DressingReason = 'cafe-terrace' | 'fountain-pocket' | 'canal-promenade' | 'south-garden';
+
+/** One public-life cluster, with its plan-view footprint for clearance checks. */
+export interface DressingCluster {
+  id: string;
+  reason: DressingReason;
+  /** Cluster origin in world space. */
+  x: number;
+  z: number;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+/**
+ * Numeric caps enforced by this module and cited by the scene/review.
+ *
+ * - `canopyLimit` stops the canopy table growing without a review.
+ * - `canopySpacing` is the minimum centre distance between any two canopies.
+ * - tall canopies (`tree`/`blossom`) use `tallCanopyMin`..`tallCanopyMax`;
+ *   shrubs stay at or below `lowCanopyMax`.
+ * - entrance/approach/focus clearances are the same guards the tests assert.
+ * - clusters and triangles bound the public-life geometry.
+ * - `circulation` is the clear strip kept between furniture and a frontage.
+ */
+export const DRESSING_BUDGETS = {
+  canopyLimit: 16,
+  canopySpacing: 1.2,
+  tallCanopyMin: 3.0,
+  tallCanopyMax: 6.5,
+  lowCanopyMax: 2.6,
+  entranceClearance: 2.0,
+  approachPad: 0.8,
+  focusPad: 1.0,
+  clusterLimit: 6,
+  triangleLimit: 6000,
+  circulation: 1.6,
+} as const;
+
+const EPS = 1e-9;
+
+/** The frontage sightline band from the design: keep it low and open. */
+const SIGHTLINE_BAND = { x0: -29, z0: 0, x1: 13, z1: 5.0 } as const;
+
+/** Extra plan-view margin kept from water, crossings, sites and footprints. */
+const STRUCTURE_MARGIN = 0.6;
+
+interface Rect {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+interface Point {
+  x: number;
+  z: number;
+}
+
+interface CanalSegment {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  half: number;
+}
+
+function insideRect(rect: Rect, x: number, z: number, pad = 0): boolean {
+  return x >= rect.x0 - pad && x <= rect.x1 + pad && z >= rect.z0 - pad && z <= rect.z1 + pad;
+}
+
+function rectsOverlap(a: Rect, b: Rect, pad = 0): boolean {
+  return a.x0 < b.x1 + pad && a.x1 > b.x0 - pad && a.z0 < b.z1 + pad && a.z1 > b.z0 - pad;
+}
+
+function buildingRect(spec: BuildingSpec): Rect {
+  return {
+    x0: spec.x - spec.width / 2,
+    z0: spec.z - spec.depth / 2,
+    x1: spec.x + spec.width / 2,
+    z1: spec.z + spec.depth / 2,
+  };
+}
+
+/** Entrance anchor, else the centre of the front face for the building facing. */
+function frontFaceCentre(spec: BuildingSpec): Point {
+  if (spec.entrance) return { x: spec.entrance.x, z: spec.entrance.z };
+  switch (spec.facing) {
+    case 0:
+      return { x: spec.x, z: spec.z - spec.depth / 2 };
+    case 1:
+      return { x: spec.x + spec.width / 2, z: spec.z };
+    case 3:
+      return { x: spec.x - spec.width / 2, z: spec.z };
+    case 2:
+    default:
+      return { x: spec.x, z: spec.z + spec.depth / 2 };
+  }
+}
+
+function approachRect(plan: PlacePlan): Rect | null {
+  const patch = plan.ground.patches.find((candidate) => candidate.id === 'tower-approach');
+  if (patch) return { x0: patch.x0, z0: patch.z0, x1: patch.x1, z1: patch.z1 };
+  const street = plan.streets.find((candidate) => candidate.id === 'street-tower-approach');
+  if (street) return { x0: street.x0, z0: street.z0, x1: street.x1, z1: street.z1 };
+  return null;
+}
+
+function canalSegments(plan: PlacePlan): CanalSegment[] {
+  const fallback = plan.canal.widths[0] ?? 3.2;
+  const out: CanalSegment[] = [];
+  for (let i = 0; i + 1 < plan.canal.points.length; i++) {
+    const a = plan.canal.points[i]!;
+    const b = plan.canal.points[i + 1]!;
+    out.push({
+      ax: a.x,
+      az: a.z,
+      bx: b.x,
+      bz: b.z,
+      half: (plan.canal.widths[i] ?? fallback) / 2,
+    });
+  }
+  return out;
+}
+
+function pointSegmentDistance(px: number, pz: number, segment: CanalSegment): number {
+  const vx = segment.bx - segment.ax;
+  const vz = segment.bz - segment.az;
+  const lengthSq = vx * vx + vz * vz;
+  const t = lengthSq > 0 ? Math.min(1, Math.max(0, ((px - segment.ax) * vx + (pz - segment.az) * vz) / lengthSq)) : 0;
+  return Math.hypot(px - (segment.ax + vx * t), pz - (segment.az + vz * t));
+}
+
+function pointRectDistance(px: number, pz: number, rect: Rect): number {
+  const dx = Math.max(rect.x0 - px, 0, px - rect.x1);
+  const dz = Math.max(rect.z0 - pz, 0, pz - rect.z1);
+  return Math.hypot(dx, dz);
+}
+
+/**
+ * Liang–Barsky clip of a segment against an axis-aligned rect. True when any
+ * part of the segment lies inside the rect, including an endpoint on an edge.
+ */
+function segmentHitsRect(segment: CanalSegment, rect: Rect): boolean {
+  const dx = segment.bx - segment.ax;
+  const dz = segment.bz - segment.az;
+  let t0 = 0;
+  let t1 = 1;
+  const checks: readonly [number, number][] = [
+    [-dx, segment.ax - rect.x0],
+    [dx, rect.x1 - segment.ax],
+    [-dz, segment.az - rect.z0],
+    [dz, rect.z1 - segment.az],
+  ];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < EPS) {
+      if (q < 0) return false;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+  }
+  return true;
+}
+
+/** Shortest plan-view distance between a canal segment and a rect. */
+function segmentRectGap(segment: CanalSegment, rect: Rect): number {
+  if (segmentHitsRect(segment, rect)) return 0;
+  let best = Math.min(pointRectDistance(segment.ax, segment.az, rect), pointRectDistance(segment.bx, segment.bz, rect));
+  const corners: readonly Point[] = [
+    { x: rect.x0, z: rect.z0 },
+    { x: rect.x1, z: rect.z0 },
+    { x: rect.x1, z: rect.z1 },
+    { x: rect.x0, z: rect.z1 },
+  ];
+  for (const corner of corners) {
+    best = Math.min(best, pointSegmentDistance(corner.x, corner.z, segment));
+  }
+  return best;
+}
+
+/**
+ * Explicit canopy table. Positions are grouped by the role the overview needs:
+ * a west/south frame, plaza and canal accents, and a deterministic spread of
+ * low shrubs along the frontage. The plan-derived guard below still runs on
+ * every entry, so a future plan shift cannot silently plant a tree in a room.
+ */
+const CANOPY_TABLE: readonly CanopyPlacement[] = [
+  // Overview frame: far-west edge and the south garden silhouette band.
+  { id: 'canopy-west-frame', kind: 'tree', x: -38.5, z: 7.6, height: 5.4, yaw: 160 },
+  { id: 'canopy-garden-west', kind: 'tree', x: -31.0, z: 12.6, height: 5.6, yaw: 20 },
+  { id: 'canopy-garden-blossom', kind: 'blossom', x: -27.8, z: 14.5, height: 3.8, yaw: 300 },
+  { id: 'canopy-garden-mid', kind: 'blossom', x: -22.4, z: 13.9, height: 4.6, yaw: 200 },
+  { id: 'canopy-garden-east', kind: 'tree', x: -12.9, z: 14.4, height: 6.2, yaw: 130 },
+  // Plaza and canal accents, clear of both crossings and the water edge.
+  { id: 'canopy-plaza-east', kind: 'blossom', x: 12.9, z: 7.6, height: 4.4, yaw: 250 },
+  { id: 'canopy-canal-terrace', kind: 'tree', x: 16.6, z: 9.0, height: 5.0, yaw: 90 },
+  { id: 'canopy-canal-north', kind: 'tree', x: 16.8, z: -9.5, height: 4.0, yaw: 310 },
+  // Low planting on the café/inn/arcade frontage: never a tall green wall.
+  { id: 'shrub-cafe-east', kind: 'shrub', x: 4.6, z: 2.0, height: 1.4, yaw: 10 },
+  { id: 'shrub-cafe-west', kind: 'shrub', x: -4.6, z: 2.1, height: 1.7, yaw: 95 },
+  { id: 'shrub-inn', kind: 'shrub', x: -7.4, z: 2.45, height: 1.2, yaw: 170 },
+  { id: 'shrub-arcade', kind: 'shrub', x: -18.4, z: 2.6, height: 1.6, yaw: 265 },
+  { id: 'shrub-apartment', kind: 'shrub', x: -30.6, z: 2.3, height: 1.5, yaw: 35 },
+  { id: 'shrub-pocket', kind: 'shrub', x: 11.9, z: 2.0, height: 1.6, yaw: 250 },
+];
+
+interface CanopyGuards {
+  sites: Rect[];
+  footprints: Rect[];
+  entries: Point[];
+  focuses: { x: number; z: number; radius: number }[];
+  water: CanalSegment[];
+  bankWidth: number;
+  crossings: Rect[];
+  approach: Rect | null;
+}
+
+function canopyGuards(plan: PlacePlan): CanopyGuards {
+  return {
+    sites: plan.sites.map((site) => ({ x0: site.x0, z0: site.z0, x1: site.x1, z1: site.z1 })),
+    footprints: [...plan.buildings, ...plan.background].map(buildingRect),
+    entries: [...plan.buildings, ...plan.background].map(frontFaceCentre),
+    focuses: plan.publicSpaces.filter((space) => space.focus !== undefined).map((space) => ({ ...space.focus! })),
+    water: canalSegments(plan),
+    bankWidth: plan.canal.bankWidth,
+    crossings: plan.ground.crossings.map((crossing) => ({
+      x0: crossing.x0,
+      z0: crossing.z0,
+      x1: crossing.x1,
+      z1: crossing.z1,
+    })),
+    approach: approachRect(plan),
+  };
+}
+
+function canopyFits(plan: PlacePlan, candidate: CanopyPlacement, guards: CanopyGuards): boolean {
+  const { x, z, height } = candidate;
+  if (!insideRect(plan.bounds, x, z)) return false;
+  if (guards.approach && insideRect(guards.approach, x, z, DRESSING_BUDGETS.approachPad)) return false;
+
+  // Water, banks and both crossings stay completely clear.
+  for (const segment of guards.water) {
+    if (pointSegmentDistance(x, z, segment) <= segment.half + guards.bankWidth + STRUCTURE_MARGIN) {
+      return false;
+    }
+  }
+  for (const crossing of guards.crossings) {
+    if (insideRect(crossing, x, z, STRUCTURE_MARGIN)) return false;
+  }
+
+  // Reserved sites and building footprints are never planted.
+  for (const site of guards.sites) {
+    if (insideRect(site, x, z, STRUCTURE_MARGIN)) return false;
+  }
+  for (const footprint of guards.footprints) {
+    if (insideRect(footprint, x, z, STRUCTURE_MARGIN)) return false;
+  }
+
+  // The frontage sightline band and every room focus only take low planting.
+  if (insideRect(SIGHTLINE_BAND, x, z) && height > DRESSING_BUDGETS.lowCanopyMax + EPS) return false;
+  for (const focus of guards.focuses) {
+    if (
+      Math.hypot(x - focus.x, z - focus.z) <= focus.radius + DRESSING_BUDGETS.focusPad + EPS &&
+      height > DRESSING_BUDGETS.lowCanopyMax + EPS
+    ) {
+      return false;
+    }
+  }
+
+  // No canopy crowds an entrance or a frontage face centre.
+  for (const entry of guards.entries) {
+    if (Math.hypot(x - entry.x, z - entry.z) < DRESSING_BUDGETS.entranceClearance - EPS) return false;
+  }
+  return true;
+}
+
+/**
+ * Bounded, plan-filtered canopy list.
+ *
+ * Deterministic by construction: the table fixes order and values, and the
+ * guards only remove entries. Spacing is checked against already-kept canopies,
+ * so the result never has two crowns closer than 1.2 m.
+ */
+export function dressingCanopies(plan: PlacePlan): CanopyPlacement[] {
+  const guards = canopyGuards(plan);
+  const kept: CanopyPlacement[] = [];
+  for (const candidate of CANOPY_TABLE) {
+    if (kept.length >= DRESSING_BUDGETS.canopyLimit) break;
+    if (!canopyFits(plan, candidate, guards)) continue;
+    const tooClose = kept.some(
+      (other) => Math.hypot(candidate.x - other.x, candidate.z - other.z) < DRESSING_BUDGETS.canopySpacing - EPS,
+    );
+    if (tooClose) continue;
+    kept.push({ ...candidate });
+  }
+  return kept;
+}
+
+// ---------------------------------------------------------------------------
+// Public-life clusters
+// ---------------------------------------------------------------------------
+
+/** Furniture base sits just above the paving plate, never inside it. */
+const CLUSTER_FLOOR = PLATE + 0.02;
+
+interface Part {
+  key: MaterialKey;
+  /** Local x/z relative to the cluster origin. */
+  x: number;
+  z: number;
+  /** Local width (x), depth (z) and height. */
+  w: number;
+  d: number;
+  h: number;
+  /** Base height above the cluster floor. */
+  y: number;
+}
+
+function benchParts(x: number, z: number): Part[] {
+  return [
+    { key: 'timber', x, z, w: 1.55, d: 0.46, h: 0.06, y: 0.42 },
+    { key: 'timber', x, z: z - 0.2, w: 1.55, d: 0.06, h: 0.42, y: 0.47 },
+    { key: 'metal', x: x - 0.62, z, w: 0.06, d: 0.4, h: 0.42, y: 0 },
+    { key: 'metal', x: x + 0.62, z, w: 0.06, d: 0.4, h: 0.42, y: 0 },
+  ];
+}
+
+function chairParts(x: number, z: number, back: 1 | -1): Part[] {
+  return [
+    { key: 'timber', x, z, w: 0.4, d: 0.4, h: 0.05, y: 0.44 },
+    { key: 'timber', x, z: z + back * 0.2, w: 0.4, d: 0.05, h: 0.4, y: 0.49 },
+    { key: 'metal', x, z, w: 0.32, d: 0.32, h: 0.44, y: 0 },
+  ];
+}
+
+function cafeSetParts(x: number, z: number): Part[] {
+  return [
+    { key: 'timber', x, z, w: 0.82, d: 0.82, h: 0.06, y: 0.7 },
+    { key: 'metal', x, z, w: 0.06, d: 0.06, h: 0.7, y: 0 },
+    { key: 'metal', x, z, w: 0.42, d: 0.28, h: 0.04, y: 0.01 },
+    ...chairParts(x, z - 0.68, -1),
+    ...chairParts(x, z + 0.68, 1),
+  ];
+}
+
+/** Blank sandwich board: frame + two slate panels, no lettering or sign copy. */
+function chalkboardParts(x: number, z: number): Part[] {
+  return [
+    { key: 'roof', x, z: z - 0.12, w: 0.62, d: 0.035, h: 0.8, y: 0.12 },
+    { key: 'roof', x, z: z + 0.12, w: 0.62, d: 0.035, h: 0.8, y: 0.12 },
+    { key: 'timber', x, z, w: 0.66, d: 0.26, h: 0.06, y: 0.94 },
+    { key: 'timber', x, z, w: 0.7, d: 0.34, h: 0.05, y: 0 },
+  ];
+}
+
+function picnicTableParts(x: number, z: number): Part[] {
+  return [
+    { key: 'timber', x, z, w: 1.5, d: 0.7, h: 0.06, y: 0.68 },
+    { key: 'timber', x, z: z - 0.6, w: 1.5, d: 0.24, h: 0.05, y: 0.4 },
+    { key: 'timber', x, z: z + 0.6, w: 1.5, d: 0.24, h: 0.05, y: 0.4 },
+    { key: 'timber', x: x - 0.55, z, w: 0.08, d: 1.0, h: 0.68, y: 0 },
+    { key: 'timber', x: x + 0.55, z, w: 0.08, d: 1.0, h: 0.68, y: 0 },
+  ];
+}
+
+function planterParts(x: number, z: number, scale = 1): Part[] {
+  const s = scale;
+  return [
+    { key: 'stone', x, z, w: 0.8 * s, d: 0.8 * s, h: 0.46 * s, y: 0 },
+    { key: 'soil', x, z, w: 0.68 * s, d: 0.68 * s, h: 0.05, y: 0.46 * s },
+    { key: 'canopyDeep', x, z, w: 0.72 * s, d: 0.72 * s, h: 0.3 * s, y: 0.5 * s },
+    {
+      key: 'flowerWhite',
+      x: x - 0.18 * s,
+      z: z + 0.12 * s,
+      w: 0.12 * s,
+      d: 0.12 * s,
+      h: 0.1 * s,
+      y: 0.72 * s,
+    },
+    {
+      key: 'flowerWhite',
+      x: x + 0.16 * s,
+      z: z - 0.12 * s,
+      w: 0.1 * s,
+      d: 0.1 * s,
+      h: 0.09 * s,
+      y: 0.74 * s,
+    },
+  ];
+}
+
+interface ClusterSource {
+  id: string;
+  reason: DressingReason;
+  x: number;
+  z: number;
+  yaw: number;
+  parts: readonly Part[];
+}
+
+/**
+ * Four clusters, each attached to a real place:
+ *
+ * - the café's east frontage gets a table, two chairs, a blank board and two
+ *   planters, leaving the entrance approach on the west side open;
+ * - the corner-pocket fountain gets a bench row facing the water and planters
+ *   on the room's south edge;
+ * - the promenade gets a bench facing the canal and a planter beside the
+ *   existing promenade lamp;
+ * - the south garden gets a picnic table, a bench and two planters.
+ *
+ * No cluster touches a building, site, crossing, water or the tower approach.
+ */
+const CLUSTER_TABLE: readonly ClusterSource[] = [
+  {
+    id: 'dressing-cafe-terrace',
+    reason: 'cafe-terrace',
+    x: 2.75,
+    z: 2.7,
+    yaw: 0,
+    parts: [
+      ...cafeSetParts(-0.75, 0),
+      ...chalkboardParts(0.45, 0.1),
+      ...planterParts(-1.3, -0.55, 0.9),
+      ...planterParts(-1.35, 0.55, 0.75),
+    ],
+  },
+  {
+    id: 'dressing-fountain-pocket',
+    reason: 'fountain-pocket',
+    x: 9.7,
+    z: 7.3,
+    // Benches face north, toward the fountain.
+    yaw: 180,
+    parts: [
+      ...benchParts(-1.9, 0),
+      ...benchParts(1.9, 0),
+      ...planterParts(-2.8, 0.9, 0.9),
+      ...planterParts(2.8, 0.9, 0.9),
+    ],
+  },
+  {
+    id: 'dressing-canal-promenade',
+    reason: 'canal-promenade',
+    x: 17.3,
+    z: -4.5,
+    // The bench back sits west, so the seat faces the canal.
+    yaw: 90,
+    parts: [...benchParts(0, 0), ...planterParts(-1.2, -0.6, 0.9)],
+  },
+  {
+    id: 'dressing-south-garden',
+    reason: 'south-garden',
+    x: -28.6,
+    z: 11.9,
+    yaw: 0,
+    parts: [
+      ...picnicTableParts(0, 0),
+      ...benchParts(1.55, 0.3),
+      ...planterParts(-1.05, -1.0, 0.9),
+      ...planterParts(1.7, -1.05, 0.9),
+    ],
+  },
+];
+
+/** Plan-view footprint of a cluster source, independent of the mesh builder. */
+function clusterFootprint(source: ClusterSource): Rect {
+  const rad = (source.yaw * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  let x0 = Number.POSITIVE_INFINITY;
+  let z0 = Number.POSITIVE_INFINITY;
+  let x1 = Number.NEGATIVE_INFINITY;
+  let z1 = Number.NEGATIVE_INFINITY;
+  for (const part of source.parts) {
+    const cx = source.x + part.x * cos + part.z * sin;
+    const cz = source.z - part.x * sin + part.z * cos;
+    const hx = (Math.abs(part.w * cos) + Math.abs(part.d * sin)) / 2;
+    const hz = (Math.abs(part.w * sin) + Math.abs(part.d * cos)) / 2;
+    x0 = Math.min(x0, cx - hx);
+    z0 = Math.min(z0, cz - hz);
+    x1 = Math.max(x1, cx + hx);
+    z1 = Math.max(z1, cz + hz);
+  }
+  return { x0, z0, x1, z1 };
+}
+
+/** Plan-derived guard: a cluster may not overlap water, sites, fabric or route. */
+function clusterClear(plan: PlacePlan, rect: Rect): boolean {
+  if (!insideRect(plan.bounds, rect.x0, rect.z0) || !insideRect(plan.bounds, rect.x1, rect.z1)) return false;
+  for (const segment of canalSegments(plan)) {
+    if (segmentRectGap(segment, rect) <= segment.half + plan.canal.bankWidth) return false;
+  }
+  for (const crossing of plan.ground.crossings) {
+    if (rectsOverlap(rect, crossing)) return false;
+  }
+  for (const site of plan.sites) {
+    if (rectsOverlap(rect, site)) return false;
+  }
+  for (const spec of [...plan.buildings, ...plan.background]) {
+    if (rectsOverlap(rect, buildingRect(spec))) return false;
+  }
+  const approach = approachRect(plan);
+  if (approach && rectsOverlap(rect, approach)) return false;
+  return true;
+}
+
+interface DressingData {
+  clusters: DressingCluster[];
+  meshes: BuiltMesh[];
+}
+
+function buildDressing(plan: PlacePlan): DressingData {
+  const builder = new MeshBuilder();
+  const clusters: DressingCluster[] = [];
+  for (const source of CLUSTER_TABLE.slice(0, DRESSING_BUDGETS.clusterLimit)) {
+    const rect = clusterFootprint(source);
+    if (!clusterClear(plan, rect)) continue;
+    const rad = (source.yaw * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const right: Vec3 = [cos, 0, -sin];
+    const forward: Vec3 = [sin, 0, cos];
+    for (const part of source.parts) {
+      const cx = source.x + part.x * cos + part.z * sin;
+      const cz = source.z - part.x * sin + part.z * cos;
+      const cy = CLUSTER_FLOOR + part.y + part.h / 2;
+      builder.orientedBox(part.key, [cx, cy, cz], [part.w, part.h, part.d], right, [0, 1, 0], forward);
+    }
+    clusters.push({
+      id: source.id,
+      reason: source.reason,
+      x: source.x,
+      z: source.z,
+      x0: rect.x0,
+      z0: rect.z0,
+      x1: rect.x1,
+      z1: rect.z1,
+    });
+  }
+  return { clusters, meshes: bakeMeshes(builder, { x: 0, z: 0, yaw: 0 }) };
+}
+
+/** Public-life clusters with their footprints, for the scene and its tests. */
+export function dressingClusters(plan: PlacePlan): DressingCluster[] {
+  return buildDressing(plan).clusters;
+}
+
+/**
+ * Cluster geometry, grouped per shared C2 material key. The scene can merge
+ * these with its existing material entities; no new material is introduced.
+ */
+export function buildDressingMeshes(plan: PlacePlan): BuiltMesh[] {
+  return buildDressing(plan).meshes;
+}
