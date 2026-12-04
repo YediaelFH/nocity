@@ -2,13 +2,16 @@
  * Scene-level ground design on top of `production/place/ground.ts`.
  *
  * The composition builder owns the paving/kerb/drain meshes. This module adds
- * the designed rooms and street definition the district needs to read:
- * raised public-space discs with a stone kerb ring, curb lines along declared
- * streets, and two paving overlay bands so the ground is not one flat beige.
+ * the designed rooms and street definition the district needs to read. The
+ * rendered baseline keeps its raised public-space discs with a stone kerb ring,
+ * curb lines along every declared street, and two paving overlay bands. The
+ * composed preview plan opts into a plan-local treatment: no room discs, one
+ * paving-seated pocket fountain, and kerbs only on long lane edges.
  * Pure: `BuiltMesh[]` out, no PlayCanvas and no DOM.
  */
 import { bakeMeshes, MeshBuilder } from '../buildings/kit';
 import type { BuiltMesh, MaterialKey, PlacePlan } from '../contract';
+import { isInnerDistrictPlan } from '../place/district';
 
 export interface DesignGroundGroup {
   name: string;
@@ -81,6 +84,43 @@ function innerWall(
   }
 }
 
+interface FountainScale {
+  /** Base height of the stepped plinth. */
+  y: number;
+  plinth: number;
+  wall: number;
+  rim: number;
+  inner: number;
+  /** Inner radius of the upper rim ring; the baseline lip is slightly wider. */
+  lip: number;
+  basin: number;
+  water: number;
+}
+
+/** The original room-scale fountain used by the rendered baseline. */
+const LEGACY_FOUNTAIN: FountainScale = {
+  y: ROOM_Y,
+  plinth: 1.28,
+  wall: 1.02,
+  rim: 1.18,
+  inner: 0.78,
+  lip: 0.74,
+  basin: 0.78,
+  water: 0.76,
+};
+
+/** The smaller paving-seated fountain used by the composed inner district. */
+const INNER_FOUNTAIN: FountainScale = {
+  y: PLATE + 0.01,
+  plinth: 1.14,
+  wall: 0.92,
+  rim: 1.04,
+  inner: 0.72,
+  lip: 0.72,
+  basin: 0.72,
+  water: 0.7,
+};
+
 /**
  * A small tiered stone fountain with a broad seating rim, centred on the
  * supplied focus. Water uses the existing `water` role; stone uses the room's
@@ -91,23 +131,24 @@ function fountain(
   water: MeshBuilder,
   cx: number,
   cz: number,
+  scale: FountainScale,
 ): void {
   const sides = 32;
-  const y = ROOM_Y;
+  const { y } = scale;
 
   // Stepped plinth: reads as a place you can walk up to and sit on.
-  stone.cylinder('stone', cx, cz, y, y + 0.07, 1.28, 1.28, sides, true);
+  stone.cylinder('stone', cx, cz, y, y + 0.07, scale.plinth, scale.plinth, sides, true);
 
   // Basin outer wall, wide seating rim, and the underside of the overhang.
-  stone.cylinder('stone', cx, cz, y + 0.07, y + 0.4, 1.02, 1.02, sides, false);
-  stone.cylinder('stone', cx, cz, y + 0.4, y + 0.46, 1.18, 1.18, sides, false);
-  ring(stone, 'stone', cx, cz, y + 0.4, 1.02, 1.18, sides, false);
-  ring(stone, 'stone', cx, cz, y + 0.46, 0.74, 1.18, sides, true);
-  innerWall(stone, 'stone', cx, cz, y + 0.1, y + 0.46, 0.78, sides);
+  stone.cylinder('stone', cx, cz, y + 0.07, y + 0.4, scale.wall, scale.wall, sides, false);
+  stone.cylinder('stone', cx, cz, y + 0.4, y + 0.46, scale.rim, scale.rim, sides, false);
+  ring(stone, 'stone', cx, cz, y + 0.4, scale.wall, scale.rim, sides, false);
+  ring(stone, 'stone', cx, cz, y + 0.46, scale.lip, scale.rim, sides, true);
+  innerWall(stone, 'stone', cx, cz, y + 0.1, y + 0.46, scale.inner, sides);
 
   // Basin floor and a water surface just below the seat rim.
-  stone.cylinder('stone', cx, cz, y + 0.08, y + 0.09, 0.78, 0.78, sides, true);
-  water.cylinder('water', cx, cz, y + 0.1, y + 0.115, 0.76, 0.76, sides, true);
+  stone.cylinder('stone', cx, cz, y + 0.08, y + 0.09, scale.basin, scale.basin, sides, true);
+  water.cylinder('water', cx, cz, y + 0.1, y + 0.115, scale.water, scale.water, sides, true);
 
   // Central pedestal, lower bowl and upper bowl: the readable fountain stack.
   stone.cylinder('stone', cx, cz, y + 0.115, y + 0.72, 0.16, 0.16, 12, false);
@@ -122,8 +163,12 @@ function fountain(
   water.ellipsoid('water', [cx, y + 1.46, cz], [0.06, 0.025, 0.06], 10, 3, 0);
 }
 
-/** Raised rooms at each public-space focus, with a low stone kerb ring. */
-function rooms(plan: PlacePlan): {
+/**
+ * The rendered baseline rooms: a raised disc plus a low stone kerb at every
+ * public-space focus, an edge planter, and the original fountain in the one
+ * focal room. Kept unchanged for non-composed comparison plans.
+ */
+function legacyRooms(plan: PlacePlan): {
   room: BuiltMesh[];
   kerb: BuiltMesh[];
   fountainStone: BuiltMesh[];
@@ -144,7 +189,7 @@ function rooms(plan: PlacePlan): {
 
     if (space.id === FOUNTAIN_ROOM) {
       // Replace the generic offset planter with the room's one real focus.
-      fountain(fountainStone, water, cx, cz);
+      fountain(fountainStone, water, cx, cz, LEGACY_FOUNTAIN);
       continue;
     }
 
@@ -164,8 +209,32 @@ function rooms(plan: PlacePlan): {
   };
 }
 
+/**
+ * The composed corner-pocket fountain, seated directly on the paving. There is
+ * no raised room disc: the old 5 m stone cylinder dominated the foreground and
+ * read as a second route surface. The fountain's own stepped stone plinth is
+ * the focal treatment.
+ */
+function innerRooms(plan: PlacePlan): {
+  fountainStone: BuiltMesh[];
+  water: BuiltMesh[];
+} {
+  const fountainStone = new MeshBuilder();
+  const water = new MeshBuilder();
+  for (const space of plan.publicSpaces) {
+    if (space.id !== FOUNTAIN_ROOM) continue;
+    const cx = space.focus?.x ?? (space.x0 + space.x1) / 2;
+    const cz = space.focus?.z ?? (space.z0 + space.z1) / 2;
+    fountain(fountainStone, water, cx, cz, INNER_FOUNTAIN);
+  }
+  return {
+    fountainStone: bake(fountainStone),
+    water: bake(water),
+  };
+}
+
 /** Curb lines along every declared street boundary, and warm frontage strips. */
-function streets(plan: PlacePlan): { curb: BuiltMesh[]; warm: BuiltMesh[] } {
+function legacyStreets(plan: PlacePlan): { curb: BuiltMesh[]; warm: BuiltMesh[] } {
   const curb = new MeshBuilder();
   const warm = new MeshBuilder();
   for (const street of plan.streets) {
@@ -189,6 +258,53 @@ function streets(plan: PlacePlan): { curb: BuiltMesh[]; warm: BuiltMesh[] } {
     // pavement and gives the eye a band between sett and slab.
     if (street.kind === 'street' || street.kind === 'lane') {
       const depth = Math.min(2.4, rect.z1 - rect.z0);
+      warm.box('stone', [(rect.x0 + rect.x1) / 2, OVERLAY_Y, rect.z1 - depth / 2], [rect.x1 - rect.x0, 0.02, depth]);
+    }
+  }
+  return { curb: bake(curb), warm: bake(warm) };
+}
+
+/**
+ * Kerb lines along the long edges of the declared streets and lanes, plus a
+ * narrow warm frontage strip. Footways are deliberately not ringed: their
+ * outer edge stays flush with the public room so the room reads as connected.
+ * Lanes keep only their long edges, so an alley mouth never lays a transverse
+ * kerb across the footway it joins.
+ */
+function innerStreets(plan: PlacePlan): { curb: BuiltMesh[]; warm: BuiltMesh[] } {
+  const curb = new MeshBuilder();
+  const warm = new MeshBuilder();
+  for (const street of plan.streets) {
+    if (street.kind === 'sidewalk') continue;
+    const width = 0.12;
+    const height = 0.09;
+    const midY = PLATE + height / 2;
+    const rect = { x0: street.x0, z0: street.z0, x1: street.x1, z1: street.z1 };
+    const edge = (x0: number, z0: number, x1: number, z1: number): void => {
+      curb.box(
+        'stone',
+        [(x0 + x1) / 2, midY, (z0 + z1) / 2],
+        [Math.max(0.02, x1 - x0), height, Math.max(0.02, z1 - z0)],
+      );
+    };
+    const horizontal = rect.x1 - rect.x0 >= rect.z1 - rect.z0;
+    const edges =
+      street.kind === 'lane'
+        ? horizontal
+          ? (['north', 'south'] as const)
+          : (['west', 'east'] as const)
+        : (['north', 'south', 'west', 'east'] as const);
+    for (const direction of edges) {
+      if (direction === 'north') edge(rect.x0, rect.z0, rect.x1, rect.z0 + width);
+      else if (direction === 'south') edge(rect.x0, rect.z1 - width, rect.x1, rect.z1);
+      else if (direction === 'west') edge(rect.x0, rect.z0, rect.x0 + width, rect.z1);
+      else edge(rect.x1 - width, rect.z0, rect.x1, rect.z1);
+    }
+
+    // A narrow warm stone strip along the street's frontage keeps it distinct
+    // from the pavement without narrowing the carriageway.
+    if (street.kind === 'street' || street.kind === 'lane') {
+      const depth = Math.min(0.8, rect.z1 - rect.z0);
       warm.box('stone', [(rect.x0 + rect.x1) / 2, OVERLAY_Y, rect.z1 - depth / 2], [rect.x1 - rect.x0, 0.02, depth]);
     }
   }
@@ -232,10 +348,25 @@ function gardenPaths(plan: PlacePlan): BuiltMesh[] {
 
 /** All designed-ground groups, in a stable order. */
 export function buildDesignGround(plan: PlacePlan): DesignGroundGroup[] {
-  const { room, kerb, fountainStone, water } = rooms(plan);
-  const { curb, warm } = streets(plan);
   const cool = roomBands(plan);
   const paths = gardenPaths(plan);
+
+  if (isInnerDistrictPlan(plan)) {
+    const { fountainStone, water } = innerRooms(plan);
+    const { curb, warm } = innerStreets(plan);
+    const groups: DesignGroundGroup[] = [
+      { name: 'ground-fountain-stone', meshes: fountainStone, surface: 'stone' },
+      { name: 'ground-fountain-water', meshes: water, surface: 'water' },
+      { name: 'ground-street-curb', meshes: curb, surface: 'stone' },
+      { name: 'ground-warm-strip', meshes: warm, surface: 'warmJoints' },
+      { name: 'ground-garden-path', meshes: paths, surface: 'warmJoints' },
+      { name: 'ground-cool-band', meshes: cool, surface: 'coolJoints' },
+    ];
+    return groups.filter((group) => group.meshes.length > 0);
+  }
+
+  const { room, kerb, fountainStone, water } = legacyRooms(plan);
+  const { curb, warm } = legacyStreets(plan);
   const groups: DesignGroundGroup[] = [
     { name: 'ground-curb', meshes: kerb, surface: 'stone' },
     { name: 'ground-fountain-stone', meshes: fountainStone, surface: 'stone' },

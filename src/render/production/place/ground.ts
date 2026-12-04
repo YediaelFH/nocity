@@ -15,6 +15,7 @@
 import { MeshBuilder, bakeMeshes } from '../buildings/kit';
 import { PLATE } from '../../layout';
 import type { BuiltMesh, MaterialKey, PlaceGroundPlan, PlacePlan } from '../contract';
+import { isInnerDistrictPlan } from './district';
 
 /**
  * The production contract currently re-exports `PlaceGroundPlan` but not the
@@ -100,6 +101,15 @@ function zIntervals(z0: number, z1: number, crossings: readonly Rect[]): [number
 }
 
 /**
+ * Long edges of a patch: an x-running patch keeps its north/south edges, a
+ * z-running one keeps west/east. Used for lanes so an alley mouth never gets a
+ * cap kerb across the footway or carriageway it joins.
+ */
+function longEdges(rect: Rect): readonly ('north' | 'south' | 'west' | 'east')[] {
+  return rect.x1 - rect.x0 >= rect.z1 - rect.z0 ? ['north', 'south'] : ['west', 'east'];
+}
+
+/**
  * A kerb on one edge. Z-running edges are cut by crossings so a bridge mouth
  * is not walled off; x-running edges stay continuous.
  */
@@ -130,10 +140,15 @@ function addKerbs(b: MeshBuilder, plan: PlacePlan): void {
     x1: crossing.x1,
     z1: crossing.z1,
   }));
+  const composed = isInnerDistrictPlan(plan);
   for (const patch of plan.ground.patches) {
     const rect: Rect = patch;
-    if (patch.kind === 'street' || patch.kind === 'lane' || patch.kind === 'courtyard') {
+    if (patch.kind === 'street' || (patch.kind === 'lane' && !composed) || patch.kind === 'courtyard') {
       for (const edge of ['north', 'south', 'west', 'east'] as const) kerbEdge(b, rect, edge, PLATE, crossings);
+    } else if (patch.kind === 'lane') {
+      // The composed plan keeps lane long kerbs only; lane mouths stay flush
+      // with the footway or carriageway they open onto.
+      for (const edge of longEdges(rect)) kerbEdge(b, rect, edge, PLATE, crossings);
     } else if (patch.kind === 'promenade') {
       kerbEdge(b, rect, 'east', PLATE + 0.04, crossings);
       kerbEdge(b, rect, 'west', PLATE + 0.04, crossings);

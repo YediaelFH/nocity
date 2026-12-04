@@ -9,7 +9,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { GAMEPLAY, TOPDOWN, anchorFromPose } from '../contract';
 import type { BuildingSpec, CameraAnchor, PlacePlan, PlaceRailwayPlan, PublicSpaceSpec } from '../contract';
-import { DISTRICT, NOTE_SITE_ORDER, buildIntegratedPlacePlan, buildPlacePlan } from './district';
+import { DISTRICT, NOTE_SITE_ORDER, buildIntegratedPlacePlan, buildPlacePlan, isInnerDistrictPlan } from './district';
 
 interface Rect {
   x0: number;
@@ -19,6 +19,8 @@ interface Rect {
 }
 
 const EPS = 1e-6;
+/** Minimum clear footway width the inner composition keeps. */
+const DRESSING_MIN_WALK = 1.6;
 
 function buildingRect(building: BuildingSpec): Rect {
   return {
@@ -344,6 +346,24 @@ describe('buildPlacePlan', () => {
     }
   });
 
+  it('keeps the checkpoint baseline layout for the legacy comparison route', () => {
+    const plan = buildPlacePlan();
+    const patch = (id: string) => plan.ground.patches.find((entry) => entry.id === id)!;
+
+    // The old review route still sees one south plaza from the kerb line, a
+    // side lane that crosses the street, and its original ground features.
+    expect(patch('south-plaza').z0).toBeCloseTo(6.8, 9);
+    expect(patch('side-lane').z1).toBeCloseTo(6.8, 9);
+    expect(plan.ground.patches.some((entry) => entry.id === 'south-sidewalk')).toBe(false);
+    expect(plan.ground.features.map((feature) => feature.id)).toEqual(['pocket-planter', 'mews-well', 'terrace-kiosk']);
+
+    const pocket = plan.publicSpaces.find((space) => space.id === 'corner-pocket')!;
+    expect(pocket).toMatchObject({ x0: 7, z0: 1.6, x1: 12.5, z1: 6.8 });
+    expect(pocket.focus).toEqual({ x: 9.8, z: 3.8, radius: 1.5 });
+    expect(plan.props.find((prop) => prop.id === 'bench-pocket')).toMatchObject({ x: 10.8, z: 5.8 });
+    expect(isInnerDistrictPlan(plan)).toBe(false);
+  });
+
   it('closes the north, west and east views with background fabric that does not overlap', () => {
     const plan = buildPlacePlan();
     const buildings = plan.buildings.map(buildingRect);
@@ -507,32 +527,47 @@ describe('buildPlacePlan', () => {
 });
 
 describe('buildIntegratedPlacePlan', () => {
-  it('keeps the rendered baseline verbatim and only appends the pinned pieces', () => {
+  it('opts only the composed plan into the inner district and keeps the baseline intact', () => {
     const baseline = buildPlacePlan();
     const plan = buildIntegratedPlacePlan();
 
-    // Every field that the design does not extend is the baseline output.
+    expect(isInnerDistrictPlan(baseline)).toBe(false);
+    expect(isInnerDistrictPlan(plan)).toBe(true);
+
+    // Identity, buildings, notes, vegetation, canal, crossings and poses are
+    // shared with the baseline; the composition only changes the inner layout.
     expect(plan.id).toBe(baseline.id);
     expect(plan.bounds).toEqual(baseline.bounds);
     expect(plan.buildings).toEqual(baseline.buildings);
-    expect(plan.publicSpaces).toEqual(baseline.publicSpaces);
     expect(plan.sites).toEqual(baseline.sites);
+    expect(plan.sites.map((site) => site.key)).toEqual(NOTE_SITE_ORDER.map((definition) => definition.siteKey));
     expect(plan.anchors).toEqual(baseline.anchors);
-    expect(plan.props).toEqual(baseline.props);
     expect(plan.vegetation).toEqual(baseline.vegetation);
     expect(plan.canal).toEqual(baseline.canal);
-    expect(plan.ground.features).toEqual(baseline.ground.features);
     expect(plan.ground.crossings).toEqual(baseline.ground.crossings);
 
-    // The three extended arrays keep the baseline prefix and append one item.
+    // The baseline keeps its historical south plaza and lane crossing; only
+    // the composed plan gets the second footway and the alley mouth at z 0.
+    expect(baseline.ground.patches.some((patch) => patch.id === 'south-sidewalk')).toBe(false);
+    expect(plan.ground.patches.find((patch) => patch.id === 'south-sidewalk')!.z1).toBeCloseTo(8.8, 9);
+    expect(plan.ground.patches.find((patch) => patch.id === 'south-plaza')!.z0).toBeCloseTo(8.8, 9);
+    expect(plan.ground.patches.find((patch) => patch.id === 'side-lane')!.z1).toBeCloseTo(0, 9);
+    expect(baseline.ground.patches.find((patch) => patch.id === 'side-lane')!.z1).toBeCloseTo(6.8, 9);
+
+    // Rooms, props and features are deliberately recomposed, not shared.
+    expect(plan.publicSpaces).not.toEqual(baseline.publicSpaces);
+    expect(plan.props).not.toEqual(baseline.props);
+    expect(plan.ground.features).not.toEqual(baseline.ground.features);
+
+    // The pinned additions remain: tower background, approach and railway.
     expect(plan.background.slice(0, baseline.background.length)).toEqual(baseline.background);
     expect(plan.background).toHaveLength(baseline.background.length + 1);
-    expect(plan.streets.slice(0, baseline.streets.length)).toEqual(baseline.streets);
-    expect(plan.streets).toHaveLength(baseline.streets.length + 1);
-    expect(plan.ground.patches.slice(0, baseline.ground.patches.length)).toEqual(baseline.ground.patches);
-    expect(plan.ground.patches).toHaveLength(baseline.ground.patches.length + 1);
     expect(plan.streets[plan.streets.length - 1]!.id).toBe('street-tower-approach');
     expect(plan.ground.patches[plan.ground.patches.length - 1]!.id).toBe('tower-approach');
+    expect(plan.railway.points).toEqual([
+      { x: 3.6, z: -24.6 },
+      { x: 14.7, z: -24.6 },
+    ]);
 
     // The rendered baseline still shows no tower and an empty rail field, so
     // the rejected legacy slab renderer cannot activate from `buildPlacePlan`.
@@ -540,6 +575,54 @@ describe('buildIntegratedPlacePlan', () => {
     expect(baseline.ground.patches.some((patch) => patch.id === 'tower-approach')).toBe(false);
     expect(baseline.railway.points).toHaveLength(0);
     expect(plan.ground.crossings.some((crossing) => crossing.kind === 'viaduct')).toBe(false);
+  });
+
+  it('keeps the primary carriageway clear between two continuous footways', () => {
+    const plan = buildIntegratedPlacePlan();
+    const patch = (id: string) => plan.ground.patches.find((entry) => entry.id === id)!;
+    const street = patch('primary-street') as Rect;
+    const north = patch('north-sidewalk') as Rect;
+    const south = patch('south-sidewalk') as Rect;
+
+    // Two uninterrupted footways flank the carriageway over its whole run.
+    expect(north.x0).toBe(street.x0);
+    expect(north.x1).toBe(street.x1);
+    expect(north.z1).toBeCloseTo(street.z0, 9);
+    expect(south.x0).toBe(street.x0);
+    expect(south.x1).toBe(street.x1);
+    expect(south.z0).toBeCloseTo(street.z1, 9);
+    for (const footway of [north, south]) {
+      expect(footway.x1 - footway.x0).toBeGreaterThanOrEqual(DRESSING_MIN_WALK);
+      expect(footway.z1 - footway.z0).toBeGreaterThanOrEqual(DRESSING_MIN_WALK);
+    }
+
+    // No inland room, reserved site or building envelope sits on the route.
+    // (The canal terrace shares the bridge landing at the street's east end and
+    // is the promenade connection, not part of the carriageway run.)
+    for (const room of plan.publicSpaces) {
+      if (room.id !== 'corner-pocket' && room.id !== 'south-garden') continue;
+      expect(overlaps(roomRect(room), street)).toBe(false);
+    }
+    for (const room of plan.publicSpaces) {
+      if (!room.focus || room.id === 'canal-terrace') continue;
+      expect(containsPoint(street, room.focus.x, room.focus.z)).toBe(false);
+    }
+    for (const site of plan.sites) expect(overlaps(site, street)).toBe(false);
+    for (const building of plan.buildings) expect(overlaps(buildingRect(building), street)).toBe(false);
+    for (const mass of plan.background) expect(overlaps(buildingRect(mass), street)).toBe(false);
+
+    // The alley mouth ends at the north footway instead of crossing the street.
+    const sideLane = patch('side-lane') as Rect;
+    expect(sideLane.z1).toBeLessThanOrEqual(street.z0 + EPS);
+
+    // The pocket focus and its fountain stay south of the south footway, and
+    // the west garden room shares the same south walk.
+    const pocket = plan.publicSpaces.find((room) => room.id === 'corner-pocket')!;
+    const focus = pocket.focus!;
+    expect(focus.z - focus.radius).toBeGreaterThanOrEqual(south.z1 - EPS);
+    expect(pocket.x1).toBeCloseTo(patch('canal-promenade').x0, 9);
+    const garden = plan.publicSpaces.find((room) => room.id === 'south-garden')!;
+    expect(garden.z0).toBeCloseTo(south.z1, 9);
   });
 
   // Feature: place-visual, Property 1: Composition is deterministic and placement-preserving
@@ -753,17 +836,25 @@ describe('buildIntegratedPlacePlan', () => {
     }
   });
 
-  it('preserves the canal, rooms, streets and named camera anchors', () => {
+  it('preserves the canal, note sites and named camera anchors through the recomposition', () => {
     const baseline = buildPlacePlan();
     const plan = buildIntegratedPlacePlan();
 
     expect(plan.canal).toEqual(baseline.canal);
     expect(plan.ground.crossings).toEqual(baseline.ground.crossings);
-    expect(plan.streets.slice(0, baseline.streets.length)).toEqual(baseline.streets);
+    expect(plan.sites).toEqual(baseline.sites);
+    expect(plan.sites.map((site) => site.key)).toEqual(baseline.sites.map((site) => site.key));
+    expect(plan.buildings).toEqual(baseline.buildings);
 
+    // The inner rooms and streets intentionally change, but only on the
+    // composed plan; the baseline names and order stay as they were.
+    expect(plan.streets.map((street) => street.id)).toContain('street-south-sidewalk');
+    expect(baseline.streets.map((street) => street.id)).not.toContain('street-south-sidewalk');
     const corner = plan.publicSpaces.find((space) => space.id === 'corner-pocket')!;
     const baselineCorner = baseline.publicSpaces.find((space) => space.id === 'corner-pocket')!;
-    expect(corner.focus).toEqual(baselineCorner.focus);
+    expect(corner.focus).not.toEqual(baselineCorner.focus);
+    expect(corner.focus).toEqual({ x: 11, z: 10.1, radius: 1.15 });
+    expect(plan.publicSpaces.map((space) => space.id)).toEqual(baseline.publicSpaces.map((space) => space.id));
 
     const required = ['gameplay', 'topdown', 'overview', 'street', 'plaza', 'canal', 'cafe', 'apartment'] as const;
     expect(Object.keys(plan.anchors).sort()).toEqual([...required].sort());

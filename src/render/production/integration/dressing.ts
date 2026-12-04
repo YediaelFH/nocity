@@ -3,7 +3,10 @@
  * district.
  *
  * The composed plan. This module never moves a room, entrance, crossing or
- * building; it publishes two bounded, pure datasets that the scene can render:
+ * building; it publishes two bounded, pure datasets that the scene can render.
+ * The non-composed rendered baseline keeps its original cluster, figure and
+ * canopy tables, while the composed preview plan opts into the inner-district
+ * positions through the plan-local marker.
  *
  * - `dressingCanopies()` replaces the repeated street-tree rhythm with a small,
  *   varied canopy set at the overview frame edges, the plaza/canal accents and
@@ -37,6 +40,7 @@ import { PLATE } from '../../layout';
 import { bakeMeshes, MeshBuilder } from '../buildings/kit';
 import type { Vec3 } from '../buildings/contract';
 import type { BuildingSpec, BuiltMesh, MaterialKey, PlacePlan } from '../contract';
+import { isInnerDistrictPlan } from '../place/district';
 
 export type CanopyKind = 'tree' | 'blossom' | 'shrub';
 
@@ -325,6 +329,11 @@ const CANOPY_TABLE: readonly CanopyPlacement[] = [
   { id: 'shrub-pocket', kind: 'shrub', x: 11.9, z: 2.0, height: 1.6, yaw: 250 },
 ];
 
+/** Composed-plan canopy deltas: the plaza accent moves off the new footway. */
+const INNER_CANOPY_TABLE: readonly CanopyPlacement[] = CANOPY_TABLE.map((canopy) =>
+  canopy.id === 'canopy-plaza-east' ? { ...canopy, x: 14.6, z: 13.2 } : { ...canopy },
+);
+
 interface CanopyGuards {
   sites: Rect[];
   footprints: Rect[];
@@ -404,8 +413,9 @@ function canopyFits(plan: PlacePlan, candidate: CanopyPlacement, guards: CanopyG
  */
 export function dressingCanopies(plan: PlacePlan): CanopyPlacement[] {
   const guards = canopyGuards(plan);
+  const table = isInnerDistrictPlan(plan) ? INNER_CANOPY_TABLE : CANOPY_TABLE;
   const kept: CanopyPlacement[] = [];
-  for (const candidate of CANOPY_TABLE) {
+  for (const candidate of table) {
     if (kept.length >= DRESSING_BUDGETS.canopyLimit) break;
     if (!canopyFits(plan, candidate, guards)) continue;
     const tooClose = kept.some(
@@ -592,6 +602,8 @@ const PLAZA_EDGE_Z = 14.55;
 const PLAZA_EDGE_PLINTH_DEPTH = 0.4;
 /** The fountain axis through the south edge: a 2.6 m clear opening. */
 const PLAZA_EDGE_GAP = { x0: 8.5, x1: 11.1 } as const;
+/** Composed-plan gap, shifted with the inland pocket focus. */
+const INNER_PLAZA_EDGE_GAP = { x0: 9.7, x1: 12.3 } as const;
 const HEDGE_TOPS = [0.52, 0.46, 0.56, 0.48, 0.54] as const;
 
 /**
@@ -845,6 +857,24 @@ const FIGURE_TABLE: readonly FigureSource[] = [
   },
 ];
 
+/** Composed-plan figure deltas: market and fountain figures follow the room. */
+const INNER_FIGURE_TABLE: readonly FigureSource[] = FIGURE_TABLE.map((figure) => {
+  switch (figure.id) {
+    case 'figure-market-vendor':
+      return { ...figure, x: -0.2, z: 11.8 };
+    case 'figure-market-west':
+      return { ...figure, x: -4.8, z: 11.8 };
+    case 'figure-market-east':
+      return { ...figure, x: 4.4, z: 11.8 };
+    case 'figure-fountain-seated':
+      return { ...figure, x: 13.4, z: 12.5, yaw: 180 };
+    case 'figure-fountain-stand':
+      return { ...figure, x: 7.6, z: 12.9, yaw: 0 };
+    default:
+      return { ...figure };
+  }
+});
+
 interface ClusterSource {
   id: string;
   reason: DressingReason;
@@ -861,31 +891,42 @@ interface ClusterSource {
  * the canopy set is never moved or clipped.
  */
 const HEDGE_TREE_CLEARANCE = 0.5;
-const PLAZA_HEDGE_RUNS = [
-  { id: 'dressing-plaza-hedge-west', x0: -32.0, x1: PLAZA_EDGE_GAP.x0 },
-  { id: 'dressing-plaza-hedge-east', x0: PLAZA_EDGE_GAP.x1, x1: 14.0 },
-].flatMap((run) => {
-  const cuts = CANOPY_TABLE.filter(
-    (canopy) =>
-      canopy.kind !== 'shrub' && canopy.z >= 14.2 && canopy.z <= 14.8 && canopy.x > run.x0 && canopy.x < run.x1,
-  )
-    .map((canopy) => canopy.x)
-    .sort((a, b) => a - b);
-  const segments: { id: string; x0: number; x1: number }[] = [];
-  let cursor = run.x0;
-  for (let index = 0; index < cuts.length; index++) {
-    const gap0 = Math.max(cursor, cuts[index]! - HEDGE_TREE_CLEARANCE);
-    const gap1 = Math.min(run.x1, cuts[index]! + HEDGE_TREE_CLEARANCE);
-    if (gap0 - cursor > EPS) {
-      segments.push({ id: `${run.id}-${index}`, x0: cursor, x1: gap0 });
+
+/** Build hedge-run segments around any tall canopy base inside the band. */
+function plazaHedgeRuns(
+  gap: { readonly x0: number; readonly x1: number },
+  canopies: readonly CanopyPlacement[],
+): { id: string; x0: number; x1: number }[] {
+  return [
+    { id: 'dressing-plaza-hedge-west', x0: -32.0, x1: gap.x0 },
+    { id: 'dressing-plaza-hedge-east', x0: gap.x1, x1: 14.0 },
+  ].flatMap((run) => {
+    const cuts = canopies
+      .filter(
+        (canopy) =>
+          canopy.kind !== 'shrub' && canopy.z >= 14.2 && canopy.z <= 14.8 && canopy.x > run.x0 && canopy.x < run.x1,
+      )
+      .map((canopy) => canopy.x)
+      .sort((a, b) => a - b);
+    const segments: { id: string; x0: number; x1: number }[] = [];
+    let cursor = run.x0;
+    for (let index = 0; index < cuts.length; index++) {
+      const gap0 = Math.max(cursor, cuts[index]! - HEDGE_TREE_CLEARANCE);
+      const gap1 = Math.min(run.x1, cuts[index]! + HEDGE_TREE_CLEARANCE);
+      if (gap0 - cursor > EPS) {
+        segments.push({ id: `${run.id}-${index}`, x0: cursor, x1: gap0 });
+      }
+      cursor = gap1;
     }
-    cursor = gap1;
-  }
-  if (run.x1 - cursor > EPS) {
-    segments.push({ id: `${run.id}-${cuts.length}`, x0: cursor, x1: run.x1 });
-  }
-  return segments;
-});
+    if (run.x1 - cursor > EPS) {
+      segments.push({ id: `${run.id}-${cuts.length}`, x0: cursor, x1: run.x1 });
+    }
+    return segments;
+  });
+}
+
+const PLAZA_HEDGE_RUNS = plazaHedgeRuns(PLAZA_EDGE_GAP, CANOPY_TABLE);
+const INNER_PLAZA_HEDGE_RUNS = plazaHedgeRuns(INNER_PLAZA_EDGE_GAP, INNER_CANOPY_TABLE);
 
 /**
  * Three low beds in the east plaza. Their 1.6 m gaps are explicit: the market
@@ -898,6 +939,7 @@ const PLAZA_BED_TABLE = [
   { id: 'dressing-plaza-bed-south', x: 4.55, z: 12.1, w: 1.7, d: 1.2 },
 ] as const;
 
+/** The rendered baseline's south edge: hedge runs plus three low beds. */
 const PLAZA_EDGE_CLUSTERS: readonly ClusterSource[] = [
   ...PLAZA_HEDGE_RUNS.map((run) => ({
     id: run.id,
@@ -918,7 +960,23 @@ const PLAZA_EDGE_CLUSTERS: readonly ClusterSource[] = [
 ];
 
 /**
- * Clusters, each attached to a real place:
+ * The composed south edge hedge only. The former square planting beds between
+ * the old street fountain and the market row are gone: the market/pocket room
+ * now owns that band and needs a clear walking line, not isolated islands.
+ */
+const INNER_PLAZA_EDGE_CLUSTERS: readonly ClusterSource[] = INNER_PLAZA_HEDGE_RUNS.map((run) => ({
+  id: run.id,
+  reason: 'plaza-edge' as const,
+  x: (run.x0 + run.x1) / 2,
+  z: PLAZA_EDGE_Z,
+  yaw: 0,
+  parts: hedgeRunParts(run.x1 - run.x0),
+}));
+
+/**
+ * Baseline clusters, each attached to a real place. Kept for non-composed
+ * comparison plans; the composed table below carries the inner-district
+ * market and pocket layout.
  *
  * - the café's east frontage gets a slim table, two slim chairs, a blank board
  *   and two planters, leaving the entrance approach on the west side open;
@@ -1027,6 +1085,96 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
     parts: marketBenchRowParts(),
   },
   ...PLAZA_EDGE_CLUSTERS,
+];
+
+/**
+ * Composed-plan clusters. Same vocabulary and budget, repositioned into one
+ * near-side market row and the inland pocket room.
+ */
+const INNER_CLUSTER_TABLE: readonly ClusterSource[] = [
+  {
+    id: 'dressing-cafe-terrace',
+    reason: 'cafe-terrace',
+    x: 2.75,
+    z: 2.7,
+    yaw: 0,
+    parts: [
+      ...cafeSetParts(-0.75, 0),
+      ...chalkboardParts(0.45, 0.1),
+      ...planterParts(-1.3, -0.55, 0.9),
+      ...planterParts(-1.35, 0.55, 0.75),
+    ],
+  },
+  {
+    id: 'dressing-fountain-pocket',
+    reason: 'fountain-pocket',
+    // A compact bench pair on the room's south edge, facing the fountain.
+    x: 11,
+    z: 12.5,
+    yaw: 180,
+    parts: [
+      ...benchParts(-1.2, 0),
+      ...benchParts(1.2, 0),
+      ...planterParts(-2.6, 0, 0.45),
+      ...planterParts(2.6, 0, 0.45),
+    ],
+  },
+  {
+    id: 'dressing-canal-promenade',
+    reason: 'canal-promenade',
+    x: 17.3,
+    z: -4.5,
+    // The bench back sits west, so the seat faces the canal.
+    yaw: 90,
+    parts: [...benchParts(0, 0), ...planterParts(-1.2, -0.6, 0.9)],
+  },
+  {
+    id: 'dressing-south-garden',
+    reason: 'south-garden',
+    x: -28.6,
+    z: 11.9,
+    yaw: 0,
+    parts: [
+      ...picnicTableParts(0, 0),
+      ...benchParts(1.55, 0.3),
+      ...planterParts(-1.05, -1.0, 0.9),
+      ...planterParts(1.7, -1.05, 0.9),
+    ],
+  },
+  {
+    id: 'dressing-market-stall-west',
+    reason: 'market-promenade',
+    // The stall front (z0 -0.8) lands 1.6 m behind the south footway edge.
+    x: -4.8,
+    z: 11.2,
+    yaw: 0,
+    parts: marketStallParts(),
+  },
+  {
+    id: 'dressing-market-stall-mid',
+    reason: 'market-promenade',
+    x: -0.2,
+    z: 11.2,
+    yaw: 0,
+    parts: marketStallParts(),
+  },
+  {
+    id: 'dressing-market-stall-east',
+    reason: 'market-promenade',
+    x: 4.4,
+    z: 11.2,
+    yaw: 0,
+    parts: marketStallParts(),
+  },
+  {
+    id: 'dressing-market-bench-row',
+    reason: 'market-promenade',
+    x: -10.4,
+    z: 11.2,
+    yaw: 0,
+    parts: marketBenchRowParts(),
+  },
+  ...INNER_PLAZA_EDGE_CLUSTERS,
 ];
 
 /** Plan-view footprint of a cluster or figure source, independent of the mesh builder. */
@@ -1139,8 +1287,11 @@ interface DressingData {
 
 function buildDressing(plan: PlacePlan): DressingData {
   const builder = new MeshBuilder();
+  const composed = isInnerDistrictPlan(plan);
+  const clusterTable = composed ? INNER_CLUSTER_TABLE : CLUSTER_TABLE;
+  const figureTable = composed ? INNER_FIGURE_TABLE : FIGURE_TABLE;
   const clusters: DressingCluster[] = [];
-  for (const source of CLUSTER_TABLE.slice(0, DRESSING_BUDGETS.clusterLimit)) {
+  for (const source of clusterTable.slice(0, DRESSING_BUDGETS.clusterLimit)) {
     const rect = clusterFootprint(source);
     if (!clusterClear(plan, rect)) continue;
     const rad = (source.yaw * Math.PI) / 180;
@@ -1171,7 +1322,7 @@ function buildDressing(plan: PlacePlan): DressingData {
 
   const figures: DressingFigure[] = [];
   const lanes = frontageLanes(plan);
-  for (const source of FIGURE_TABLE.slice(0, DRESSING_BUDGETS.figureLimit)) {
+  for (const source of figureTable.slice(0, DRESSING_BUDGETS.figureLimit)) {
     const rect = clusterFootprint(source);
     if (!figureClear(plan, source, rect, lanes)) continue;
     // A figure may touch the furniture it is using, but keeps 0.7 m from every

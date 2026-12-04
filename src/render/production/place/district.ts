@@ -7,10 +7,12 @@
  * continuation seams.
  *
  * Contract-shaped: every type comes from `../contract`, and
- * `buildPlacePlan()` returns a `PlacePlan`. The additive
- * `buildIntegratedPlacePlan()` keeps that rendered baseline verbatim and adds
- * only the pinned flagged-preview tower, approach and north railway, so no
- * existing plan field or named pose changes. The local `LotSource` /
+ * `buildPlacePlan()` returns the rendered baseline `PlacePlan`.
+ * `buildIntegratedPlacePlan()` opts that baseline into the inner-district
+ * composition (two continuous footways, market-side pocket room) and adds the
+ * pinned flagged-preview tower, approach and north railway. The baseline is
+ * never mutated, so the legacy comparison route keeps its checkpoint layout and
+ * no named pose changes. The local `LotSource` /
  * `FabricSource` tables are source-only footprint helpers (metres); they are
  * not exported and are widened into `BuildingSpec` here, so there is no
  * competing place spec.
@@ -345,6 +347,91 @@ const PUBLIC_SPACES: readonly PublicSpaceSpec[] = [
 ];
 
 /**
+ * Inner-district paving for the flagged composition only. The carriageway is
+ * flanked by two continuous footways, the near-side market room starts south of
+ * the walk, and the side lane stops at the building line. Kept local so the
+ * rendered `buildPlacePlan()` baseline stays byte-identical to its checkpoint.
+ */
+const INNER_PATCHES: readonly PlaceGroundPlan['patches'][number][] = [
+  { id: 'primary-street', kind: 'street', x0: -46, z0: 2.6, x1: 17.4, z1: 6.8, lift: 0 },
+  { id: 'north-sidewalk', kind: 'sidewalk', x0: -46, z0: 0, x1: 17.4, z1: 2.6, lift: 0.14 },
+  // The carriageway is flanked by two continuous footways: the proven north
+  // walk (café/inn side) and this south walk (market side). The near-side
+  // market and pocket room start south of the walk, so the through-street is
+  // never a widening of the plaza.
+  { id: 'south-sidewalk', kind: 'sidewalk', x0: -46, z0: 6.8, x1: 17.4, z1: 8.8, lift: 0.14 },
+  { id: 'south-plaza', kind: 'plaza', x0: -46, z0: 8.8, x1: 17.4, z1: 15, lift: 0.14 },
+  // The side lane is an alley mouth onto the north footway; it ends at the
+  // building line instead of cutting a transverse kerb across the street.
+  { id: 'side-lane', kind: 'lane', x0: 4.2, z0: -13.4, x1: 6.8, z1: 0, lift: 0 },
+  { id: 'service-court', kind: 'courtyard', x0: 4.2, z0: -7.5, x1: 9.5, z1: -4.5, lift: 0 },
+  { id: 'north-lane', kind: 'lane', x0: -34, z0: -16, x1: 15.65, z1: -13.4, lift: 0 },
+  { id: 'north-sidewalk-s', kind: 'sidewalk', x0: -34, z0: -13.4, x1: 15.65, z1: -12, lift: 0.14 },
+  { id: 'north-sidewalk-n', kind: 'sidewalk', x0: -34, z0: -17.6, x1: 15.65, z1: -16, lift: 0.14 },
+  { id: 'mews-passage', kind: 'lane', x0: -15.6, z0: -6, x1: -13.2, z1: 0, lift: 0.14 },
+  { id: 'mews-court', kind: 'courtyard', x0: -21, z0: -10.6, x1: -9, z1: -6, lift: 0.14 },
+  { id: 'canal-promenade', kind: 'promenade', x0: 15.65, z0: -34, x1: 18.2, z1: 15, lift: 0.12 },
+  { id: 'canal-terrace', kind: 'plaza', x0: 15.65, z0: 1, x1: 18.2, z1: 8, lift: 0.14 },
+  { id: 'east-towpath', kind: 'towpath', x0: 22.4, z0: -34, x1: 24, z1: 15, lift: 0.12 },
+  { id: 'canal-bridge', kind: 'crossing', x0: 17.4, z0: 2.6, x1: 22.4, z1: 6.8, lift: 0.02 },
+  { id: 'north-lane-bridge', kind: 'crossing', x0: 17.4, z0: -16.5, x1: 22.4, z1: -12.9, lift: 0.02 },
+  { id: 'west-cross-street', kind: 'street', x0: -56, z0: -12, x1: -54, z1: 8, lift: 0 },
+  { id: 'west-seam-street', kind: 'street', x0: -54, z0: 2.6, x1: -46, z1: 6.8, lift: 0 },
+  { id: 'west-seam-sidewalk', kind: 'sidewalk', x0: -54, z0: 0, x1: -46, z1: 2.6, lift: 0.14 },
+  { id: 'north-lane-west-seam', kind: 'lane', x0: -40, z0: -16, x1: -34, z1: -13.4, lift: 0 },
+  { id: 'north-lane-east-seam', kind: 'lane', x0: 22.4, z0: -16, x1: 28, z1: -13.4, lift: 0 },
+  { id: 'east-continuation', kind: 'street', x0: 22.4, z0: 2.6, x1: 42, z1: 6.8, lift: 0 },
+];
+
+const INNER_GROUND_FEATURES: readonly FeatureSeed[] = [
+  { id: 'pocket-fountain', kind: 'fountain', x: 11, z: 10.1, radius: 1.15, yaw: 0 },
+  { id: 'mews-well', kind: 'well', x: -15, z: -8.3, radius: 1, yaw: 0 },
+];
+
+const INNER_PUBLIC_SPACES: readonly PublicSpaceSpec[] = [
+  {
+    // The inland pocket: a market-side room off the south walk, connected east
+    // to the canal promenade at x 15.65. Its focus sits well south of the
+    // carriageway so the primary route stays clear.
+    id: 'corner-pocket',
+    kind: 'pocket',
+    x0: 6,
+    z0: 8.8,
+    x1: 15.65,
+    z1: 13.4,
+    focus: { x: 11, z: 10.1, radius: 1.15 },
+  },
+  {
+    id: 'mews-court',
+    kind: 'court',
+    x0: -21,
+    z0: -10.6,
+    x1: -9,
+    z1: -6,
+    focus: { x: -15, z: -8.3, radius: 1 },
+  },
+  {
+    id: 'canal-terrace',
+    kind: 'terrace',
+    x0: 15.65,
+    z0: 1,
+    x1: 17.4,
+    z1: 8,
+    focus: { x: 16.5, z: 5.6, radius: 1 },
+  },
+  {
+    // West garden room: planting, picnic table and the market row's west end.
+    id: 'south-garden',
+    kind: 'plaza',
+    x0: -33,
+    z0: 8.8,
+    x1: -9,
+    z1: 13.6,
+    focus: { x: -20, z: 11.2, radius: 1.6 },
+  },
+];
+
+/**
  * Reserved note sites, in fixed assignment order. The two identity buildings
  * come first; the six after them promote existing frontage masses without
  * moving any geometry, so each rect is that mass's final plan footprint. The
@@ -518,6 +605,22 @@ const PROPS: readonly PlacePropSeed[] = [
   { id: 'garden-chair-c', kind: 'cafe-chair', x: -14.6, z: 9.9, yaw: 90, scale: 1 },
   { id: 'garden-chair-d', kind: 'cafe-chair', x: -13.4, z: 9.4, yaw: 270, scale: 1 },
 ];
+
+/**
+ * Inner-district prop deltas for the flagged composition only: the pocket
+ * fountain replaces the old planter focus and a lamp anchors the room's east
+ * edge. Everything else stays the baseline table.
+ */
+const INNER_PROPS: readonly PlacePropSeed[] = PROPS.flatMap((prop): PlacePropSeed[] => {
+  if (prop.id === 'bench-pocket') {
+    return [
+      { id: 'lamp-pocket', kind: 'lamp-post', x: 13.6, z: 9.2, yaw: 0, scale: 1 },
+      { ...prop, x: 13.9, z: 12.4 },
+    ];
+  }
+  if (prop.id === 'pocket-focus') return [{ ...prop, x: 11, z: 10.1 }];
+  return [{ ...prop, ...(prop.to ? { to: { ...prop.to } } : {}) }];
+});
 
 function scaleFor(height: number): number {
   return Math.min(1.7, Math.max(0.7, Math.round((height / 5.5) * 100) / 100));
@@ -758,14 +861,49 @@ const INTEGRATED_RAILWAY: PlaceRailwayPlan = {
 };
 
 /**
- * The candidate the flagged preview can wire in later.
+ * Plan-local opt-in marker for the inner-district composition. The rendered
+ * baseline (`buildPlacePlan()`) never carries it, so shared ground and dressing
+ * builders keep their previous output for the legacy comparison route.
+ */
+export const INNER_DISTRICT_MARKER = 'inner-district-v1' as const;
+
+type InnerDistrictMarkedPlan = PlacePlan & { readonly composition?: typeof INNER_DISTRICT_MARKER };
+
+/** True only for the composed preview plan, never for the rendered baseline. */
+export function isInnerDistrictPlan(plan: PlacePlan): boolean {
+  return (plan as InnerDistrictMarkedPlan).composition === INNER_DISTRICT_MARKER;
+}
+
+function streetsFrom(patches: readonly PlaceGroundPlan['patches'][number][]): StreetSpec[] {
+  return patches.map((patch) => ({
+    id: `street-${patch.id}`,
+    kind: STREET_KIND[patch.kind],
+    x0: patch.x0,
+    z0: patch.z0,
+    x1: patch.x1,
+    z1: patch.z1,
+  }));
+}
+
+function copyPublicSpaces(spaces: readonly PublicSpaceSpec[]): PublicSpaceSpec[] {
+  return spaces.map((space) => ({
+    ...space,
+    ...(space.focus ? { focus: { ...space.focus } } : {}),
+  }));
+}
+
+function copyProps(props: readonly PlacePropSeed[]): PlacePropSeed[] {
+  return props.map((prop) => ({ ...prop, ...(prop.to ? { to: { ...prop.to } } : {}) }));
+}
+
+/**
+ * The composed plan the flagged preview wires in.
  *
- * `buildPlacePlan()` stays the rendered before-state, so its railway remains
- * empty and the rejected legacy slab renderer never activates. This function
- * reuses that plan's exact output and adds exactly the pieces above: one
- * background tower, one sidewalk corridor, and the railway fields. Buildings,
- * frontage, backdrop, reserved sites, canal and crossings, room foci, props,
- * vegetation, streets and named anchors are otherwise deep-equal.
+ * `buildPlacePlan()` keeps the rendered before-state verbatim, including its
+ * empty railway; this function opts into the inner district's two-footway
+ * layout and pocket room, then adds the pinned tower, corridor and railway.
+ * Buildings, frontage, backdrop, reserved sites, canal, crossings, vegetation
+ * and named anchors stay deep-equal to the baseline.
  *
  * Pure and side-effect free: every call returns freshly owned data, and
  * mutating the result cannot touch the baseline or another call.
@@ -774,9 +912,10 @@ export function buildIntegratedPlacePlan(): PlacePlan {
   const baseline = buildPlacePlan();
   return {
     ...baseline,
+    ...({ composition: INNER_DISTRICT_MARKER } as const),
     background: [...baseline.background, copySpec(TOWER_SPEC)],
     streets: [
-      ...baseline.streets,
+      ...streetsFrom(INNER_PATCHES),
       {
         id: `street-${TOWER_APPROACH.id}`,
         kind: TOWER_APPROACH.kind,
@@ -786,10 +925,13 @@ export function buildIntegratedPlacePlan(): PlacePlan {
         z1: TOWER_APPROACH.z1,
       },
     ],
+    publicSpaces: copyPublicSpaces(INNER_PUBLIC_SPACES),
     ground: {
-      ...baseline.ground,
-      patches: [...baseline.ground.patches, { ...TOWER_APPROACH }],
+      patches: [...INNER_PATCHES.map((patch) => ({ ...patch })), { ...TOWER_APPROACH }],
+      features: INNER_GROUND_FEATURES.map((feature) => ({ ...feature })),
+      crossings: baseline.ground.crossings.map((crossing) => ({ ...crossing })),
     },
+    props: copyProps(INNER_PROPS),
     railway: {
       points: INTEGRATED_RAILWAY.points.map((point) => ({ ...point })),
       width: INTEGRATED_RAILWAY.width,

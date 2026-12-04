@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import { builtMeshProblems } from '../contract';
 import type { BuildingSpec, MaterialKey, PlacePlan } from '../contract';
-import { buildIntegratedPlacePlan } from '../place/district';
+import { buildIntegratedPlacePlan, buildPlacePlan } from '../place/district';
 import { DRESSING_BUDGETS, buildDressingMeshes, dressingCanopies, dressingClusters, dressingFigures } from './dressing';
 import type { DressingCluster, DressingFigure } from './dressing';
 
@@ -189,10 +189,6 @@ function plazaEdge(plan: PlacePlan): DressingCluster[] {
   return dressingClusters(plan).filter((cluster) => cluster.reason === 'plaza-edge');
 }
 
-function plazaBeds(plan: PlacePlan): DressingCluster[] {
-  return dressingClusters(plan).filter((cluster) => cluster.reason === 'plaza-bed');
-}
-
 function triangleTotal(plan: PlacePlan): number {
   return buildDressingMeshes(plan).reduce((total, mesh) => total + mesh.indices.length / 3, 0);
 }
@@ -296,6 +292,48 @@ function frontageLanes(plan: PlacePlan): Rect[] {
     }
   });
 }
+
+describe('baseline and composed dressing isolation', () => {
+  it('keeps the legacy cluster and canopy tables for the non-composed plan', () => {
+    const baseline = buildPlacePlan();
+    const composed = buildIntegratedPlacePlan();
+    const legacy = dressingClusters(baseline);
+    const inner = dressingClusters(composed);
+
+    // The baseline keeps its four market stalls and three plaza beds; the
+    // composed plan has one near-side row and no beds.
+    expect(legacy).toHaveLength(16);
+    expect(inner).toHaveLength(12);
+    expect(legacy.map((cluster) => cluster.id)).toContain('dressing-plaza-bed-market');
+    expect(inner.map((cluster) => cluster.id)).not.toContain('dressing-plaza-bed-market');
+    expect(legacy.some((cluster) => cluster.id === 'dressing-market-stall-pocket')).toBe(true);
+    expect(inner.some((cluster) => cluster.id === 'dressing-market-stall-pocket')).toBe(false);
+
+    const legacyFountain = legacy.find((cluster) => cluster.id === 'dressing-fountain-pocket')!;
+    expect([legacyFountain.x, legacyFountain.z]).toEqual([9.7, 7.3]);
+    const innerFountain = inner.find((cluster) => cluster.id === 'dressing-fountain-pocket')!;
+    expect([innerFountain.x, innerFountain.z]).toEqual([11, 12.5]);
+
+    const legacyCanopy = dressingCanopies(baseline).find((canopy) => canopy.id === 'canopy-plaza-east')!;
+    expect([legacyCanopy.x, legacyCanopy.z]).toEqual([12.9, 7.6]);
+    const innerCanopy = dressingCanopies(composed).find((canopy) => canopy.id === 'canopy-plaza-east')!;
+    expect([innerCanopy.x, innerCanopy.z]).toEqual([14.6, 13.2]);
+
+    // Figures follow the same split: legacy market figures stay west, the
+    // composed row follows the south footway.
+    const legacyVendor = dressingFigures(baseline).find((figure) => figure.id === 'figure-market-vendor')!;
+    expect([legacyVendor.x, legacyVendor.z]).toEqual([-21.5, 9.75]);
+    const innerVendor = dressingFigures(composed).find((figure) => figure.id === 'figure-market-vendor')!;
+    expect([innerVendor.x, innerVendor.z]).toEqual([-0.2, 11.8]);
+
+    expect(buildDressingMeshes(baseline)).not.toEqual(buildDressingMeshes(composed));
+  });
+
+  it('keeps repeated baseline builds independent of the composed tables', () => {
+    expect(dressingClusters(buildPlacePlan())).toEqual(dressingClusters(buildPlacePlan()));
+    expect(dressingCanopies(buildPlacePlan())).toEqual(dressingCanopies(buildPlacePlan()));
+  });
+});
 
 describe('dressingCanopies', () => {
   it('is deterministic across independent plan builds', () => {
@@ -442,9 +480,9 @@ describe('buildDressingMeshes', () => {
     expect(dressingClusters(buildIntegratedPlacePlan())).toEqual(dressingClusters(buildIntegratedPlacePlan()));
   });
 
-  it('publishes the sixteen reviewed clusters with unique ids and real reasons', () => {
+  it('publishes the reviewed clusters with unique ids and real reasons', () => {
     const clusters = dressingClusters(buildIntegratedPlacePlan());
-    expect(clusters).toHaveLength(16);
+    expect(clusters).toHaveLength(12);
     expect(clusters.length).toBeLessThanOrEqual(DRESSING_BUDGETS.clusterLimit);
     expect(new Set(clusters.map((cluster) => cluster.id)).size).toBe(clusters.length);
     expect(new Set(clusters.map((cluster) => cluster.reason))).toEqual(
@@ -455,7 +493,6 @@ describe('buildDressingMeshes', () => {
         'south-garden',
         'market-promenade',
         'plaza-edge',
-        'plaza-bed',
       ]),
     );
     for (const cluster of clusters) {
@@ -619,14 +656,13 @@ describe('buildDressingMeshes', () => {
     expect(cluster!.z1).toBeLessThan(6.8);
   });
 
-  it('adds four kiosk stalls and a bench row on the primary street south edge', () => {
+  it('adds three kiosk stalls and a bench row on the near-side market row', () => {
     const plan = buildIntegratedPlacePlan();
     const market = marketClusters(plan);
-    expect(market).toHaveLength(5);
+    expect(market).toHaveLength(4);
 
     const stalls = market.filter((cluster) => cluster.id.startsWith('dressing-market-stall'));
-    expect(stalls.length).toBeGreaterThanOrEqual(3);
-    expect(stalls.length).toBeLessThanOrEqual(4);
+    expect(stalls).toHaveLength(3);
     expect(market.some((cluster) => cluster.id === 'dressing-market-bench-row')).toBe(true);
 
     for (const cluster of market) {
@@ -636,27 +672,27 @@ describe('buildDressingMeshes', () => {
     }
   });
 
-  it('leaves at least 1.6 m of clear walking between the market furniture and the street kerb', () => {
+  it('leaves at least 1.6 m of clear walking between the market furniture and the south footway', () => {
     const plan = buildIntegratedPlacePlan();
-    const street = plan.streets.find((candidate) => candidate.id === 'street-primary-street');
-    expect(street).toBeDefined();
-    expect(street!.z1).toBeCloseTo(6.8, 9);
+    const footway = plan.ground.patches.find((patch) => patch.id === 'south-sidewalk');
+    expect(footway).toBeDefined();
+    expect(footway!.z1).toBeCloseTo(8.8, 9);
 
     for (const cluster of marketClusters(plan)) {
-      expect(cluster.z0 - street!.z1).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
+      expect(cluster.z0 - footway!.z1).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
     }
   });
 
-  it('sets every market stall edge 1.6-1.8 m from the kerb', () => {
+  it('sets every market stall edge 1.6-1.8 m from the south footway', () => {
     const plan = buildIntegratedPlacePlan();
-    const street = plan.streets.find((candidate) => candidate.id === 'street-primary-street');
-    expect(street).toBeDefined();
-    expect(street!.z1).toBeCloseTo(6.8, 9);
+    const footway = plan.ground.patches.find((patch) => patch.id === 'south-sidewalk');
+    expect(footway).toBeDefined();
+    expect(footway!.z1).toBeCloseTo(8.8, 9);
 
     const stalls = marketClusters(plan).filter((cluster) => cluster.id.startsWith('dressing-market-stall'));
-    expect(stalls).toHaveLength(4);
+    expect(stalls).toHaveLength(3);
     for (const stall of stalls) {
-      const clear = stall.z0 - street!.z1;
+      const clear = stall.z0 - footway!.z1;
       expect(clear).toBeGreaterThanOrEqual(1.6 - EPS);
       expect(clear).toBeLessThanOrEqual(1.8 + EPS);
     }
@@ -680,7 +716,7 @@ describe('buildDressingMeshes', () => {
     const approach = approachRect(plan);
     const footprints = [...plan.buildings, ...plan.background].map(buildingRect);
     const market = marketClusters(plan);
-    expect(market).toHaveLength(5);
+    expect(market).toHaveLength(4);
 
     for (const cluster of market) {
       const rect = clusterRect(cluster);
@@ -736,24 +772,22 @@ describe('buildDressingMeshes', () => {
       expect(rect.x1 <= approach.x0 + EPS || rect.x0 >= approach.x1 - EPS).toBe(true);
     }
 
-    // The east hedge end leaves a clear opening to the promenade, wide enough
-    // for both canal-facing walks.
+    // The pocket room's east edge is the promenade edge: an explicit walking
+    // band from the room to the canal stays clear of furniture.
     const promenade = plan.ground.patches.find((patch) => patch.id === 'canal-promenade');
     expect(promenade).toBeDefined();
     expect(promenade!.x0 - Math.max(...rects.map((rect) => rect.x1))).toBeGreaterThanOrEqual(
       DRESSING_BUDGETS.circulation - EPS,
     );
-    const walks = [
-      { x0: 14, z0: 7, x1: 15.65, z1: 8.8 },
-      { x0: 14, z0: 11, x1: 15.65, z1: 12.8 },
-    ];
-    for (const walk of walks) {
-      expect(walk.x1 - walk.x0).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
-      for (const rect of rects) expect(rectsOverlap(rect, walk)).toBe(false);
-      for (const cluster of dressingClusters(plan)) {
-        if (cluster.reason === 'plaza-edge') continue;
-        expect(rectsOverlap(clusterRect(cluster), walk)).toBe(false);
-      }
+    const pocket = plan.publicSpaces.find((space) => space.id === 'corner-pocket');
+    expect(pocket).toBeDefined();
+    expect(pocket!.x1).toBeCloseTo(promenade!.x0, 9);
+    const canalWalk = { x0: 14, z0: 8.8, x1: 15.65, z1: 13.4 };
+    expect(canalWalk.x1 - canalWalk.x0).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
+    for (const rect of rects) expect(rectsOverlap(rect, canalWalk)).toBe(false);
+    for (const cluster of dressingClusters(plan)) {
+      if (cluster.reason === 'plaza-edge') continue;
+      expect(rectsOverlap(clusterRect(cluster), canalWalk)).toBe(false);
     }
   });
 
@@ -794,41 +828,24 @@ describe('buildDressingMeshes', () => {
     }
   });
 
-  it('adds three low planting beds between the market row and the fountain, with 1.6 m gaps', () => {
+  it('keeps the near-side room, its market walk and the through-route free of furniture', () => {
     const plan = buildIntegratedPlacePlan();
-    const beds = plazaBeds(plan);
-    expect(beds).toHaveLength(3);
     const clusters = dressingClusters(plan);
-    const focuses = plan.publicSpaces.flatMap((space) => (space.focus ? [space.focus] : []));
-
-    for (const bed of beds) {
-      expect(bed.height).toBeGreaterThan(0);
-      expect(bed.height).toBeLessThanOrEqual(DRESSING_BUDGETS.plazaPlantMax + EPS);
-      const rect = clusterRect(bed);
-      expect(rect.x0).toBeGreaterThanOrEqual(plan.bounds.x0 - EPS);
-      expect(rect.x1).toBeLessThanOrEqual(plan.bounds.x1 + EPS);
-      expect(rect.z0).toBeGreaterThanOrEqual(plan.bounds.z0 - EPS);
-      expect(rect.z1).toBeLessThanOrEqual(plan.bounds.z1 + EPS);
-      // Inside the south plaza paving, between the market row and the fountain.
-      expect(rect.z0).toBeGreaterThan(6.8 + EPS);
-      expect(rect.z1).toBeLessThan(15 - EPS);
-      expect(rect.x0).toBeGreaterThan(2.03 + DRESSING_BUDGETS.circulation - EPS);
-      for (const focus of focuses) {
-        expect(pointRectDistance(focus.x, focus.z, rect)).toBeGreaterThan(
-          focus.radius + DRESSING_BUDGETS.focusPad + EPS,
-        );
-      }
+    const figures = dressingFigures(plan);
+    const strips = [
+      // The market frontage walk between the south footway and the stall fronts.
+      { x0: -13.4, z0: 8.8, x1: 7.4, z1: 10.3 },
+      // The pocket room to the canal promenade.
+      { x0: 14, z0: 8.8, x1: 15.65, z1: 13.4 },
+      // The central carriageway, clear between the two footway kerbs.
+      { x0: -45, z0: 3.6, x1: 17.3, z1: 6.6 },
+    ];
+    for (const strip of strips) {
       for (const cluster of clusters) {
-        if (cluster.id === bed.id) continue;
-        expect(rectGap(rect, clusterRect(cluster))).toBeGreaterThanOrEqual(DRESSING_BUDGETS.circulation - EPS);
+        expect(rectsOverlap(clusterRect(cluster), strip)).toBe(false);
       }
-    }
-
-    for (let i = 0; i < beds.length; i++) {
-      for (let j = i + 1; j < beds.length; j++) {
-        expect(rectGap(clusterRect(beds[i]!), clusterRect(beds[j]!))).toBeGreaterThanOrEqual(
-          DRESSING_BUDGETS.circulation - EPS,
-        );
+      for (const figure of figures) {
+        expect(rectsOverlap(figureRect(figure), strip)).toBe(false);
       }
     }
   });
