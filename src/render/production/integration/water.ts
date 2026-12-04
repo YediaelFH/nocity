@@ -46,8 +46,16 @@ export const WATER_MATERIAL_NAME = 'city2-production-water';
 
 type Rgb = readonly [number, number, number];
 
-/** Deep teal base, bright enough to stay readable as water under both lights. */
-const RIPPLE_BASE: Rgb = [34, 58, 64];
+/**
+ * Deep teal base, bright enough to stay readable as water under both lights.
+ *
+ * Value-separation intent: the canal runs beside pale stone quay walls and the
+ * fountain sits in a pale plaza, so the water must never read as a black trench
+ * against them. This base plus the emissive floor below keeps the surface a
+ * visible deep teal; do not darken it back toward the shared C2 near-black
+ * mirror without re-checking the gameplay-distance contrast against the stone.
+ */
+const RIPPLE_BASE: Rgb = [60, 80, 86];
 /** Two periodic band amplitudes; the frequencies tile exactly at the edge. */
 const BAND_AMPLITUDE = 19;
 const BAND_AMPLITUDE_FINE = 7;
@@ -103,19 +111,21 @@ export function waterTexturePixels(): Uint8ClampedArray<ArrayBuffer> {
     const length = 14 + Math.floor(rng() * 26);
     const amount = 0.14 + rng() * 0.12;
     for (let s = 0; s < length; s++) {
-      blend(data, (x0 + s) % size, y0, [70, 106, 116], amount);
+      blend(data, (x0 + s) % size, y0, [92, 126, 136], amount);
     }
   }
 
   // Warmer glint streaks: short horizontal smears with a slow wobble, like
-  // lamp/window reflections on moving water.
+  // lamp/window reflections on moving water. They stay sparse (a few percent
+  // of the tile) so only the brightest lamp/window catches sparkle, while the
+  // emissive floor still carries the surface between them.
   for (let i = 0; i < 8; i++) {
     const y0 = Math.floor(rng() * size);
     const x0 = Math.floor(rng() * size);
     const length = 16 + Math.floor(rng() * 34);
     const tone = rng();
-    const color: Rgb = [150 + tone * 46, 126 + tone * 30, 88 + tone * 18];
-    const amount = 0.45 + rng() * 0.3;
+    const color: Rgb = [205 + tone * 50, 175 + tone * 45, 125 + tone * 35];
+    const amount = 0.55 + rng() * 0.3;
     const thickness = rng() < 0.4 ? 2 : 1;
     const phase = rng() * tau;
     for (let s = 0; s < length; s++) {
@@ -188,18 +198,21 @@ export interface ProductionWaterSpec {
 /**
  * Pure material values, so tests can check the response without a device.
  *
- * The albedo is a deep but desaturated blue-green, never black. Metalness is
- * deliberately low (0.18): unlike the shared C2 water, the sun and lamps must
- * still produce a diffuse-plus-specular sheen without an environment map. Warm
- * light gets the higher emissive intensity and a slightly warm emissive tint;
- * neutral keeps a cooler, softer glow. Both stay inside the intended ranges.
+ * The albedo is a deep but desaturated blue-green, never black, and every
+ * channel stays above 0.08 so dusk light still produces a visible diffuse term
+ * beside pale stone. Metalness is deliberately low (0.18): unlike the shared C2
+ * water, the sun and lamps must still produce a diffuse-plus-specular sheen
+ * without an environment map. Warm light gets the higher emissive intensity and
+ * a slightly warm emissive tint; neutral keeps a cooler, softer glow. The
+ * emissive map is lifted so its mean and darkest band hold a floor: the surface
+ * must never fall back to a black trench at gameplay distance.
  */
 export function productionWaterSpec(light: SliceLight): ProductionWaterSpec {
   const warm = light === 'warm';
   return {
-    albedo: [0.07, 0.11, 0.125],
+    albedo: [0.1, 0.17, 0.2],
     emissive: warm ? [1, 0.94, 0.86] : [0.88, 0.94, 1],
-    emissiveIntensity: warm ? 0.5 : 0.34,
+    emissiveIntensity: warm ? 1.05 : 0.8,
     gloss: 0.72,
     metalness: 0.18,
     useMetalness: true,

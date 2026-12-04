@@ -53,6 +53,25 @@ describe('waterTexturePixels', () => {
     expect(max - min).toBeGreaterThan(40);
   });
 
+  it('holds an emissive floor so the surface never falls back to black', () => {
+    const data = waterTexturePixels();
+    let sum = 0;
+    let min = 255;
+    let samples = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      for (let channel = 0; channel < 3; channel++) {
+        const value = data[i + channel]!;
+        sum += value;
+        min = Math.min(min, value);
+        samples += 1;
+      }
+    }
+    // The emitted texture must average at least 0.25 and never dip below a
+    // 0.15 floor, so no band or glint gap reads as a black trench.
+    expect(sum / samples / 255).toBeGreaterThanOrEqual(0.25);
+    expect(min / 255).toBeGreaterThanOrEqual(0.15);
+  });
+
   it('gives every row and every column variation', () => {
     const data = waterTexturePixels();
     const flatRows: number[] = [];
@@ -92,9 +111,9 @@ describe('productionWaterSpec', () => {
       expect(spec.useLighting).toBe(true);
       expect(spec.useFog).toBe(true);
       expect(spec.useMetalness).toBe(true);
-      expect(Math.min(...spec.albedo)).toBeGreaterThanOrEqual(0.05);
-      expect(spec.albedo[1]).toBeGreaterThan(spec.albedo[0]);
-      expect(spec.albedo[2]).toBeGreaterThan(spec.albedo[0]);
+      expect(Math.min(...spec.albedo)).toBeGreaterThanOrEqual(0.08);
+      expect(spec.albedo[0]).toBeLessThan(spec.albedo[1]);
+      expect(spec.albedo[1]).toBeLessThan(spec.albedo[2]);
       expect(spec.metalness).toBeGreaterThan(0);
       expect(spec.metalness).toBeLessThan(0.5);
       expect(spec.gloss).toBeGreaterThan(0.5);
@@ -103,14 +122,15 @@ describe('productionWaterSpec', () => {
     }
   });
 
-  it('uses a modest emissive intensity per light state', () => {
+  it('uses a lifted emissive intensity per light state', () => {
     const warm = productionWaterSpec('warm');
     const neutral = productionWaterSpec('neutral');
-    expect(warm.emissiveIntensity).toBeGreaterThanOrEqual(0.35);
-    expect(warm.emissiveIntensity).toBeLessThanOrEqual(0.6);
-    expect(neutral.emissiveIntensity).toBeGreaterThanOrEqual(0.25);
-    expect(neutral.emissiveIntensity).toBeLessThanOrEqual(0.45);
+    expect(warm.emissiveIntensity).toBeGreaterThanOrEqual(1.0);
+    expect(warm.emissiveIntensity).toBeLessThanOrEqual(1.1);
+    expect(neutral.emissiveIntensity).toBeGreaterThanOrEqual(0.75);
+    expect(neutral.emissiveIntensity).toBeLessThanOrEqual(0.85);
     expect(warm.emissiveIntensity).toBeGreaterThan(neutral.emissiveIntensity);
+    expect(warm.emissive[0]).toBeGreaterThan(warm.emissive[2]);
   });
 });
 
