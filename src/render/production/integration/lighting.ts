@@ -27,6 +27,14 @@
  * the same way the grading offset already was. Light placement and the 5-7
  * light budget stay derived from the plan; only colour, intensity and reach of
  * the existing roles change.
+ *
+ * `place-visual` 5.40 adds an opt-in blue-hour refinement of that production
+ * warm balance: a weaker, cooler sun, a modest cool ambient lift kept above the
+ * shadow floor, a slightly higher exposure, and stronger amber practicals with
+ * little extra reach. It is a strict refinement of the dusk balance, so the
+ * omitted flag, the neutral state and the comparison sources cannot reach it.
+ * The sun is re-asserted through the same frame-tuning listener because `Stage`
+ * rewrites the directional colour and intensity with the environment.
  */
 import { Color, Entity, Vec3 } from 'playcanvas';
 import type { SliceMaterials } from '../../slice/cAssets';
@@ -91,6 +99,11 @@ export interface DuskBalance {
     readonly glassEmissive: number;
   };
   readonly lights: Readonly<Partial<Record<ProductionLightRole, LocalLightOverride>>>;
+  /** Optional key-light re-assertion; used by the blue-hour refinement only. */
+  readonly sun?: {
+    readonly color: Rgb;
+    readonly intensity: number;
+  };
 }
 
 function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
@@ -132,6 +145,63 @@ export function productionDuskBalance(
       rim: { color: [0.38, 0.54, 0.9], intensity: 1.0, range: 30 },
     },
   };
+}
+
+/** Where blue hour pulls the ambient: cooler than dusk, only a little dimmer. */
+const BLUE_HOUR_AMBIENT_TARGET: Rgb = [0.3, 0.38, 0.56];
+/** Share of the blue-hour ambient target mixed into the environment ambient. */
+const BLUE_HOUR_AMBIENT_MIX = 0.62;
+
+/**
+ * The blue-hour refinement of a dusk balance.
+ *
+ * The sun drops to a cool key that still casts the grounding shadows (Stage
+ * disables shadows below 0.4), the ambient fill stays close to the dusk
+ * luminance, exposure rises slightly, and the amber practicals gain authority
+ * without a wider reach. The values are deliberately bounded: no uniform blue
+ * tint and no floodlighting of the streets.
+ */
+function refineBlueHour(ambient: Rgb): DuskBalance {
+  return {
+    ambient: mixRgb(ambient, BLUE_HOUR_AMBIENT_TARGET, BLUE_HOUR_AMBIENT_MIX),
+    paving: [0.53, 0.56, 0.6],
+    exposure: 0.95,
+    grading: { contrast: 0.1, saturation: 0.02, tint: [0.96, 0.99, 1.05] },
+    materials: {
+      interior: 1.14,
+      windowGlow: 0.96,
+      sign: 1.08,
+      bulb: 4.6,
+      glassOpacity: 0.16,
+      glassEmissive: 0.11,
+    },
+    lights: {
+      hero: { color: [1, 0.72, 0.44], intensity: 3.2, range: 10 },
+      awning: { color: [1, 0.68, 0.4], intensity: 1.3, range: 7 },
+      lamp: { color: [1, 0.63, 0.34], intensity: 4.1, range: 7.5 },
+      street: { color: [1, 0.66, 0.38], intensity: 2.45, range: 10 },
+      sky: { color: [0.42, 0.6, 0.94], intensity: 1.45, range: 42 },
+      rim: { color: [0.36, 0.52, 0.9], intensity: 0.9, range: 30 },
+    },
+    sun: { color: [0.74, 0.82, 0.96], intensity: 1.15 },
+  };
+}
+
+/**
+ * Resolve the production balance for one scene: the plain dusk balance when the
+ * blue-hour flag is absent, and the blue-hour refinement only when the dusk
+ * balance exists. Neutral and the comparison sources therefore see exactly the
+ * same values with or without the flag.
+ */
+export function productionLightingBalance(
+  light: SliceLight,
+  source: ProductionLightSource,
+  ambient: Rgb,
+  blueHour: boolean,
+): DuskBalance | null {
+  const dusk = productionDuskBalance(light, source, ambient);
+  if (!blueHour || dusk === null) return dusk;
+  return refineBlueHour(ambient);
 }
 
 /**
@@ -244,20 +314,24 @@ export interface FrameTuningTarget {
   };
   readonly env: { readonly current: { readonly contrast: number; readonly saturation: number } };
   readonly app: { readonly scene: { readonly ambientLight: Color } };
+  /** The directional key light; optional so a frame-only target still satisfies it. */
+  readonly sun?: { readonly light?: { color: Color; intensity: number } };
   onUpdate(listener: (dt: number) => void): void;
 }
 
 /**
  * Re-asserts the grading offset (and, for the production dusk balance, the
- * ambient fill and grading tint) on top of the stage environment. `Stage`
- * rewrites those values whenever the environment changes, so they are re-applied
- * on every update and the frame is updated only on drift.
+ * ambient fill, grading tint and optional blue-hour sun) on top of the stage
+ * environment. `Stage` rewrites those values whenever the environment changes,
+ * so they are re-applied on every update and the frame is updated only on drift.
  */
 export function applyFrameTuning(target: FrameTuningTarget, offset: GradingOffset, dusk: DuskBalance | null): void {
   const frame = target.frame;
   const grading = frame.grading;
   const ambientTarget = dusk === null ? null : new Color(dusk.ambient[0], dusk.ambient[1], dusk.ambient[2]);
   const tintTarget = dusk === null ? null : new Color(dusk.grading.tint[0], dusk.grading.tint[1], dusk.grading.tint[2]);
+  const sunTarget = dusk?.sun === undefined ? null : new Color(...dusk.sun.color);
+  const sunIntensity = dusk?.sun?.intensity ?? null;
   const apply = (): void => {
     const env = target.env.current;
     const contrast = clamp(env.contrast + offset.contrast, 0.5, 1.5);
@@ -291,6 +365,17 @@ export function applyFrameTuning(target: FrameTuningTarget, offset: GradingOffse
         ambient.copy(ambientTarget);
       }
     }
+    const sun = target.sun?.light;
+    if (sunTarget !== null && sunIntensity !== null && sun) {
+      if (
+        Math.abs(sun.color.r - sunTarget.r) > 1e-4 ||
+        Math.abs(sun.color.g - sunTarget.g) > 1e-4 ||
+        Math.abs(sun.color.b - sunTarget.b) > 1e-4
+      ) {
+        sun.color = sunTarget;
+      }
+      if (Math.abs(sun.intensity - sunIntensity) > 1e-4) sun.intensity = sunIntensity;
+    }
   };
   apply();
   target.onUpdate(apply);
@@ -299,9 +384,11 @@ export function applyFrameTuning(target: FrameTuningTarget, offset: GradingOffse
 /**
  * Tune the shared material family and add the district point lights.
  *
- * The base values are the C2 micro-slice balance; `dusk` (production warm only)
- * overrides the per-scene material instances after the base pass so the
- * comparison sources and the neutral state keep the original treatment.
+ * The base values are the C2 micro-slice balance; the production balance
+ * (warm production only) overrides the per-scene material instances after the
+ * base pass so the comparison sources and the neutral state keep the original
+ * treatment. `blueHour` is an opt-in refinement of that warm production
+ * balance: it changes nothing when the balance is absent.
  */
 export function applyProductionLighting(
   stage: Stage,
@@ -310,36 +397,37 @@ export function applyProductionLighting(
   light: SliceLight,
   plan: PlacePlan,
   source: ProductionLightSource,
+  blueHour = false,
 ): void {
   const warm = light === 'warm';
-  const dusk = productionDuskBalance(light, source, stage.env.current.ambientColor);
+  const balance = productionLightingBalance(light, source, stage.env.current.ambientColor, blueHour);
 
-  materials.interior.emissiveIntensity = dusk?.materials.interior ?? (warm ? 0.95 : 0.72);
+  materials.interior.emissiveIntensity = balance?.materials.interior ?? (warm ? 0.95 : 0.72);
   materials.interior.update();
-  materials.windowGlow.emissiveIntensity = dusk?.materials.windowGlow ?? (warm ? 0.7 : 0.42);
+  materials.windowGlow.emissiveIntensity = balance?.materials.windowGlow ?? (warm ? 0.7 : 0.42);
   materials.windowGlow.update();
   materials.sign.emissive = new Color(1, 0.85, 0.62);
-  materials.sign.emissiveIntensity = dusk?.materials.sign ?? (warm ? 0.8 : 0.5);
+  materials.sign.emissiveIntensity = balance?.materials.sign ?? (warm ? 0.8 : 0.5);
   materials.sign.gloss = 0.28;
   materials.sign.update();
-  materials.bulb.emissiveIntensity = dusk?.materials.bulb ?? (warm ? 3.4 : 1.2);
+  materials.bulb.emissiveIntensity = balance?.materials.bulb ?? (warm ? 3.4 : 1.2);
   materials.bulb.update();
 
-  materials.glass.opacity = dusk?.materials.glassOpacity ?? (warm ? 0.2 : 0.22);
-  materials.glass.emissiveIntensity = dusk?.materials.glassEmissive ?? (warm ? 0.07 : 0.05);
+  materials.glass.opacity = balance?.materials.glassOpacity ?? (warm ? 0.2 : 0.22);
+  materials.glass.emissiveIntensity = balance?.materials.glassEmissive ?? (warm ? 0.07 : 0.05);
   materials.glass.update();
 
   // The exposure stays close to the C2 warm value; the dusk separation comes
   // from the cooler ambient and the local pools, not from darkening the frame.
-  stage.app.scene.exposure = dusk?.exposure ?? (warm ? 0.86 : 0.92);
+  stage.app.scene.exposure = balance?.exposure ?? (warm ? 0.86 : 0.92);
 
-  const paving = dusk?.paving ?? [0.6, 0.58, 0.55];
+  const paving = balance?.paving ?? [0.6, 0.58, 0.55];
   materials.paving.diffuse = new Color(paving[0], paving[1], paving[2]);
   materials.paving.update();
 
-  applyFrameTuning(stage, dusk?.grading ?? (warm ? WARM_GRADING : NEUTRAL_GRADING), dusk);
+  applyFrameTuning(stage, balance?.grading ?? (warm ? WARM_GRADING : NEUTRAL_GRADING), balance);
 
-  for (const spec of productionLocalLights(light, plan, dusk)) {
+  for (const spec of productionLocalLights(light, plan, balance)) {
     pointLight(root, spec);
   }
 }

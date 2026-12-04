@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { TIME_PRESETS } from '../../environment';
 import type { BuildingSpec, PlacePlan } from '../contract';
 import { GAMEPLAY, anchorFromPose } from '../contract';
-import { applyFrameTuning, productionDuskBalance, productionLocalLights } from './lighting';
+import { applyFrameTuning, productionDuskBalance, productionLightingBalance, productionLocalLights } from './lighting';
 import type { FrameTuningTarget, LocalLightSpec } from './lighting';
 
 const DUSK_AMBIENT = TIME_PRESETS.dusk.ambientColor;
@@ -165,9 +165,97 @@ describe('productionLocalLights', () => {
   });
 });
 
+const warmRoles = new Set<string>(['hero', 'awning', 'lamp', 'street']);
+const sumIntensity = (lights: readonly LocalLightSpec[], warm: boolean): number =>
+  lights
+    .filter((light) => warmRoles.has(light.role) === warm)
+    .reduce((total, light) => total + light.intensity, 0);
+
+describe('productionLightingBalance', () => {
+  it('is a no-op unless warm production opts in', () => {
+    const dusk = productionDuskBalance('warm', 'production', DUSK_AMBIENT);
+    // Omitted flag: exactly the existing dusk treatment.
+    expect(productionLightingBalance('warm', 'production', DUSK_AMBIENT, false)).toEqual(dusk);
+    // Neutral production and the comparison sources stay base-tuned even when opted in.
+    expect(productionLightingBalance('neutral', 'production', TIME_PRESETS.midday.ambientColor, true)).toBeNull();
+    expect(productionLightingBalance('warm', 'place', DUSK_AMBIENT, true)).toBeNull();
+    expect(productionLightingBalance('warm', 'c2', DUSK_AMBIENT, true)).toBeNull();
+  });
+
+  it('meaningfully changes the opted warm production balance', () => {
+    const dusk = productionDuskBalance('warm', 'production', DUSK_AMBIENT);
+    const blue = productionLightingBalance('warm', 'production', DUSK_AMBIENT, true);
+    expect(dusk).not.toBeNull();
+    expect(blue).not.toBeNull();
+    if (dusk === null || blue === null) return;
+
+    expect(blue).not.toEqual(dusk);
+    expect(blue.sun).toBeDefined();
+    expect(blue.exposure).not.toBe(dusk.exposure);
+    expect(blue.ambient[2]).not.toBe(dusk.ambient[2]);
+    expect(blue.materials.bulb).not.toBe(dusk.materials.bulb);
+  });
+
+  it('keeps the opt-in balance bounded, practical-led and grounded', () => {
+    const dusk = productionDuskBalance('warm', 'production', DUSK_AMBIENT);
+    const blue = productionLightingBalance('warm', 'production', DUSK_AMBIENT, true);
+    const plan = planWithLamps();
+    expect(dusk).not.toBeNull();
+    expect(blue).not.toBeNull();
+    if (dusk === null || blue === null) return;
+
+    // Cooler, dimmer key that still clears the shadow threshold (Stage: 0.4).
+    expect(blue.sun).toBeDefined();
+    const sun = blue.sun;
+    if (sun === undefined) return;
+    expect(sun.intensity).toBeLessThan(TIME_PRESETS.dusk.sunIntensity);
+    expect(sun.intensity).toBeGreaterThanOrEqual(0.5);
+    expect(sun.color[2]).toBeGreaterThan(sun.color[0]);
+
+    // Legible fill: near the dusk luminance, cool but never a uniform blue wash.
+    expect(luminance(blue.ambient)).toBeGreaterThanOrEqual(luminance(dusk.ambient) * 0.9);
+    expect(luminance(blue.ambient)).toBeLessThanOrEqual(luminance(dusk.ambient) * 1.02);
+    expect(blue.ambient[2] / blue.ambient[0]).toBeLessThan(1.7);
+
+    // Slightly lifted exposure, not a blown or crushed frame.
+    expect(blue.exposure).toBeGreaterThan(dusk.exposure);
+    expect(blue.exposure).toBeLessThanOrEqual(1);
+    expect(blue.grading.tint[2] / blue.grading.tint[0]).toBeLessThan(1.12);
+    expect(blue.grading.saturation).toBeGreaterThanOrEqual(0);
+
+    // Same roles, placement and count: the 5-7 light budget is untouched.
+    const base = productionLocalLights('warm', plan, dusk);
+    const lights = productionLocalLights('warm', plan, blue);
+    expect(roles(lights)).toEqual(roles(base));
+    expect(lights.length).toBeLessThanOrEqual(7);
+
+    // Practicals gain authority without more reach or a floodlit street.
+    expect(sumIntensity(lights, true)).toBeGreaterThan(sumIntensity(base, true));
+    expect(sumIntensity(lights, true)).toBeLessThanOrEqual(sumIntensity(base, true) * 1.35);
+    expect(sumIntensity(lights, false)).toBeLessThanOrEqual(sumIntensity(base, false));
+    for (const light of lights) {
+      const before = base.find((candidate) => candidate.name === light.name);
+      if (before === undefined) continue;
+      expect(light.range).toBeLessThanOrEqual(before.range);
+    }
+
+    // Emissive authority follows the practicals.
+    expect(blue.materials.windowGlow).toBeGreaterThan(dusk.materials.windowGlow);
+    expect(blue.materials.bulb).toBeGreaterThan(dusk.materials.bulb);
+  });
+});
+
+
 /** A fake stage matching the frame-tuning surface, with one registered listener. */
-function fakeStage(): { target: FrameTuningTarget; tick: () => void; ambient: Color; tint: () => Color } {
+function fakeStage(): {
+  target: FrameTuningTarget;
+  tick: () => void;
+  ambient: Color;
+  sun: { color: Color; intensity: number };
+  tint: () => Color;
+} {
   const ambient = new Color(...DUSK_AMBIENT);
+  const sun = { color: new Color(...TIME_PRESETS.dusk.sunColor), intensity: TIME_PRESETS.dusk.sunIntensity };
   let currentTint = new Color(1, 0.98, 0.95);
   const grading = {
     contrast: 1.01,
@@ -184,6 +272,7 @@ function fakeStage(): { target: FrameTuningTarget; tick: () => void; ambient: Co
     frame: { grading, update: () => undefined },
     env: { current: { contrast: 1.01, saturation: 1.02 } },
     app: { scene: { ambientLight: ambient } },
+    sun: { light: sun },
     onUpdate: (next) => {
       listener = next;
     },
@@ -192,6 +281,7 @@ function fakeStage(): { target: FrameTuningTarget; tick: () => void; ambient: Co
     target,
     tick: () => listener?.(1 / 60),
     ambient,
+    sun,
     tint: () => currentTint,
   };
 }
@@ -220,16 +310,45 @@ describe('applyFrameTuning', () => {
     expect(target.frame.grading.contrast).toBeCloseTo(1.01 + balance.grading.contrast);
   });
 
-  it('leaves the environment ambient and tint alone without the dusk balance', () => {
-    const { target, tick, ambient, tint } = fakeStage();
+  it('re-asserts the blue-hour sun and fill after a Stage environment rewrite', () => {
+    const { target, tick, ambient, sun } = fakeStage();
+    const balance = productionLightingBalance('warm', 'production', DUSK_AMBIENT, true);
+    expect(balance).not.toBeNull();
+    if (balance === null || balance.sun === undefined) return;
+
+    applyFrameTuning(target, balance.grading, balance);
+    expect(sun.intensity).toBeCloseTo(balance.sun.intensity);
+
+    // Stage.applyEnvironment rewrites ambient, tint and the directional light.
+    ambient.copy(new Color(...DUSK_AMBIENT));
+    sun.color = new Color(...TIME_PRESETS.dusk.sunColor);
+    sun.intensity = TIME_PRESETS.dusk.sunIntensity;
+    target.frame.grading.tint = new Color(1, 0.98, 0.95);
+    tick();
+
+    expect(sun.color.r).toBeCloseTo(balance.sun.color[0]);
+    expect(sun.color.g).toBeCloseTo(balance.sun.color[1]);
+    expect(sun.color.b).toBeCloseTo(balance.sun.color[2]);
+    expect(sun.intensity).toBeCloseTo(balance.sun.intensity);
+    expect(ambient.b).toBeCloseTo(balance.ambient[2]);
+    // Grounding survives: the re-asserted key is dimmer but above the shadow cut.
+    expect(sun.intensity).toBeGreaterThanOrEqual(0.5);
+    expect(sun.intensity).toBeLessThan(TIME_PRESETS.dusk.sunIntensity);
+  });
+
+  it('leaves the environment ambient, tint and sun alone without the dusk balance', () => {
+    const { target, tick, ambient, sun, tint } = fakeStage();
     applyFrameTuning(target, { contrast: 0.06, saturation: -0.01 }, null);
 
     // The environment's own values survive a rewrite; only the offset is ours.
     ambient.copy(new Color(...DUSK_AMBIENT));
+    sun.color = new Color(...TIME_PRESETS.dusk.sunColor);
+    sun.intensity = TIME_PRESETS.dusk.sunIntensity;
     target.frame.grading.tint = new Color(1, 0.98, 0.95);
     tick();
 
     expect(ambient.r).toBeCloseTo(DUSK_AMBIENT[0]);
+    expect(sun.intensity).toBeCloseTo(TIME_PRESETS.dusk.sunIntensity);
     expect(tint().b).toBeCloseTo(0.95);
     expect(target.frame.grading.contrast).toBeCloseTo(1.01 + 0.06);
   });
