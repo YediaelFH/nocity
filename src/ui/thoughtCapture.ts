@@ -36,6 +36,8 @@ export interface ThoughtCaptureOptions {
    * `true`, so default capture and reading keep their existing behavior.
    */
   continuation?: boolean;
+  /** Optional; the export button is hidden when absent. */
+  onExport?: () => Promise<void>;
 }
 
 /**
@@ -63,6 +65,11 @@ export interface ThoughtCaptureController {
    * place; the primary route never calls it and keeps the truthful fallback.
    */
   noteFeedback?(entryId: string, text: string): void;
+  /**
+   * Optional; the live route supplies places known to the scene. Omitting it
+   * leaves the panel without place destinations.
+   */
+  setPlaces?(places: ReadonlyArray<{ threadId: string; label: string; detail?: string }>): void;
 }
 
 /** Controllers by mounted root; re-mounting returns the original one. */
