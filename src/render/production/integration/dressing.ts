@@ -13,15 +13,21 @@
  *   the south garden. Tall canopies stay out of the frontage sightline band,
  *   away from entrances, water/banks, crossings, reserved sites, building
  *   footprints and the tower approach; shrubs keep the important openings low.
+ *   `CANOPY_SCENE_POLICY` mirrors the scene's actual height clamp and 12 m eye
+ *   skip so authored planting is not silently hidden or rescaled.
  * - `buildDressingMeshes()` adds human-scale public-life clusters (café
  *   terrace, fountain pocket, canal promenade, south garden, and a market row
  *   along the primary street's south edge) using only the shared C2 material
- *   keys. Geometry stays inside the plan bounds, clear of water, sites,
- *   crossings and the tower approach, and leaves a 1.6 m circulation strip in
- *   front of every frontage face and between the market stalls. In the composed
- *   plan a low planted edge closes the reserved café terrace's lane side,
- *   outside the café site, so the strip reads as a furnished room without ever
- *   blocking a grown café.
+ *   keys. The market row has three bounded silhouettes with distinct readable
+ *   functions: a greengrocer's produce counter, a bakery with a raised ridge
+ *   and bread trays, and a flower stall with tiered buckets and a scalloped
+ *   valance. Their height spread stays inside 2.30..2.60 m, so the row gains
+ *   foreground scale without becoming a row of oversized canopies. Geometry
+ *   stays inside the plan bounds, clear of water, sites, crossings and the tower
+ *   approach, and leaves a 1.6 m circulation strip in front of every frontage
+ *   face and between the market stalls. In the composed plan a low planted edge
+ *   closes the reserved café terrace's lane side, outside the café site, so the
+ *   strip reads as a furnished room without ever blocking a grown café.
  * - The same builder adds the plaza's low planted edge (two hedge runs along
  *   z 14.35..14.75 with a fountain-approach gap and a canal-walk opening) and
  *   three low planting beds between the market row and the fountain, so the
@@ -42,6 +48,7 @@
 import { PLATE } from '../../layout';
 import { bakeMeshes, MeshBuilder } from '../buildings/kit';
 import type { Vec3 } from '../buildings/contract';
+import { GAMEPLAY } from '../contract';
 import type { BuildingSpec, BuiltMesh, MaterialKey, PlacePlan } from '../contract';
 import { isInnerDistrictPlan } from '../place/district';
 
@@ -68,6 +75,16 @@ export type DressingReason =
   | 'street-sidewalk'
   | 'plaza-edge'
   | 'plaza-bed';
+
+/**
+ * The three market stalls read as different uses rather than three copies of
+ * one silhouette. The function is published for review/tests; the scene still
+ * renders only the shared C2 material groups.
+ */
+export type MarketStallFunction = 'produce' | 'flowers' | 'bakery';
+
+/** Bounded awning silhouettes; all stay within the same stall plan envelope. */
+export type MarketAwningForm = 'flat' | 'scalloped' | 'pitched';
 
 /** Static figures are either standing or seated; nothing animates. */
 export type FigurePose = 'standing' | 'seated';
@@ -115,6 +132,12 @@ export interface DressingCluster {
   z1: number;
   /** Tallest part in metres above the cluster floor; low planting stays ≤0.9. */
   height: number;
+  /** Readable market use, set only for market stalls. */
+  function?: MarketStallFunction;
+  /** Bounded awning silhouette, set only for market stalls. */
+  awning?: MarketAwningForm;
+  /** Unique C2 material keys used by the cluster, in first-use order. */
+  materials: MaterialKey[];
 }
 
 /**
@@ -126,6 +149,8 @@ export interface DressingCluster {
  *   shrubs stay at or below `lowCanopyMax`.
  * - entrance/approach/focus clearances are the same guards the tests assert.
  * - clusters and triangles bound the public-life geometry.
+ * - `stallHeightMin`..`stallHeightMax` bound the three market-stall silhouettes
+ *   so function variation never becomes a blanket size increase.
  * - `figureLimit` caps the static human silhouettes; their stature range,
  *   mutual spacing and furniture clearance are also fixed here.
  * - `plazaPlantMax` caps the plaza hedge runs and planting beds.
@@ -141,6 +166,8 @@ export const DRESSING_BUDGETS = {
   approachPad: 0.8,
   focusPad: 1.0,
   clusterLimit: 16,
+  stallHeightMin: 2.3,
+  stallHeightMax: 2.6,
   figureLimit: 12,
   figureMin: 9,
   figureHeightMin: 1.62,
@@ -151,6 +178,38 @@ export const DRESSING_BUDGETS = {
   plazaPlantMax: 0.9,
   circulation: 1.6,
 } as const;
+
+/**
+ * Mirror of the scene's actual canopy controls, used to keep authored height
+ * and placement truthful. `scene.ts` clamps shrubs to 1..3 m and everything
+ * else to 3..5.5 m, and skips a canopy within 12 m of the gameplay eye before
+ * it ever reaches the shared `tree` asset. Any authoring outside that policy is
+ * geometry the player cannot see, so tests pin this module to it.
+ */
+export const CANOPY_SCENE_POLICY = {
+  eye: GAMEPLAY.eye,
+  eyeKeepOut: 12,
+  shrubMin: 1,
+  shrubMax: 3,
+  tallMin: 3,
+  tallMax: 5.5,
+} as const;
+
+/** Height the scene will actually render for this canopy after its clamp. */
+export function renderedCanopyHeight(canopy: Pick<CanopyPlacement, 'kind' | 'height'>): number {
+  const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+  return canopy.kind === 'shrub'
+    ? clamp(canopy.height, CANOPY_SCENE_POLICY.shrubMin, CANOPY_SCENE_POLICY.shrubMax)
+    : clamp(canopy.height, CANOPY_SCENE_POLICY.tallMin, CANOPY_SCENE_POLICY.tallMax);
+}
+
+/** True when the scene will not skip the canopy as too close to the review eye. */
+export function canopyRendersAtSceneEye(canopy: Pick<CanopyPlacement, 'x' | 'z'>): boolean {
+  return (
+    Math.hypot(canopy.x - CANOPY_SCENE_POLICY.eye[0], canopy.z - CANOPY_SCENE_POLICY.eye[2]) >=
+    CANOPY_SCENE_POLICY.eyeKeepOut
+  );
+}
 
 const EPS = 1e-9;
 
@@ -328,13 +387,20 @@ const CANOPY_TABLE: readonly CanopyPlacement[] = [
   { id: 'shrub-cafe-west', kind: 'shrub', x: -4.6, z: 2.1, height: 1.7, yaw: 95 },
   { id: 'shrub-inn', kind: 'shrub', x: -7.4, z: 2.45, height: 1.2, yaw: 170 },
   { id: 'shrub-arcade', kind: 'shrub', x: -18.4, z: 2.6, height: 1.6, yaw: 265 },
+  // Small silhouette experiment: one taller, column-like low-canopy specimen
+  // at the arcade/townhouse seam. The production scene shares one `tree` asset,
+  // so the experiment is scale/placement within the existing controls, not a
+  // new asset. It stays inside the 2.6 m frontage band, outside the scene's
+  // 12 m eye keep-out, and clear of both entrances, so the street gains a
+  // layered silhouette without a blanket height raise.
+  { id: 'shrub-townhouse-column', kind: 'shrub', x: -14.6, z: 2.4, height: 2.45, yaw: 55 },
   { id: 'shrub-apartment', kind: 'shrub', x: -30.6, z: 2.3, height: 1.5, yaw: 35 },
   { id: 'shrub-pocket', kind: 'shrub', x: 11.9, z: 2.0, height: 1.6, yaw: 250 },
 ];
 
 /** Composed-plan canopy deltas: the plaza accent moves off the new footway. */
 const INNER_CANOPY_TABLE: readonly CanopyPlacement[] = CANOPY_TABLE.map((canopy) =>
-  canopy.id === 'canopy-plaza-east' ? { ...canopy, x: 14.6, z: 13.2 } : { ...canopy },
+  canopy.id === 'canopy-plaza-east' ? { ...canopy, x: 13.2, z: 13.6 } : { ...canopy },
 );
 
 interface CanopyGuards {
@@ -575,12 +641,12 @@ function produceTableParts(x: number, z: number): Part[] {
 }
 
 /**
- * One market kiosk: thin timber counter on a painted-wood body, four steel
- * posts carrying a wide cloth awning with a hanging valance, a blank sign, two
- * produce tables and one planter. Local +x is the planter side; local -z faces
- * the street kerb, so the awning shades the produce toward the walkway.
+ * Shared stall frame: thin timber counter on a painted-wood body, four steel
+ * posts and a blank sign. Local +x is the planter side; local -z faces the
+ * street kerb. Each variant keeps this frame so the row still reads as one
+ * market, not three unrelated sheds.
  */
-function marketStallParts(): Part[] {
+function marketStallFrameParts(): Part[] {
   const parts: Part[] = [];
   // Back wall, counter top and slim side cheeks: a stall, not a solid crate.
   parts.push({ key: 'paintedWood', x: 0, z: 0.68, w: 2.0, d: 0.06, h: 1.05, y: 0.02 });
@@ -593,15 +659,140 @@ function marketStallParts(): Part[] {
       parts.push({ key: 'metal', x: px, z: pz, w: 0.05, d: 0.05, h: 2.33, y: 0.02 });
     }
   }
-  parts.push({ key: 'cloth', x: 0, z: 0, w: 2.2, d: 1.6, h: 0.08, y: 2.32 });
-  parts.push({ key: 'cloth', x: 0, z: -0.78, w: 2.2, d: 0.04, h: 0.3, y: 2.06 });
-  parts.push({ key: 'sign', x: 0, z: -0.66, w: 1.0, d: 0.03, h: 0.3, y: 1.92 });
-  // Two produce tables in front of the counter.
-  parts.push(...produceTableParts(-0.5, -0.42));
-  parts.push(...produceTableParts(0.5, -0.42));
-  // A planter closes the east end of the stall.
-  parts.push(...planterParts(1.55, 0.1, 0.7));
   return parts;
+}
+
+/** The original flat market awning, kept for the greengrocer. */
+function flatAwningParts(): Part[] {
+  return [
+    { key: 'cloth', x: 0, z: 0, w: 2.2, d: 1.6, h: 0.08, y: 2.32 },
+    { key: 'cloth', x: 0, z: -0.78, w: 2.2, d: 0.04, h: 0.3, y: 2.06 },
+    { key: 'sign', x: 0, z: -0.66, w: 1.0, d: 0.03, h: 0.3, y: 1.92 },
+  ];
+}
+
+/**
+ * Flower-stall awning: a low cloth canopy with a raised centre and a row of
+ * short scallops. The silhouette stays under the common post line but reads
+ * softer than the flat greengrocer canopy.
+ */
+function scallopedAwningParts(): Part[] {
+  const parts: Part[] = [
+    { key: 'cloth', x: 0, z: 0, w: 2.2, d: 1.6, h: 0.06, y: 2.3 },
+    { key: 'cloth', x: 0, z: 0, w: 1.3, d: 1.0, h: 0.06, y: 2.36 },
+  ];
+  for (let index = 0; index < 5; index++) {
+    parts.push({
+      key: 'cloth',
+      x: -0.88 + index * 0.44,
+      z: -0.78,
+      w: 0.4,
+      d: 0.04,
+      h: 0.18,
+      y: 2.13,
+    });
+  }
+  // A small flower box on the awning edge makes the use readable from afar.
+  parts.push({ key: 'paintedWood', x: -0.72, z: -0.72, w: 0.38, d: 0.14, h: 0.12, y: 1.78 });
+  parts.push({ key: 'canopyDeep', x: -0.72, z: -0.72, w: 0.32, d: 0.12, h: 0.1, y: 1.9 });
+  parts.push({ key: 'flowerWhite', x: -0.8, z: -0.76, w: 0.1, d: 0.08, h: 0.07, y: 2.0 });
+  parts.push({ key: 'flowerWhite', x: -0.62, z: -0.76, w: 0.1, d: 0.08, h: 0.07, y: 2.0 });
+  parts.push({ key: 'sign', x: 0.18, z: -0.66, w: 0.8, d: 0.03, h: 0.3, y: 1.92 });
+  return parts;
+}
+
+/**
+ * Bakery awning: the same cloth plane with a raised ridge and timber cap. It is
+ * the tallest variant but stays inside the 2.60 m budget, so the row gains one
+ * stronger foreground silhouette rather than a uniform height increase.
+ */
+function pitchedAwningParts(): Part[] {
+  return [
+    { key: 'cloth', x: 0, z: 0, w: 2.2, d: 1.6, h: 0.06, y: 2.32 },
+    { key: 'cloth', x: 0, z: 0, w: 1.8, d: 0.8, h: 0.1, y: 2.38 },
+    { key: 'timber', x: 0, z: 0, w: 1.9, d: 0.08, h: 0.06, y: 2.48 },
+    { key: 'cloth', x: 0, z: -0.78, w: 2.2, d: 0.04, h: 0.24, y: 2.08 },
+    { key: 'sign', x: 0, z: -0.66, w: 1.0, d: 0.03, h: 0.3, y: 1.92 },
+  ];
+}
+
+/** A tiered flower table: stone pails, clipped green and white flower tips. */
+function flowerTableParts(x: number, z: number): Part[] {
+  const leg = 0.04;
+  const parts: Part[] = [
+    { key: 'timber', x, z, w: 0.95, d: 0.5, h: 0.06, y: 0.78 },
+    { key: 'metal', x: x - 0.4, z: z - 0.2, w: leg, d: leg, h: 0.78, y: 0 },
+    { key: 'metal', x: x + 0.4, z: z - 0.2, w: leg, d: leg, h: 0.78, y: 0 },
+    { key: 'metal', x: x - 0.4, z: z + 0.2, w: leg, d: leg, h: 0.78, y: 0 },
+    { key: 'metal', x: x + 0.4, z: z + 0.2, w: leg, d: leg, h: 0.78, y: 0 },
+  ];
+  for (const dx of [-0.27, 0, 0.27]) {
+    parts.push({ key: 'stone', x: x + dx, z: z + (dx === 0 ? -0.08 : 0.08), w: 0.2, d: 0.2, h: 0.18, y: 0.84 });
+    parts.push({ key: 'canopyDeep', x: x + dx, z: z + (dx === 0 ? -0.08 : 0.08), w: 0.18, d: 0.18, h: 0.12, y: 1.02 });
+    parts.push({ key: 'flowerWhite', x: x + dx, z: z + (dx === 0 ? -0.08 : 0.08), w: 0.12, d: 0.12, h: 0.07, y: 1.14 });
+  }
+  return parts;
+}
+
+/** A shallow bakery tray with three warm loaves; no green produce. */
+function bakeryTrayParts(x: number, z: number): Part[] {
+  return [
+    { key: 'timber', x, z, w: 0.9, d: 0.42, h: 0.04, y: 0.96 },
+    { key: 'paintedWood', x: x - 0.26, z, w: 0.3, d: 0.24, h: 0.12, y: 1.0 },
+    { key: 'paintedWood', x: x + 0.02, z: z + 0.05, w: 0.24, d: 0.2, h: 0.1, y: 1.0 },
+    { key: 'timber', x: x + 0.3, z, w: 0.22, d: 0.2, h: 0.09, y: 1.0 },
+  ];
+}
+
+/** A low bread rack behind the counter, with two shelves of trays. */
+function bakeryRackParts(): Part[] {
+  const parts: Part[] = [
+    { key: 'timber', x: -0.76, z: 0.55, w: 0.06, d: 0.06, h: 1.66, y: 0.02 },
+    { key: 'timber', x: 0.76, z: 0.55, w: 0.06, d: 0.06, h: 1.66, y: 0.02 },
+    { key: 'timber', x: 0, z: 0.55, w: 1.58, d: 0.05, h: 0.05, y: 1.25 },
+    { key: 'timber', x: 0, z: 0.55, w: 1.58, d: 0.05, h: 0.05, y: 1.55 },
+  ];
+  for (const y of [1.28, 1.58]) {
+    parts.push({ key: 'timber', x: 0, z: 0.54, w: 1.2, d: 0.3, h: 0.03, y });
+    for (const x of [-0.38, 0, 0.38]) {
+      parts.push({ key: 'paintedWood', x, z: 0.54, w: 0.22, d: 0.18, h: 0.08, y: y + 0.03 });
+    }
+  }
+  return parts;
+}
+
+/** Greengrocer: the original crate-and-soil produce display. */
+function produceStallParts(): Part[] {
+  return [
+    ...marketStallFrameParts(),
+    ...flatAwningParts(),
+    ...produceTableParts(-0.5, -0.42),
+    ...produceTableParts(0.5, -0.42),
+    ...planterParts(1.55, 0.1, 0.7),
+  ];
+}
+
+/** Flower stall: buckets, white blossom tips and a soft scalloped awning. */
+function flowerStallParts(): Part[] {
+  return [
+    ...marketStallFrameParts(),
+    ...scallopedAwningParts(),
+    ...flowerTableParts(-0.52, -0.38),
+    ...flowerTableParts(0.52, -0.38),
+    ...planterParts(1.55, 0.1, 0.7),
+  ];
+}
+
+/** Bakery: a ridge awning over a bread rack and warm trays. */
+function bakeryStallParts(): Part[] {
+  return [
+    ...marketStallFrameParts(),
+    ...pitchedAwningParts(),
+    ...bakeryRackParts(),
+    ...bakeryTrayParts(-0.45, -0.38),
+    ...bakeryTrayParts(0.45, -0.38),
+    ...planterParts(1.55, 0.1, 0.6),
+  ];
 }
 
 /** Two benches facing the street, flanked by two planters: a short bench row. */
@@ -899,6 +1090,9 @@ interface ClusterSource {
   z: number;
   yaw: number;
   parts: readonly Part[];
+  /** Market-stall function/silhouette metadata; absent on other clusters. */
+  function?: MarketStallFunction;
+  awning?: MarketAwningForm;
 }
 
 /**
@@ -1070,7 +1264,11 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
     // The awning/valance edge lands at z0 8.40: 1.60 m clear of the kerb.
     z: 9.2,
     yaw: 0,
-    parts: marketStallParts(),
+    // The non-composed comparison route keeps the checkpoint's single stall
+    // silhouette; only the flagged composition opts into function variation.
+    function: 'produce',
+    awning: 'flat',
+    parts: produceStallParts(),
   },
   {
     id: 'dressing-market-stall-mid',
@@ -1078,7 +1276,9 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
     x: -21.5,
     z: 9.2,
     yaw: 0,
-    parts: marketStallParts(),
+    function: 'produce',
+    awning: 'flat',
+    parts: produceStallParts(),
   },
   {
     id: 'dressing-market-stall-east',
@@ -1086,7 +1286,9 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
     x: -11.8,
     z: 9.2,
     yaw: 0,
-    parts: marketStallParts(),
+    function: 'produce',
+    awning: 'flat',
+    parts: produceStallParts(),
   },
   {
     id: 'dressing-market-stall-pocket',
@@ -1094,7 +1296,9 @@ const CLUSTER_TABLE: readonly ClusterSource[] = [
     x: 0.2,
     z: 9.2,
     yaw: 0,
-    parts: marketStallParts(),
+    function: 'produce',
+    awning: 'flat',
+    parts: produceStallParts(),
   },
   {
     id: 'dressing-market-bench-row',
@@ -1182,7 +1386,10 @@ const INNER_CLUSTER_TABLE: readonly ClusterSource[] = [
     x: -4.8,
     z: 11.2,
     yaw: 0,
-    parts: marketStallParts(),
+    // Greengrocer: the original crate/soil display and flat awning.
+    function: 'produce',
+    awning: 'flat',
+    parts: produceStallParts(),
   },
   {
     id: 'dressing-market-stall-mid',
@@ -1190,7 +1397,11 @@ const INNER_CLUSTER_TABLE: readonly ClusterSource[] = [
     x: -0.2,
     z: 11.2,
     yaw: 0,
-    parts: marketStallParts(),
+    // Bakery: one raised ridge gives the middle of the row a stronger
+    // foreground silhouette without lifting the whole row.
+    function: 'bakery',
+    awning: 'pitched',
+    parts: bakeryStallParts(),
   },
   {
     id: 'dressing-market-stall-east',
@@ -1198,7 +1409,11 @@ const INNER_CLUSTER_TABLE: readonly ClusterSource[] = [
     x: 4.4,
     z: 11.2,
     yaw: 0,
-    parts: marketStallParts(),
+    // Flower stall: tiered buckets and a scalloped awning beside the pocket
+    // room, still 1.6 m behind the footway.
+    function: 'flowers',
+    awning: 'scalloped',
+    parts: flowerStallParts(),
   },
   {
     id: 'dressing-market-bench-row',
@@ -1333,8 +1548,10 @@ function buildDressing(plan: PlacePlan): DressingData {
     const sin = Math.sin(rad);
     const right: Vec3 = [cos, 0, -sin];
     const forward: Vec3 = [sin, 0, cos];
+    const materials: MaterialKey[] = [];
     let height = 0;
     for (const part of source.parts) {
+      if (!materials.includes(part.key)) materials.push(part.key);
       const cx = source.x + part.x * cos + part.z * sin;
       const cz = source.z - part.x * sin + part.z * cos;
       const cy = CLUSTER_FLOOR + part.y + part.h / 2;
@@ -1351,6 +1568,9 @@ function buildDressing(plan: PlacePlan): DressingData {
       x1: rect.x1,
       z1: rect.z1,
       height,
+      materials,
+      ...(source.function === undefined ? {} : { function: source.function }),
+      ...(source.awning === undefined ? {} : { awning: source.awning }),
     });
   }
 

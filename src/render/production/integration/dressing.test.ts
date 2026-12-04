@@ -13,11 +13,21 @@
  * Determinism is asserted directly on two independent plan builds.
  */
 import { describe, expect, it } from 'vitest';
-import { builtMeshProblems } from '../contract';
+import { GAMEPLAY, builtMeshProblems } from '../contract';
 import type { BuildingSpec, MaterialKey, PlacePlan } from '../contract';
 import { buildIntegratedPlacePlan, buildPlacePlan } from '../place/district';
-import { DRESSING_BUDGETS, buildDressingMeshes, dressingCanopies, dressingClusters, dressingFigures } from './dressing';
-import type { DressingCluster, DressingFigure } from './dressing';
+import { assignNoteSites, noteBuildingSpec } from '../place/noteSites';
+import {
+  CANOPY_SCENE_POLICY,
+  DRESSING_BUDGETS,
+  buildDressingMeshes,
+  canopyRendersAtSceneEye,
+  dressingCanopies,
+  dressingClusters,
+  dressingFigures,
+  renderedCanopyHeight,
+} from './dressing';
+import type { DressingCluster, DressingFigure, MarketStallFunction } from './dressing';
 
 const EPS = 1e-9;
 const BAND = { x0: -29, z0: 0, x1: 13, z1: 5.0 } as const;
@@ -317,7 +327,9 @@ describe('baseline and composed dressing isolation', () => {
     const legacyCanopy = dressingCanopies(baseline).find((canopy) => canopy.id === 'canopy-plaza-east')!;
     expect([legacyCanopy.x, legacyCanopy.z]).toEqual([12.9, 7.6]);
     const innerCanopy = dressingCanopies(composed).find((canopy) => canopy.id === 'canopy-plaza-east')!;
-    expect([innerCanopy.x, innerCanopy.z]).toEqual([14.6, 13.2]);
+    // The composed accent sits south of the pocket-to-canal walking band, not
+    // in it: the walk from the pocket room to the promenade stays clear.
+    expect([innerCanopy.x, innerCanopy.z]).toEqual([13.2, 13.6]);
 
     // Figures follow the same split: legacy market figures stay west, the
     // composed row follows the south footway.
@@ -342,7 +354,7 @@ describe('dressingCanopies', () => {
 
   it('publishes the reviewed bounded canopy set with unique ids and finite values', () => {
     const canopies = dressingCanopies(buildIntegratedPlacePlan());
-    expect(canopies).toHaveLength(14);
+    expect(canopies).toHaveLength(15);
     expect(canopies.length).toBeLessThanOrEqual(DRESSING_BUDGETS.canopyLimit);
     expect(new Set(canopies.map((canopy) => canopy.id)).size).toBe(canopies.length);
     for (const canopy of canopies) {
@@ -388,7 +400,80 @@ describe('dressingCanopies', () => {
   it('keeps the frontage sightline band at or below 2.6 m', () => {
     for (const canopy of dressingCanopies(buildIntegratedPlacePlan())) {
       if (insideRect(BAND, canopy.x, canopy.z)) {
-        expect(canopy.height).toBeLessThanOrEqual(DRESSING_BUDGETS.lowCanopyMax + EPS);
+        expect(renderedCanopyHeight(canopy)).toBeLessThanOrEqual(DRESSING_BUDGETS.lowCanopyMax + EPS);
+      }
+    }
+  });
+
+  it('places the taller silhouette experiment inside the real scene clamp and outside the eye keep-out', () => {
+    const plan = buildIntegratedPlacePlan();
+    const specimen = dressingCanopies(plan).find((canopy) => canopy.id === 'shrub-townhouse-column');
+    expect(specimen).toBeDefined();
+    expect(specimen!.kind).toBe('shrub');
+
+    // The authored height survives the scene clamp unchanged: this is a real
+    // rendered specimen, not a value silently cut to 3 m.
+    expect(specimen!.height).toBeGreaterThan(DRESSING_BUDGETS.lowCanopyMax - 0.2);
+    expect(renderedCanopyHeight(specimen!)).toBeCloseTo(specimen!.height, 9);
+    expect(renderedCanopyHeight(specimen!)).toBeGreaterThanOrEqual(CANOPY_SCENE_POLICY.shrubMin - EPS);
+    expect(renderedCanopyHeight(specimen!)).toBeLessThanOrEqual(CANOPY_SCENE_POLICY.shrubMax + EPS);
+
+    // The scene skips canopies within 12 m of the ordinary gameplay eye. The
+    // experiment must be outside it, otherwise it would never reach the frame.
+    expect(CANOPY_SCENE_POLICY.eye).toEqual(GAMEPLAY.eye);
+    expect(canopyRendersAtSceneEye(specimen!)).toBe(true);
+    expect(Math.hypot(specimen!.x - GAMEPLAY.eye[0], specimen!.z - GAMEPLAY.eye[2])).toBeGreaterThan(
+      CANOPY_SCENE_POLICY.eyeKeepOut,
+    );
+
+    // It remains a low frontage specimen, not a tall canopy or a route obstacle.
+    expect(specimen!.height).toBeLessThanOrEqual(DRESSING_BUDGETS.lowCanopyMax + EPS);
+    expect(specimen!.x).toBeLessThan(-10);
+    expect(specimen!.z).toBeGreaterThan(0);
+    expect(specimen!.z).toBeLessThan(DRESSING_BUDGETS.circulation + 1);
+  });
+
+  it('keeps every rendered tall canopy out of the rail sightline from the gameplay eye', () => {
+    const plan = buildIntegratedPlacePlan();
+    const eye: CanalSegment = {
+      ax: GAMEPLAY.eye[0],
+      az: GAMEPLAY.eye[2],
+      bx: plan.railway.points[0]!.x,
+      bz: plan.railway.points[0]!.z,
+      half: 0,
+    };
+    const east: CanalSegment = {
+      ...eye,
+      bx: plan.railway.points[plan.railway.points.length - 1]!.x,
+      bz: plan.railway.points[plan.railway.points.length - 1]!.z,
+    };
+    const minClearance = 2.5;
+
+    for (const canopy of dressingCanopies(plan)) {
+      if (canopy.kind === 'shrub' || !canopyRendersAtSceneEye(canopy)) continue;
+      expect(pointSegmentDistance(canopy.x, canopy.z, eye)).toBeGreaterThanOrEqual(minClearance - EPS);
+      expect(pointSegmentDistance(canopy.x, canopy.z, east)).toBeGreaterThanOrEqual(minClearance - EPS);
+    }
+  });
+
+  it('keeps planting off the carriageway, market walk and canal walk', () => {
+    const plan = buildIntegratedPlacePlan();
+    const clearingStrips: Rect[] = [
+      // The carriageway between both sidewalk kerbs.
+      { x0: -46, z0: 2.6, x1: 17.4, z1: 6.8 },
+      // The market frontage walk between the south footway and the stall fronts.
+      { x0: -13.4, z0: 8.8, x1: 7.4, z1: 10.3 },
+      // The pocket-room walk to the canal promenade.
+      { x0: 14, z0: 8.8, x1: 15.65, z1: 13.4 },
+    ];
+    for (const canopy of dressingCanopies(plan)) {
+      for (const strip of clearingStrips) {
+        const strictlyInside =
+          canopy.x > strip.x0 + EPS &&
+          canopy.x < strip.x1 - EPS &&
+          canopy.z > strip.z0 + EPS &&
+          canopy.z < strip.z1 - EPS;
+        expect(strictlyInside).toBe(false);
       }
     }
   });
@@ -486,14 +571,7 @@ describe('buildDressingMeshes', () => {
     expect(clusters.length).toBeLessThanOrEqual(DRESSING_BUDGETS.clusterLimit);
     expect(new Set(clusters.map((cluster) => cluster.id)).size).toBe(clusters.length);
     expect(new Set(clusters.map((cluster) => cluster.reason))).toEqual(
-      new Set([
-        'cafe-terrace',
-        'fountain-pocket',
-        'canal-promenade',
-        'south-garden',
-        'market-promenade',
-        'plaza-edge',
-      ]),
+      new Set(['cafe-terrace', 'fountain-pocket', 'canal-promenade', 'south-garden', 'market-promenade', 'plaza-edge']),
     );
     for (const cluster of clusters) {
       expect(cluster.x1).toBeGreaterThan(cluster.x0);
@@ -718,6 +796,59 @@ describe('buildDressingMeshes', () => {
       expect(cluster.z1).toBeGreaterThan(cluster.z0);
       expect(insideRect(clusterRect(cluster), cluster.x, cluster.z)).toBe(true);
     }
+  });
+
+  it('gives the near-side row three bounded, readable functions instead of repeated silhouettes', () => {
+    const plan = buildIntegratedPlacePlan();
+    const stalls = marketClusters(plan)
+      .filter((cluster) => cluster.id.startsWith('dressing-market-stall'))
+      .sort((a, b) => a.x - b.x);
+    expect(stalls).toHaveLength(3);
+
+    const functions = stalls.map((stall) => stall.function);
+    expect(new Set(functions)).toEqual(new Set<MarketStallFunction>(['produce', 'bakery', 'flowers']));
+    expect(new Set(stalls.map((stall) => stall.awning))).toEqual(new Set(['flat', 'pitched', 'scalloped']));
+    expect(stalls.every((stall) => stall.function !== undefined && stall.awning !== undefined)).toBe(true);
+
+    const byFunction = new Map<MarketStallFunction, DressingCluster>();
+    for (const stall of stalls) byFunction.set(stall.function!, stall);
+
+    // Each function is carried by geometry the shared material families can
+    // read: produce crates, bakery trays/rack, or flower buckets and tips.
+    expect(byFunction.get('produce')!.materials).toEqual(expect.arrayContaining(['soil', 'canopyDeep']));
+    expect(byFunction.get('flowers')!.materials).toEqual(
+      expect.arrayContaining(['flowerWhite', 'canopyDeep', 'stone']),
+    );
+    expect(byFunction.get('bakery')!.materials).toEqual(expect.arrayContaining(['timber', 'paintedWood']));
+
+    // Bounded variation: a stronger centre silhouette, not a blanket raise.
+    const heights = stalls.map((stall) => stall.height);
+    for (const height of heights) {
+      expect(height).toBeGreaterThanOrEqual(DRESSING_BUDGETS.stallHeightMin - EPS);
+      expect(height).toBeLessThanOrEqual(DRESSING_BUDGETS.stallHeightMax + EPS);
+    }
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.05);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(0.3);
+  });
+
+  it('keeps the varied market row and the taller specimen clear of the café growth envelope', () => {
+    const plan = buildIntegratedPlacePlan();
+    const cafeSite = plan.sites.find((site) => site.key === 'production:cafe')!;
+    const { placements } = assignNoteSites([{ threadId: 'grown-cafe', title: 'Café', floors: 2 }]);
+    const grownCafe = noteBuildingSpec(plan, placements[0]!);
+    const grownRect = buildingRect(grownCafe);
+    expect(grownRect.x1).toBeGreaterThan(cafeSite.x1 - EPS);
+    expect(grownRect.x1).toBeLessThanOrEqual(cafeSite.x1 + EPS);
+
+    const specimen = dressingCanopies(plan).find((canopy) => canopy.id === 'shrub-townhouse-column')!;
+    for (const cluster of marketClusters(plan)) {
+      expect(rectsOverlap(clusterRect(cluster), grownRect)).toBe(false);
+      expect(rectsOverlap(clusterRect(cluster), cafeSite)).toBe(false);
+    }
+    expect(insideRect(cafeSite, specimen.x, specimen.z)).toBe(false);
+    expect(rectGap({ x0: specimen.x, z0: specimen.z, x1: specimen.x, z1: specimen.z }, grownRect)).toBeGreaterThan(
+      DRESSING_BUDGETS.circulation,
+    );
   });
 
   it('leaves at least 1.6 m of clear walking between the market furniture and the south footway', () => {
