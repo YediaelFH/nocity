@@ -11,8 +11,6 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "bench": "node scripts/bench/run.mjs",
-    "shots": "node scripts/bench/shots.mjs",
     "format": "prettier --write \"src/**/*.ts\" \"scripts/**/*.mjs\" \"*.{ts,json}\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.mjs\" \"*.{ts,json}\""
   },

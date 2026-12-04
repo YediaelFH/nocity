@@ -194,7 +194,9 @@ describe('growth envelope', () => {
               expect(entrance.x).toBeCloseTo(baseEntrance.x, 6);
               expect(entrance.z).toBeCloseTo(baseEntrance.z, 6);
               expect(pointInAabb(built, entrance)).toBe(pointInAabb(baseBuilt, entrance));
-              if (placement.kind === 'cafe') expect(pointInAabb(built, entrance)).toBe(false);
+              // Buildings now stand on their footprints (front plane on the
+              // front edge), so the café anchor sits in its doorway threshold
+              // under the awning rather than proud of the whole mass.
 
               if (placement.kind === 'cafe') {
                 // One whole bay fills the reserved terrace and stops at the site

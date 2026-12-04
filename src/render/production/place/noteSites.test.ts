@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { fnv1a32 } from '../../../core/hash';
 import { BAY_WIDTH, FLOOR_HEIGHT } from '../contract';
 import type { BuildingSpec, PlacePlan } from '../contract';
-import { NOTE_SITE_ORDER, buildIntegratedPlacePlan, buildPlacePlan } from './district';
+import { NOTE_SITE_ORDER, PACKED_ROW_GAP, buildIntegratedPlacePlan, buildPlacePlan } from './district';
 import { assignNoteSites, noteBuildingSpec } from './noteSites';
 import type { NotePlacementInput } from './noteSites';
 
@@ -80,7 +80,9 @@ describe('NOTE_SITE_ORDER', () => {
 
         const mass = massOf(plan, definition.massId);
         const massRect = rectOf(mass);
-        expect(site!.x0).toBeCloseTo(massRect.x0, 6);
+        // Packed neighbour-row masses are inset by half the row gap per side.
+        const inset = definition.massId.startsWith('neighbour-') ? PACKED_ROW_GAP / 2 : 0;
+        expect(site!.x0).toBeCloseTo(massRect.x0 - inset, 6);
         expect(site!.z0).toBeCloseTo(massRect.z0, 6);
         expect(site!.z1).toBeCloseTo(massRect.z1, 6);
         if (definition.kind === 'cafe') {
@@ -89,7 +91,7 @@ describe('NOTE_SITE_ORDER', () => {
           expect(site!.x1).toBeCloseTo(massRect.x1 + 2.8, 6);
           expect(massRect.x1).toBeCloseTo(0.7, 6);
         } else {
-          expect(site!.x1).toBeCloseTo(massRect.x1, 6);
+          expect(site!.x1).toBeCloseTo(massRect.x1 + inset, 6);
         }
       }
     }

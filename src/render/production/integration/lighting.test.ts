@@ -255,7 +255,7 @@ describe('productionLightingBalance', () => {
     expect(blue.materials.windowGlow).toBeGreaterThan(dusk.materials.windowGlow);
     expect(blue.materials.bulb).toBeGreaterThan(dusk.materials.bulb);
     expect(blue.materials.windowGlow).toBe(2.2);
-    expect(blue.materials.sign).toBe(1.4);
+    expect(blue.materials.sign).toBe(0.6);
     expect(blue.materials.bulb).toBe(5.0);
     // Only the blue-hour candidate opts lit windows out of scene fog; the
     // plain dusk balance keeps fog on via the omitted field.

@@ -41,9 +41,8 @@ function mountNotes(continuation: boolean): ThoughtCaptureController | null {
 }
 
 async function main(): Promise<void> {
-  // Query precedence lives in `resolveRoute`: gallery, bench, blockout, place,
-  // city2 (+live), then the root. Review routes do not mount the note UI; the
-  // root (the main experience) and `?city2&live` mount it with continuation.
+  // `resolveRoute`: the root (the main experience) and `?city2&live` mount the
+  // note UI with continuation; `?city2` shows the district without it.
   const route = resolveRoute(window.location.search);
 
   const mountsNotes = route.kind === 'city2-live' || route.kind === 'production-root';
@@ -57,33 +56,9 @@ async function main(): Promise<void> {
   }
 
   try {
+    // Renderer modules load lazily, so a renderer failure cannot stop the note
+    // UI (mounted above) from working.
     switch (route.kind) {
-      case 'bench': {
-        // Renderer modules load lazily so a renderer module failure cannot stop
-        // the note UI from mounting on the primary page.
-        const { createBenchPage } = await import('./render/bench/benchPage');
-        await createBenchPage(canvas);
-        return;
-      }
-      case 'gallery': {
-        const { createGallery } = await import('./render/gallery');
-        const { deviceType } = await createGallery(canvas);
-        status.textContent = `Gallery · ${deviceType}`;
-        return;
-      }
-      case 'blockout': {
-        const { createCityBlockout } = await import('./render/cityBlockout');
-        const { deviceType } = await createCityBlockout(canvas);
-        status.textContent = `Blockout · ${deviceType}`;
-        return;
-      }
-      case 'place': {
-        // The review route mounts the production scene, not the legacy blockout.
-        const { createPlaceReview } = await import('./render/place/placeReview');
-        const { deviceType } = await createPlaceReview(canvas);
-        status.textContent = `Place · ${deviceType}`;
-        return;
-      }
       case 'city2':
       case 'city2-live':
       case 'production-root': {
@@ -128,8 +103,7 @@ async function main(): Promise<void> {
     if (route.kind === 'city2-live' || route.kind === 'production-root') {
       // The note UI is already mounted above, so capture and reading keep
       // working when the renderer module or the graphics device fails. Keep the
-      // explanation readable above the notes panel. Gallery, benchmark,
-      // blockout, and place keep their existing failure status.
+      // explanation readable above the notes panel.
       status.classList.add('notes-status-failure');
       status.textContent = '3D view unavailable — your notes still work.';
     } else {

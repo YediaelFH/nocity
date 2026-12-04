@@ -116,14 +116,16 @@ describe('café growth contract', () => {
   });
 
   it('keeps the built door on the entrance anchor for 1..6 bays', () => {
-    const doorCentreX = (built: BuiltBuilding): number => {
+    const doorCentreX = (built: BuiltBuilding, spec: BuildingSpec): number => {
+      // The kit front plane is baked on the footprint front edge.
+      const front = spec.z + spec.depth / 2;
       const xs: number[] = [];
       for (const mesh of built.meshes ?? []) {
         if (mesh.material !== 'paintedWood') continue;
         for (let i = 0; i < mesh.positions.length; i += 3) {
           const y = mesh.positions[i + 1]!;
           const z = mesh.positions[i + 2]!;
-          if (y > 0.4 && y < 2.8 && z > -0.19 && z < -0.17) xs.push(mesh.positions[i]!);
+          if (y > 0.4 && y < 2.8 && z - front > -0.19 && z - front < -0.17) xs.push(mesh.positions[i]!);
         }
       }
       return (Math.min(...xs) + Math.max(...xs)) / 2;
@@ -133,7 +135,7 @@ describe('café growth contract', () => {
       const spec = GROWTH.extendFrontage(CAFE_SPEC, bays);
       const expected = entranceWorld(spec);
       const built = buildCafe(spec);
-      expect(Math.abs(doorCentreX(built) - expected.x)).toBeLessThanOrEqual(1e-6);
+      expect(Math.abs(doorCentreX(built, spec) - expected.x)).toBeLessThanOrEqual(1e-6);
     }
   });
 

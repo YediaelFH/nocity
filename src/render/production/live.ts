@@ -343,7 +343,12 @@ export async function createProductionLivePage(
   // canvas (focused tests) simply has no document and no controls.
   const document = canvas.ownerDocument;
   if (document !== null && document !== undefined) {
-    mountViewControls(document, scene);
+    // Only the composed Home view is offered; the other anchors turned the
+    // camera onto unfinished backs of the district.
+    mountViewControls(document, {
+      anchors: () => scene.anchors().filter((id) => id === 'opening'),
+      showAnchor: (id) => scene.showAnchor(id),
+    });
   }
 
   report();

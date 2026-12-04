@@ -23,8 +23,11 @@ export interface ViewOption {
  * and incomplete scenes keep their existing camera behavior.
  */
 const OFFERED_VIEWS: readonly ViewOption[] = [
-  // One composed view: other anchors turned the camera onto unfinished backs.
   { id: 'opening', label: 'Home' },
+  { id: 'overview', label: 'Map' },
+  { id: 'street', label: 'Street' },
+  { id: 'canal', label: 'Canal' },
+  { id: 'plaza', label: 'Plaza' },
 ];
 
 /** The offered views supported by `anchors`, in offered order. */

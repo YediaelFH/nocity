@@ -9,7 +9,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { GAMEPLAY, TOPDOWN, anchorFromPose } from '../contract';
 import type { BuildingSpec, CameraAnchor, PlacePlan, PlaceRailwayPlan, PublicSpaceSpec } from '../contract';
-import { DISTRICT, NOTE_SITE_ORDER, buildIntegratedPlacePlan, buildPlacePlan, isInnerDistrictPlan } from './district';
+import { DISTRICT, NOTE_SITE_ORDER, PACKED_ROW_GAP, buildIntegratedPlacePlan, buildPlacePlan, isInnerDistrictPlan } from './district';
 
 interface Rect {
   x0: number;
@@ -276,7 +276,9 @@ describe('buildPlacePlan', () => {
       const matches = masses.filter((mass) => mass.id === definition.massId);
       expect(matches).toHaveLength(1);
       const mass = matches[0]!;
-      expect(site!.x0).toBeCloseTo(mass.x - mass.width / 2, 6);
+      // Packed neighbour-row masses are inset by half the row gap per side.
+      const inset = definition.massId.startsWith('neighbour-') ? PACKED_ROW_GAP / 2 : 0;
+      expect(site!.x0).toBeCloseTo(mass.x - mass.width / 2 - inset, 6);
       expect(site!.z0).toBeCloseTo(mass.z - mass.depth / 2, 6);
       expect(site!.z1).toBeCloseTo(mass.z + mass.depth / 2, 6);
       if (definition.kind === 'cafe') {
@@ -286,7 +288,7 @@ describe('buildPlacePlan', () => {
         expect(site!.x1).toBeCloseTo(mass.x + mass.width / 2 + 2.8, 6);
         expect(site!.x1 - (mass.x + mass.width / 2)).toBeCloseTo(2.8, 6);
       } else {
-        expect(site!.x1).toBeCloseTo(mass.x + mass.width / 2, 6);
+        expect(site!.x1).toBeCloseTo(mass.x + mass.width / 2 + inset, 6);
       }
     }
 
@@ -787,7 +789,7 @@ describe('buildIntegratedPlacePlan', () => {
     // mass and north of the near-layer east end, not inside either row.
     const farEast = baseline.background.find((mass) => mass.id === 'fabric-far-04')!;
     const nearEast = baseline.background.find((mass) => mass.id === 'fabric-near-04')!;
-    expect(rectGap(rect, buildingRect(farEast))).toBeCloseTo(0.7, 9);
+    expect(rectGap(rect, buildingRect(farEast))).toBeCloseTo(0.7 + PACKED_ROW_GAP / 2, 9);
     expect(rectGap(rect, buildingRect(nearEast))).toBeGreaterThan(0);
     expect(rect.z1).toBeLessThan(buildingRect(nearEast).z0);
   });

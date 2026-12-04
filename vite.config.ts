@@ -10,5 +10,8 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // Geometry property tests build whole districts; under a parallel full run
+    // they exceed the 5 s default without being wrong.
+    testTimeout: 120000,
   },
 });
