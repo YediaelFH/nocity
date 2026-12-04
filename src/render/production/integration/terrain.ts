@@ -108,6 +108,17 @@ function offset(section: CanalSection, distance: number): Point2 {
   };
 }
 
+/**
+ * World z where a section's cross-section line reaches a world x.
+ *
+ * The cross-section runs along the unit normal, so the slope is `nz / nx`.
+ * The production centreline is z-monotonic (guarded above), which keeps `nx`
+ * positive.
+ */
+function sectionZAtX(section: CanalSection, x: number): number {
+  return section.z + ((x - section.x) * section.nz) / section.nx;
+}
+
 function solidBase(
   builder: MeshBuilder,
   left: number,
@@ -161,32 +172,59 @@ export function buildBaseTerrain(
     return bakeMeshes(builder, { x: 0, z: 0, yaw: 0 });
   }
 
-  // End landings stay solid across the full footprint. Their shared walls with
-  // the side strips close the trench at the canal's two open ends.
-  builder.box(
-    'stone',
-    [(left + right) / 2, (top + bed) / 2, (north + startZ) / 2],
-    [right - left, top - bed, startZ - north],
+  // The end cross-sections are oblique: `first`/`last` change z as they run
+  // along their normal. Cap to that actual line, not to `startZ`/`endZ`, or the
+  // solid landing overdraws the water sliver of an interior point that sits
+  // just past the plan's z bound.
+  const firstZLeft = sectionZAtX(first, left);
+  const firstZRight = sectionZAtX(first, right);
+  const lastZLeft = sectionZAtX(last, left);
+  const lastZRight = sectionZAtX(last, right);
+  if (![firstZLeft, firstZRight, lastZLeft, lastZRight].every((z) => north < z && z < south)) {
+    // A near-horizontal cross-section would send the cap line off the apron;
+    // keep the base solid instead of emitting a broken landing.
+    solidBase(builder, left, right, north, south, top, bed);
+    return bakeMeshes(builder, { x: 0, z: 0, yaw: 0 });
+  }
+
+  // End landings stay solid across the full footprint, bounded by the actual
+  // offset end edge. Their shared walls with the side strips close the trench
+  // at the canal's two open ends.
+  extrudeConvex(
+    builder,
+    [
+      { x: left, z: north },
+      { x: right, z: north },
+      { x: right, z: firstZRight },
+      { x: left, z: firstZLeft },
+    ],
+    bed,
+    top,
   );
-  builder.box(
-    'stone',
-    [(left + right) / 2, (top + bed) / 2, (endZ + south) / 2],
-    [right - left, top - bed, south - endZ],
+  extrudeConvex(
+    builder,
+    [
+      { x: left, z: south },
+      { x: right, z: south },
+      { x: right, z: lastZRight },
+      { x: left, z: lastZLeft },
+    ],
+    bed,
+    top,
   );
 
-  // West and east upper fill: each follows the canal's own mitered cut edge, so
-  // a bend leaves no wedge gap between the bank and the channel.
-  const west: Point2[] = [{ x: left, z: startZ }];
-  const east: Point2[] = [{ x: right, z: startZ }];
+  // West and east upper fill: each follows the canal's own mitered cut edge,
+  // keeping the true offset z (not the centreline z), so a bend and the oblique
+  // ends leave no wedge gap between the bank, the end cap and the channel.
+  const west: Point2[] = [{ x: left, z: firstZLeft }];
+  const east: Point2[] = [{ x: right, z: firstZRight }];
   for (const section of sections) {
     const cut = section.half + CUT_PAST_WATER;
-    const westPoint = offset(section, -cut);
-    const eastPoint = offset(section, cut);
-    west.push({ x: westPoint.x, z: section.z });
-    east.push({ x: eastPoint.x, z: section.z });
+    west.push(offset(section, -cut));
+    east.push(offset(section, cut));
   }
-  west.push({ x: left, z: endZ });
-  east.push({ x: right, z: endZ });
+  west.push({ x: left, z: lastZLeft });
+  east.push({ x: right, z: lastZRight });
   extrudeConvex(builder, west, bed, top);
   extrudeConvex(builder, east, bed, top);
 

@@ -233,20 +233,34 @@ describe('buildBaseTerrain', () => {
   it('Property 7: no base terrain intrudes into the central water column above the water plane', () => {
     const terrain = triangles(buildBaseTerrain(PLAN));
     expect(terrain.length).toBeGreaterThan(0);
+    // The end cross-sections are oblique, so a point sampled just inside the
+    // centreline end can sit beyond the plan's z bound while still over water.
+    // Sample both end bands as well as the interior; the old 0.01..0.99 range
+    // never reached the sliver the end cap used to overdraw.
+    const fraction = fc.oneof(
+      fc.double({ min: 0.01, max: 0.99, noNaN: true }),
+      fc.double({ min: 0.00001, max: 0.002, noNaN: true }),
+      fc.double({ min: 0.998, max: 0.99999, noNaN: true }),
+    );
     fc.assert(
-      fc.property(
-        fc.double({ min: 0.01, max: 0.99, noNaN: true }),
-        fc.double({ min: -0.7, max: 0.7, noNaN: true }),
-        (fraction, across) => {
-          const frame = sampleCentreline(fraction);
-          const x = frame.x + frame.nx * frame.half * across;
-          const z = frame.z + frame.nz * frame.half * across;
-          const blockers = covering(terrain, x, z).filter((triangle) => triangle.maxY >= WATER_Y - EPS);
-          expect(blockers).toHaveLength(0);
-        },
-      ),
+      fc.property(fraction, fc.double({ min: -0.7, max: 0.7, noNaN: true }), (station, across) => {
+        const frame = sampleCentreline(station);
+        const x = frame.x + frame.nx * frame.half * across;
+        const z = frame.z + frame.nz * frame.half * across;
+        const blockers = covering(terrain, x, z).filter((triangle) => triangle.maxY >= WATER_Y - EPS);
+        expect(blockers).toHaveLength(0);
+      }),
       { numRuns: 150 },
     );
+  });
+
+  it('keeps the oblique north end over water free of the solid landing', () => {
+    // Regression: this interior point is just inside the centreline start but
+    // north of z=-40 because the first canal section is oblique. A solid north
+    // cap that stopped at world z=-40 overdrew it.
+    const terrain = triangles(buildBaseTerrain(PLAN));
+    const blockers = covering(terrain, 20.9879747, -40.0095397).filter((triangle) => triangle.maxY >= WATER_Y - EPS);
+    expect(blockers).toHaveLength(0);
   });
 
   it('keeps solid upper fill under both banks through every bend joint', () => {
