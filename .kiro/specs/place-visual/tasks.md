@@ -293,3 +293,7 @@ Tasks 1–4 record the original round-two approach. Its checkpoint was rejected;
     - In `src/render/production/scene.ts` only, after W2 and W4 land, mount the skyline cards and practical glow for the integrated blue-hour candidate with shadow flags and guarded error handling. Verify the cards render inside the camera far plane; raise the far only for the candidate path if clipped, and record it.
     - Captured at `69e1c59` in `~/nocity-morning-review/review-0115/`: six warm plus six neutral poses, both card layers and practical glow mounted, camera far 200, maximum card distance 145.5 m (Overview), `poseClear` and `clearance` true. Far plane was not raised.
     - _Requirements: 4.5, 5.6, 5.7, 5.9_
+  - [ ] 5.56 Correct the blue-hour value hierarchy, skyline scale and Plaza/Canal framing
+    - Use `src/render/production/integration/lighting.ts`, `src/render/production/integration/previewAtmosphere.ts`, `src/render/production/integration/skylineCards.ts`, and `src/render/production/place/district.ts` (Plaza/Canal anchors only) for the owner-directed corrective pass. Keep the W1 baseline in the diff record, update the pin tests, and judge the matched before/after set.
+    - Reviewed `~/nocity-morning-review/review-wip-5.56/{before,after}` at `c10e640`: J1/J2/J3 kept. Pin tests updated to the new values; the full suite and release build are the remaining gate.
+    - _Requirements: 1.1, 1.4, 4.2, 4.3, 4.5, 5.3, 5.7_

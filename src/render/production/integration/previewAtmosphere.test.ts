@@ -16,6 +16,7 @@ import { PRODUCTION_SKY_HORIZON } from '../performance/presets';
 import type { CandidateHorizonFogTarget } from './previewAtmosphere';
 import {
   applyCandidateHorizonFog,
+  CANDIDATE_BLOOM,
   CANDIDATE_DUSK_HAZE,
   candidateHorizonRgb,
   HORIZON_FOG_RANGE,
@@ -59,6 +60,7 @@ interface FakeTarget {
     };
     readonly ssao: { type: string };
     readonly vignette: { intensity: number };
+    readonly bloom: { intensity: number };
     readonly taa: { enabled: boolean };
     updateCalls: number;
     update(): void;
@@ -78,6 +80,7 @@ function fakeTarget(): FakeTarget {
     volumetricFog,
     ssao: { type: 'lighting' },
     vignette: { intensity: 0.24 },
+    bloom: { intensity: 0.03 },
     taa: { enabled: true },
     updateCalls: 0,
     update(): void {
@@ -105,6 +108,7 @@ function rewriteEnvironment(fake: FakeTarget): void {
   // Stage.applyQuality and applyEnvironment restore their own effect settings.
   fake.frame.ssao.type = 'lighting';
   fake.frame.vignette.intensity = 0.24;
+  fake.frame.bloom.intensity = 0.03;
 }
 
 function runListeners(fake: FakeTarget): void {
@@ -142,6 +146,7 @@ describe('applyCandidateHorizonFog', () => {
     expect(fake.fog.start).toBe(HORIZON_FOG_RANGE.start);
     expect(fake.fog.end).toBe(HORIZON_FOG_RANGE.end);
     expect(fake.frame.volumetricFog.enabled).toBe(false);
+    expect(fake.frame.bloom.intensity).toBe(CANDIDATE_BLOOM);
     expect(fake.frame.updateCalls).toBe(1);
   });
 
@@ -149,6 +154,7 @@ describe('applyCandidateHorizonFog', () => {
     const fake = fakeTarget();
     const { scale, steps, localOmniLights } = fake.frame.volumetricFog;
     const taa = fake.frame.taa.enabled;
+    const bloom = fake.frame.bloom.intensity;
 
     applyCandidateHorizonFog(fake.target, 'neutral');
 
@@ -158,6 +164,8 @@ describe('applyCandidateHorizonFog', () => {
     expect(fake.frame.volumetricFog.steps).toBe(steps);
     expect(fake.frame.volumetricFog.localOmniLights).toBe(localOmniLights);
     expect(fake.frame.taa.enabled).toBe(taa);
+    // 5.56 pins the warmer bloom to the warm state only.
+    expect(fake.frame.bloom.intensity).toBe(bloom);
   });
 
   it('uses the authored neutral horizon without touching the rest of the shared settings', () => {
@@ -180,10 +188,10 @@ describe('applyCandidateHorizonFog', () => {
 
     applyCandidateHorizonFog(fake.target, 'warm');
 
-    // 132 / 255 = 0.5176. If the candidate pre-linearised it, it would be much
+    // 100 / 255 = 0.3922. If the candidate pre-linearised it, it would be much
     // lower and `setFogConstants()` would linearise it a second time.
-    const doubleLinearised = ((132 / 255 + 0.055) / 1.055) ** 2.4;
-    expect(fake.fog.color.r).toBeCloseTo(132 / 255, 12);
+    const doubleLinearised = ((100 / 255 + 0.055) / 1.055) ** 2.4;
+    expect(fake.fog.color.r).toBeCloseTo(100 / 255, 12);
     expect(fake.fog.color.r).not.toBeCloseTo(doubleLinearised, 4);
   });
 
@@ -197,6 +205,7 @@ describe('applyCandidateHorizonFog', () => {
     expect(fake.frame.volumetricFog.enabled).toBe(true);
     expect(fake.frame.ssao.type).toBe('lighting');
     expect(fake.frame.vignette.intensity).toBe(0.24);
+    expect(fake.frame.bloom.intensity).toBe(0.03);
 
     runListeners(fake);
 
@@ -207,6 +216,7 @@ describe('applyCandidateHorizonFog', () => {
     expect(fake.frame.volumetricFog.enabled).toBe(false);
     expect(fake.frame.ssao.type).toBe('none');
     expect(fake.frame.vignette.intensity).toBe(0.2);
+    expect(fake.frame.bloom.intensity).toBe(CANDIDATE_BLOOM);
   });
 
   it('retargets one listener instead of stacking a second when the light changes', () => {
@@ -242,15 +252,15 @@ describe('applyCandidateHorizonFog', () => {
 
   it('keeps the near district out of the fog and lets the far layers stay readable', () => {
     // The matched anchors are 30-45 m from the place; the furthest enclosure
-    // corner is about 125 m from the Overview. 5.49 pushed both stops back so
-    // that corner is under half-hazed instead of nearly saturated, but still
-    // hazed enough to keep the distant layers from reading as a hard card.
-    expect(HORIZON_FOG_RANGE.start).toBe(60);
-    expect(HORIZON_FOG_RANGE.end).toBe(210);
+    // corner is about 125 m from the Overview. 5.56 pulls the near stop in so
+    // fog starts at the furthest anchor, and the far corner sits just over
+    // half-hazed: still readable, not a hard card and not near saturation.
+    expect(HORIZON_FOG_RANGE.start).toBe(45);
+    expect(HORIZON_FOG_RANGE.end).toBe(190);
     const farCorner = 125;
     const farHaze = (farCorner - HORIZON_FOG_RANGE.start) / (HORIZON_FOG_RANGE.end - HORIZON_FOG_RANGE.start);
     expect(farHaze).toBeGreaterThan(0.2);
-    expect(farHaze).toBeLessThan(0.5);
+    expect(farHaze).toBeLessThan(0.6);
     expect(HORIZON_FOG_RANGE.end).toBeGreaterThan(HORIZON_FOG_RANGE.start);
     expect(Number.isFinite(HORIZON_FOG_RANGE.start)).toBe(true);
     expect(Number.isFinite(HORIZON_FOG_RANGE.end)).toBe(true);

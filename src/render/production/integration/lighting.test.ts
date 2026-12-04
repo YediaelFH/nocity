@@ -211,27 +211,28 @@ describe('productionLightingBalance', () => {
     expect(sun.intensity).toBeLessThan(TIME_PRESETS.dusk.sunIntensity);
     expect(sun.intensity).toBeGreaterThanOrEqual(0.4);
     expect(sun.color[2]).toBeGreaterThan(sun.color[0]);
-    expect(sun.color).toEqual([0.8, 0.82, 0.96]);
-    expect(sun.intensity).toBe(0.85);
+    expect(sun.color).toEqual([0.7, 0.76, 0.98]);
+    expect(sun.intensity).toBe(0.7);
 
-    // Legible fill: a stronger lift than the dusk balance, cool but not a blue
-    // wash. The 5.49 calibration lifted both the value and the blue bias.
+    // Legible fill: still a lift over the dusk balance, cool but not a blue
+    // wash. 5.49 calibrated the blue bias; 5.56 lowers the fill so the
+    // practicals, not the ambient, carry the frame.
     expect(luminance(blue.ambient)).toBeGreaterThanOrEqual(luminance(dusk.ambient) * 0.95);
     expect(luminance(blue.ambient)).toBeLessThanOrEqual(luminance(dusk.ambient) * 1.3);
     expect(blue.ambient[2] / blue.ambient[0]).toBeLessThan(1.5);
-    expect(blue.ambient[0]).toBeCloseTo(0.555, 6);
-    expect(blue.ambient[1]).toBeCloseTo(0.5775, 6);
-    expect(blue.ambient[2]).toBeCloseTo(0.715, 6);
+    expect(blue.ambient[0]).toBeCloseTo(0.456, 6);
+    expect(blue.ambient[1]).toBeCloseTo(0.468, 6);
+    expect(blue.ambient[2]).toBeCloseTo(0.612, 6);
 
-    // Just above unity: recovered shadows without a blown frame or
-    // daylight-bright facades.
+    // At unity: recovered shadows without a blown frame or daylight-bright
+    // facades. 5.56 trades the extra exposure for a stronger grade.
     expect(blue.exposure).toBeGreaterThan(dusk.exposure);
     expect(blue.exposure).toBeGreaterThanOrEqual(1.0);
     expect(blue.exposure).toBeLessThanOrEqual(1.08);
-    expect(blue.exposure).toBe(1.06);
-    expect(blue.grading.contrast).toBe(0.02);
-    expect(blue.grading.saturation).toBe(0);
-    expect(blue.grading.tint).toEqual([0.98, 0.99, 1.02]);
+    expect(blue.exposure).toBe(1.0);
+    expect(blue.grading.contrast).toBe(0.09);
+    expect(blue.grading.saturation).toBe(0.06);
+    expect(blue.grading.tint).toEqual([0.99, 0.99, 1.02]);
 
     // Same roles, placement and count: the 5-7 light budget is untouched.
     const base = productionLocalLights('warm', plan, dusk);
@@ -239,10 +240,12 @@ describe('productionLightingBalance', () => {
     expect(roles(lights)).toEqual(roles(base));
     expect(lights.length).toBeLessThanOrEqual(7);
 
-    // Practicals soften and the cool fill gains authority: the cafe is no
-    // longer the only lit object, and no range grows into a floodlight.
+    // Practicals soften against the dusk balance but still dominate the cool
+    // fill, which stays present as a subordinate ambient lift. No range grows
+    // into a floodlight.
     expect(sumIntensity(lights, true)).toBeLessThan(sumIntensity(base, true));
-    expect(sumIntensity(lights, false)).toBeGreaterThan(sumIntensity(base, false));
+    expect(sumIntensity(lights, true)).toBeGreaterThan(sumIntensity(lights, false));
+    expect(sumIntensity(lights, false)).toBeGreaterThan(0);
     for (const light of lights) {
       expect(light.range).toBeGreaterThan(0);
       if (warmRoles.has(light.role)) expect(light.range).toBeLessThanOrEqual(12);
@@ -251,9 +254,13 @@ describe('productionLightingBalance', () => {
     // Emissive authority follows the practicals.
     expect(blue.materials.windowGlow).toBeGreaterThan(dusk.materials.windowGlow);
     expect(blue.materials.bulb).toBeGreaterThan(dusk.materials.bulb);
-    expect(blue.materials.windowGlow).toBe(1.05);
-    expect(blue.materials.sign).toBe(1.0);
-    expect(blue.materials.bulb).toBe(4.2);
+    expect(blue.materials.windowGlow).toBe(2.2);
+    expect(blue.materials.sign).toBe(1.4);
+    expect(blue.materials.bulb).toBe(5.0);
+    // Only the blue-hour candidate opts lit windows out of scene fog; the
+    // plain dusk balance keeps fog on via the omitted field.
+    expect(blue.windowFog).toBe(false);
+    expect(dusk.windowFog).toBeUndefined();
   });
 });
 

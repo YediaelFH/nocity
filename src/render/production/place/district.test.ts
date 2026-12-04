@@ -543,8 +543,8 @@ describe('buildIntegratedPlacePlan', () => {
   it('pins the approved Plaza and Canal framing', () => {
     const plan = buildIntegratedPlacePlan();
     const cases = [
-      { id: 'plaza', eye: [8.6, 5.0, 14.4], target: [13.0, 0.6, 6.0] },
-      { id: 'canal', eye: [17.0, 4.6, 13.8], target: [20.3, 0.0, 4.0] },
+      { id: 'plaza', eye: [4.0, 12.0, 18.5], target: [5.5, 0.5, 4.5] },
+      { id: 'canal', eye: [10.0, 13.0, 12.0], target: [19.5, 0.0, -10.0] },
     ] as const;
     for (const expected of cases) {
       const anchor = plan.anchors[expected.id]!;
