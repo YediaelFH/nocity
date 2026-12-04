@@ -19,6 +19,7 @@ import type { SliceLight } from '../slice/c2/contract';
 import { placementsForEntries } from './livePlacement';
 import type { NotePlacement } from './place/noteSites';
 import { createProductionScene } from './scene';
+import { mountViewControls } from './views';
 
 export interface ProductionLiveOptions {
   thoughts: ThoughtCaptureController;
@@ -210,6 +211,17 @@ export async function createProductionLivePage(
   (window as unknown as { nocityCity2Live: ProductionLiveApi }).nocityCity2Live = api;
 
   await scene.ready;
+
+  // Ordinary player controls for the guarded anchors the scene publishes. The
+  // initial `view` flag, the matched poses and the canvas picking stay as they
+  // were; no view is selected until the player asks for one. The note panel is
+  // mounted in the same document, so the bar mounts there too; a detached
+  // canvas (focused tests) simply has no document and no controls.
+  const document = canvas.ownerDocument;
+  if (document !== null && document !== undefined) {
+    mountViewControls(document, scene);
+  }
+
   report();
   api.ready = true;
 

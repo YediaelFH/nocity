@@ -1,0 +1,101 @@
+/*
+ * Live-preview view bar: ordinary player controls over the production scene.
+ *
+ * It sits in the top-right corner, clear of the note panel on the left edge and
+ * the status line at the bottom right. It stays below the note panel's stacking
+ * context so the notebook always wins, and only the bar itself takes pointer
+ * events, leaving canvas picking usable everywhere else.
+ *
+ * Invariant: above the mobile breakpoint the bar's left edge never crosses the
+ * notebook column. The desktop note panel is content-box: left 12 + content 360
+ * + padding 28 + border 2 = right edge 402, so the bar reserves 8px after it
+ * (left >= 410) and 12px at the right edge, giving max-width 100vw - 422px and
+ * a 420px cap on wide screens. Keep those constants in sync with the panel.
+ */
+
+.views-bar {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  left: auto;
+  z-index: 19;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: min(420px, calc(100vw - 422px));
+  padding: 8px 10px;
+  border: 1px solid rgba(215, 227, 240, 0.18);
+  border-radius: 12px;
+  background: rgba(6, 10, 18, 0.84);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(8px);
+  color: #e7eef7;
+  font-family: system-ui, sans-serif;
+  pointer-events: auto;
+}
+
+.views-button {
+  padding: 6px 10px;
+  border: 1px solid rgba(215, 227, 240, 0.35);
+  border-radius: 8px;
+  background: rgba(22, 28, 44, 0.9);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.views-button:hover {
+  background: rgba(40, 50, 74, 0.95);
+}
+
+.views-button[aria-pressed='true'] {
+  border-color: rgba(255, 214, 138, 0.75);
+  background: rgba(92, 66, 30, 0.85);
+  color: #ffe6b8;
+}
+
+.views-button:focus-visible {
+  outline: 2px solid #ffd68a;
+  outline-offset: 2px;
+}
+
+.views-status,
+.views-error {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: right;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.views-status {
+  color: rgba(231, 238, 247, 0.72);
+}
+
+.views-error {
+  color: #ffc9c2;
+}
+
+.views-error:empty {
+  display: none;
+}
+
+/* The note panel becomes a bottom sheet, so the top edge is free. */
+@media (max-width: 640px) {
+  .views-bar {
+    right: 8px;
+    left: 8px;
+    max-width: none;
+    justify-content: center;
+    padding: 8px;
+  }
+
+  .views-status,
+  .views-error {
+    text-align: center;
+  }
+}
