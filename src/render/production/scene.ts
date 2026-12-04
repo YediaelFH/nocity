@@ -56,7 +56,9 @@ import { meshesToEntity } from './integration/meshes';
 import { NOTE_CUE_COLOR, NOTE_CUE_DURATION, noteCueStrength } from './noteCue';
 import { resolveC2Plan } from './integration/plan';
 import type { ResolvedPlan } from './integration/plan';
-import { applyCandidateHorizonFog } from './integration/previewAtmosphere';
+import { buildPracticalGlowMeshes, createPracticalGlowMaterial } from './integration/practicalGlow';
+import { applyCandidateHorizonFog, candidateHorizonRgb } from './integration/previewAtmosphere';
+import { buildSkylineCardMeshes, createSkylineCardMaterial, skylineCardPixels } from './integration/skylineCards';
 import { candidateAtmosphereFrom } from './sceneAtmosphere';
 import { applyProductionPreset, readProductionRenderSettings, summarizePreset } from './performance/presets';
 import type { AppliedPresetSettings, ProductionPreset, ProductionRenderSettings } from './performance/presets';
@@ -165,6 +167,21 @@ function cloneAnchor(anchor: CameraAnchor): CameraAnchor {
 
 function fovFor(view: 'gameplay' | 'topdown'): number {
   return view === 'topdown' ? TOPDOWN.fov : GAMEPLAY.fov;
+}
+
+/**
+ * Static sky/overlay geometry is excluded from the sun shadow pass.
+ *
+ * Uses the current `castShadows`/`receiveShadows` instance flags (the singular
+ * `castShadow`/`receiveShadow` properties are deprecated forwarding setters).
+ */
+function disableMeshShadows(entity: Entity): void {
+  for (const render of entity.findComponents('render')) {
+    for (const instance of render.meshInstances) {
+      instance.castShadows = false;
+      instance.receiveShadows = false;
+    }
+  }
 }
 
 function clearColorFor(light: SliceLight): Color {
@@ -571,6 +588,52 @@ export async function createProductionScene(
     }
   } catch (error) {
     console.error(`city2: sky enclosure failed: ${String(error)}`);
+  }
+
+  // --- candidate skyline cards (blue-hour study only) -----------------------
+  // Two alpha-tested silhouette layers sit just inside the sky enclosure. Every
+  // quad uses the `backdrop` material key, so each layer binds its own
+  // scene-owned card material with a custom resolver instead of the shared
+  // material table. The cards are static unlit overlays and never join the sun
+  // shadow pass. Their furthest corner is about 146 m from the candidate review
+  // eyes (Opening, Overview, Street, topdown), inside the 200 m clamp.
+  if (integrated && blueHour) {
+    try {
+      const cards = buildSkylineCardMeshes();
+      for (const layer of ['city', 'hills'] as const) {
+        const pixels = skylineCardPixels(layer, light, candidateHorizonRgb(light));
+        const material = createSkylineCardMaterial(
+          stage.device,
+          pixels,
+          `city2-production-skyline-cards-${layer}`,
+        );
+        const entity = meshesToEntity(stage.device, cards[layer], () => material, `skyline-cards-${layer}`);
+        if (entity.drawCalls > 0) {
+          disableMeshShadows(entity.entity);
+          root.addChild(entity.entity);
+        }
+      }
+    } catch (error) {
+      console.error(`city2: skyline cards failed: ${String(error)}`);
+    }
+  }
+
+  // --- candidate practical glow (warm blue-hour study only) -----------------
+  // One additive unlit overlay for the lamp pools, storefront spills and canal
+  // streaks. The baked mesh uses the `bulb` key; the custom resolver binds the
+  // one scene-owned glow material. It never joins the sun shadow pass.
+  if (integrated && blueHour && light === 'warm') {
+    try {
+      const meshes = buildPracticalGlowMeshes(plan);
+      const material = createPracticalGlowMaterial(stage.device);
+      const entity = meshesToEntity(stage.device, meshes, () => material, 'practical-glow');
+      if (entity.drawCalls > 0) {
+        disableMeshShadows(entity.entity);
+        root.addChild(entity.entity);
+      }
+    } catch (error) {
+      console.error(`city2: practical glow failed: ${String(error)}`);
+    }
   }
 
   // --- buildings: smooth production meshes, no box fallback ------------------
