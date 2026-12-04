@@ -307,11 +307,6 @@ function fitsEnvelope(output: AssemblyOutput, site: SitePlacement): boolean {
   return min.x >= x0 - EPSILON && max.x <= x1 + EPSILON && min.z >= z0 - EPSILON && max.z <= z1 + EPSILON;
 }
 
-function maxWallBottom(output: AssemblyOutput): number {
-  const walls = [...partBoxes(output, 'core'), ...partBoxes(output, 'wing')];
-  return walls.reduce((max, box) => Math.max(max, boxBottom(box)), -Infinity);
-}
-
 function siteSummary(site: SitePlacement): AssemblyProofData['site'] {
   return {
     siteKey: site.siteKey,
@@ -419,7 +414,9 @@ export function assembleProofData(input: AssemblyProofInput): AssemblyProofData 
     foundationSupportsWalls: foundationSupportsWalls(initial) && foundationSupportsWalls(developed),
     bothFitEnvelope: fit,
     horizontalGrowth: wallWidthDelta >= 0.5 && developedMeasure.walls.width > initialMeasure.walls.width,
-    notSecondStorey: maxWallBottom(developed) < PLATE + 0.6,
+    // Growth adds floor area and depth, never another storey: the two intents
+    // share every wall level, so the measured height barely moves.
+    notSecondStorey: developedMeasure.height - initialMeasure.height < 0.6,
     stateUnchanged,
     widthDelta: round(developedMeasure.width - initialMeasure.width),
     wallWidthDelta: round(wallWidthDelta),

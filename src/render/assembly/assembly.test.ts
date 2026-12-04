@@ -130,11 +130,12 @@ describe('city-renderer assembly boundary (Task 5.1)', () => {
     // (not the foundation) is what proves the growth.
     expect(fixture.comparison.delta.width).toBeCloseTo(0.77, 3);
     expect(developed.width / initial.width).toBeGreaterThan(1.28);
-    expect(developed.height).toBeCloseTo(3.56, 3);
-    expect(initial.height).toBeCloseTo(3.24, 3);
-    expect(fixture.comparison.delta.height).toBeCloseTo(0.32, 3);
-    expect(developed.height / initial.height).toBeLessThan(1.12);
-    expect(fixture.comparison.delta.height).toBeLessThan(0.5);
+    // Both intents are two storeys; growth is overwhelmingly horizontal.
+    expect(developed.height).toBeCloseTo(6.99, 3);
+    expect(initial.height).toBeCloseTo(6.87, 3);
+    expect(fixture.comparison.delta.height).toBeCloseTo(0.12, 3);
+    expect(developed.height / initial.height).toBeLessThan(1.3);
+    expect(fixture.comparison.delta.height).toBeLessThan(1.0);
     expect(initial.walls.width).toBeCloseTo(2.35, 3);
     expect(developed.walls.width).toBeCloseTo(3.08, 3);
     expect(fixture.comparison.delta.wallWidth).toBeCloseTo(0.73, 3);
@@ -142,10 +143,20 @@ describe('city-renderer assembly boundary (Task 5.1)', () => {
     expect(developed.walls.width - initial.walls.width).toBeGreaterThanOrEqual(0.5);
     expect(developed.groundFloor.area).toBeGreaterThan(initial.groundFloor.area);
     expect(developed.roof.top).toBeGreaterThan(initial.roof.top);
-    // No wall starts above the ground floor: the change is not a second storey.
-    const walls = [...partBoxes(fixture.developed, 'core'), ...partBoxes(fixture.developed, 'wing')];
-    expect(walls.length).toBeGreaterThan(0);
-    for (const wall of walls) expect(wall.y - wall.h / 2).toBeLessThan(PLATE + 0.6);
+    // No new storey: every developed wall level already exists in the initial
+    // form, so growth cannot hide a second storey in the wing.
+    const roundLevel = (y: number): number => Math.round(y * 1000) / 1000;
+    const initialLevels = new Set(
+      [...partBoxes(fixture.initial, 'core'), ...partBoxes(fixture.initial, 'wing')].map((wall) =>
+        roundLevel(wall.y - wall.h / 2),
+      ),
+    );
+    const developedWalls = [...partBoxes(fixture.developed, 'core'), ...partBoxes(fixture.developed, 'wing')];
+    expect(developedWalls.length).toBeGreaterThan(0);
+    for (const wall of developedWalls) {
+      const level = roundLevel(wall.y - wall.h / 2);
+      expect(initialLevels.has(level), `developed wall level ${level} is new`).toBe(true);
+    }
   });
 
   it('supports every wall footprint on the plinth, including the developed rear strip', () => {

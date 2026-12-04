@@ -22,30 +22,32 @@ import {
   shopfronts,
   shutterRibs,
   signCanvases,
+  slate,
+  stoneBlock,
   stripes,
+  waterGlow,
+  waterRipples,
   windowInteriors,
   wood,
 } from './pixelTextures';
 
 /** Cozy base colors for walls, indexed by `paletteIndex` (PALETTE_COUNT = 6). */
 const PALETTE: readonly Rgb[] = [
-  [0.93, 0.86, 0.72], // cream
-  [0.8, 0.5, 0.4], // terracotta
-  [0.66, 0.74, 0.62], // sage
-  [0.6, 0.68, 0.78], // dusty blue
-  [0.76, 0.7, 0.66], // warm stone
-  [0.9, 0.7, 0.68], // soft pink
+  [0.94, 0.87, 0.73], // 0 warm cream plaster
+  [0.72, 0.41, 0.3], // 1 terracotta / brick
+  [0.61, 0.69, 0.52], // 2 sage / olive plaster
+  [0.47, 0.55, 0.65], // 3 slate blue-grey
+  [0.73, 0.69, 0.62], // 4 warm stone
+  [0.84, 0.61, 0.6], // 5 dusty rose
 ];
-/** Brick or plaster per palette entry. */
-const PALETTE_BRICK: readonly boolean[] = [false, true, false, false, true, false];
 
 /** Accent colors for fabric and the title sign, indexed by `accentIndex` (ACCENT_COUNT = 5). */
 const ACCENTS: readonly Rgb[] = [
-  [1, 0.5, 0.68], // soft pink
-  [0.4, 0.95, 0.78], // mint
-  [1, 0.72, 0.32], // amber
-  [1, 0.55, 0.45], // coral
-  [0.5, 0.82, 1], // sky
+  [0.66, 0.29, 0.27], // 0 dusty red
+  [0.19, 0.4, 0.3], // 1 deep green
+  [0.9, 0.66, 0.29], // 2 amber
+  [0.88, 0.46, 0.37], // 3 coral
+  [0.93, 0.88, 0.76], // 4 cream
 ];
 
 /** Number of light groups windows are split into. */
@@ -56,6 +58,15 @@ export const BUILDING_MESH_OPTIONS: Omit<BoxMeshOptions, 'seed'> = {
   faceAtlas: { window: INTERIOR_VARIANTS, glass: SHOP_VARIANTS, sign: 1 },
   groups: { window: WINDOW_GROUPS },
 };
+
+/** Emissive temperature and intensity per window group: amber, warm white, peach, ochre, soft amber. */
+const WINDOW_TINTS: readonly { color: Rgb; mult: number }[] = [
+  { color: [1, 0.74, 0.44], mult: 1.06 },
+  { color: [1, 0.9, 0.74], mult: 0.9 },
+  { color: [1, 0.66, 0.48], mult: 1.12 },
+  { color: [1, 0.8, 0.38], mult: 1.18 },
+  { color: [1, 0.86, 0.62], mult: 0.82 },
+];
 
 const toColor = (c: Rgb, f = 1) => new Color(c[0] * f, c[1] * f, c[2] * f);
 const tiling = (worldUnitsPerRepeat: number) => new Vec2(1 / worldUnitsPerRepeat, 1 / worldUnitsPerRepeat);
@@ -79,7 +90,11 @@ interface Textures {
   leaves: Texture;
   soil: Texture;
   stone: Texture;
+  stoneBlock: Texture;
+  slate: Texture;
   metal: Texture;
+  waterRipples: Texture;
+  waterGlow: Texture;
   interiorDiffuse: Texture;
   interiorEmissive: Texture;
   shopDiffuse: Texture;
@@ -91,6 +106,63 @@ interface Textures {
 
 /** Tiling textures a prop may use. */
 export type PropTexture = Exclude<keyof Textures, 'fabric' | 'lanterns'>;
+
+/** The distinct surface families the city uses. */
+export type SurfaceKind = 'plaster' | 'brick' | 'stone' | 'slate' | 'roof' | 'timber' | 'iron';
+
+/**
+ * One material response, as pure data so tests can assert that surfaces differ.
+ * `gloss` is the PlayCanvas specular value (0 matte, 1 mirror); `roughness` is
+ * its complement, reported for readability.
+ */
+export interface SurfaceSpec {
+  texture: PropTexture;
+  /** World units per texture repeat. */
+  repeat: number;
+  gloss: number;
+  roughness: number;
+  metalness: number;
+  tint: Rgb;
+}
+
+/**
+ * Material responses, fixed by the shared contract: plaster is fine-grained
+ * and matte, brick is rougher, stone is cool coursed blocks with a little
+ * sheen, slate is dark and low sheen, roof tile ribs stay dull, timber is
+ * medium, iron is semi-gloss metal.
+ */
+export const SURFACE_SPECS: Readonly<Record<SurfaceKind, SurfaceSpec>> = {
+  plaster: { texture: 'plaster', repeat: 8, gloss: 0.12, roughness: 0.88, metalness: 0, tint: [1, 1, 1] },
+  brick: { texture: 'brick', repeat: 8, gloss: 0.06, roughness: 0.94, metalness: 0, tint: [1, 1, 1] },
+  stone: { texture: 'stoneBlock', repeat: 16, gloss: 0.19, roughness: 0.81, metalness: 0, tint: [0.98, 0.92, 0.83] },
+  slate: { texture: 'slate', repeat: 8, gloss: 0.2, roughness: 0.8, metalness: 0.03, tint: [0.94, 0.98, 1] },
+  roof: { texture: 'roof', repeat: 8, gloss: 0.16, roughness: 0.84, metalness: 0, tint: [1, 0.97, 0.93] },
+  timber: { texture: 'wood', repeat: 8, gloss: 0.24, roughness: 0.76, metalness: 0, tint: [1, 1, 1] },
+  iron: { texture: 'metal', repeat: 2, gloss: 0.55, roughness: 0.45, metalness: 0.6, tint: [0.9, 0.93, 0.97] },
+};
+
+/** Surface family per palette index: 0 cream plaster, 1 brick, 2 sage plaster, 3 slate, 4 stone, 5 rose plaster. */
+export const WALL_SURFACES: readonly SurfaceKind[] = ['plaster', 'brick', 'plaster', 'slate', 'stone', 'plaster'];
+
+/** Bounded per-building tonal steps; the middle one is the unseeded default. */
+const TONES: readonly number[] = [0.92, 1, 1.06];
+
+/** Mild wet response for palette-4 stone walls, which also carry the composed paving. */
+const WARM_STONE_WET_DARKEN = 0.9;
+const WARM_STONE_WET_GLOSS = 0.25;
+
+/** Chooses one of the fixed tone variants from an optional building seed. */
+function toneFor(seed: number | undefined): { variant: number; mul: number } {
+  if (seed === undefined || !Number.isFinite(seed)) return { variant: 1, mul: TONES[1]! };
+  const h = Math.imul((Math.trunc(seed) >>> 0) ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+  const variant = (h >>> 24) % TONES.length;
+  return { variant, mul: TONES[variant]! };
+}
+
+/** Multiplies a palette color by a surface tint and a tone. */
+function toned(palette: Rgb, tint: Rgb, mul: number): Rgb {
+  return [palette[0] * tint[0] * mul, palette[1] * tint[1] * mul, palette[2] * tint[2] * mul];
+}
 
 /** Ground surfaces that get wet in the rain. */
 export type GroundKind = 'street' | 'sidewalk' | 'lane' | 'grass' | 'plaza';
@@ -116,10 +188,12 @@ export class CityMaterials {
   readonly textures: Textures;
   private readonly cache = new Map<string, StandardMaterial>();
   private readonly windowGroups: StandardMaterial[] = [];
+  private readonly windowMults: number[] = [];
   private readonly lampMaterials: { material: StandardMaterial; day: number; night: number }[] = [];
   private readonly wet: WetMaterial[] = [];
   private readonly signs: SignEntry[] = [];
   private shopGlass: StandardMaterial | undefined;
+  private waterMaterial: StandardMaterial | undefined;
   private reopen: StandardMaterial | undefined;
   private beacon: StandardMaterial | undefined;
   private readonly groundCache = new Map<GroundKind, StandardMaterial>();
@@ -144,7 +218,11 @@ export class CityMaterials {
       leaves: t(leaves(), 'leaves'),
       soil: t(noise(31, [96, 66, 48], 0.3), 'soil'),
       stone: t(noise(32, [168, 162, 154], 0.18), 'stone'),
+      stoneBlock: t(stoneBlock(), 'stone-block'),
+      slate: t(slate(), 'slate'),
       metal: t(noise(33, [150, 154, 160], 0.1), 'metal'),
+      waterRipples: t(waterRipples(), 'water-ripples'),
+      waterGlow: t(waterGlow(), 'water-glow'),
       interiorDiffuse: t(interiors.diffuse, 'interior-diffuse', false),
       interiorEmissive: t(interiors.emissive, 'interior-emissive', false),
       shopDiffuse: t(shops.diffuse, 'shop-diffuse', false),
@@ -158,12 +236,14 @@ export class CityMaterials {
       ].map((c, i) => t(lanternPaper(c as [number, number, number]), `lantern-${i}`)),
     };
     for (let g = 0; g < WINDOW_GROUPS; g++) {
-      const m = this.base({ map: this.textures.interiorDiffuse, gloss: 0.85 });
+      const tint = WINDOW_TINTS[g] ?? WINDOW_TINTS[0]!;
+      const m = this.base({ map: this.textures.interiorDiffuse, gloss: 0.82 });
       m.emissiveMap = this.textures.interiorEmissive;
-      m.emissive = new Color(1, 0.86, 0.66);
+      m.emissive = toColor(tint.color);
       m.emissiveIntensity = 0;
       m.update();
       this.windowGroups.push(m);
+      this.windowMults.push(tint.mult);
     }
   }
 
@@ -214,53 +294,121 @@ export class CityMaterials {
     paletteIndex: number,
     accentIndex: number,
     group: number | undefined,
+    seed?: number,
   ): StandardMaterial {
-    const palette = PALETTE[paletteIndex % PALETTE.length] ?? PALETTE[0]!;
+    const pIndex = paletteIndex % PALETTE.length;
+    const palette = PALETTE[pIndex] ?? PALETTE[0]!;
     const accent = ACCENTS[accentIndex % ACCENTS.length] ?? ACCENTS[0]!;
+    const tone = toneFor(seed);
+    const wallSurface = WALL_SURFACES[pIndex] ?? 'plaster';
+    const wallSpec = SURFACE_SPECS[wallSurface];
     const tx = this.textures;
     switch (id) {
-      case 'wall':
-        return this.cached(`wall:${paletteIndex}`, () =>
-          this.base({ color: palette, map: PALETTE_BRICK[paletteIndex] ? tx.brick : tx.plaster, repeat: 4 }),
+      case 'wall': {
+        const color = toned(palette, wallSpec.tint, tone.mul);
+        return this.cached(`wall:${pIndex}:${tone.variant}`, () => {
+          const m = this.base({
+            color,
+            map: tx[wallSpec.texture],
+            repeat: wallSpec.repeat,
+            gloss: wallSpec.gloss,
+            metalness: wallSpec.metalness,
+          });
+          // The composition grounds the opening with palette-4 wall boxes, so
+          // give this material a mild damp response: paving darkens and gains
+          // broad specular without making stone facades look soaked.
+          if (pIndex === 4) {
+            this.wet.push({
+              material: m,
+              dry: toColor(color),
+              dryGloss: wallSpec.gloss,
+              wetGloss: wallSpec.gloss + WARM_STONE_WET_GLOSS,
+              darken: WARM_STONE_WET_DARKEN,
+            });
+          }
+          return m;
+        });
+      }
+      case 'trim': {
+        // A darker stone plinth under every wall, so facades sit on the ground.
+        const trim = SURFACE_SPECS.stone;
+        return this.cached(`trim:${pIndex}:${tone.variant}`, () =>
+          this.base({
+            color: toned(palette, trim.tint, tone.mul * 0.6),
+            map: tx.stoneBlock,
+            repeat: trim.repeat,
+            gloss: trim.gloss * 0.85,
+            metalness: 0,
+          }),
         );
-      case 'trim':
-        return this.cached(`trim:${paletteIndex}`, () =>
-          this.base({ color: [palette[0] * 0.62, palette[1] * 0.6, palette[2] * 0.6], map: tx.plaster, repeat: 4 }),
+      }
+      case 'roof': {
+        const roof = SURFACE_SPECS.roof;
+        return this.cached('roof', () =>
+          this.base({
+            color: roof.tint,
+            map: tx.roof,
+            repeat: roof.repeat,
+            gloss: roof.gloss,
+            metalness: roof.metalness,
+          }),
         );
-      case 'roof':
-        return this.cached('roof', () => this.base({ map: tx.roof, repeat: 2, gloss: 0.35 }));
+      }
       case 'window':
         return this.windowGroups[(group ?? 0) % WINDOW_GROUPS]!;
       case 'glass':
         return (this.shopGlass ??= (() => {
-          const m = this.base({ map: tx.shopDiffuse, gloss: 0.85 });
+          const m = this.base({ map: tx.shopDiffuse, gloss: 0.9 });
           m.emissiveMap = tx.shopEmissive;
-          m.emissive = new Color(1, 0.88, 0.7);
+          m.emissive = new Color(1, 0.84, 0.62);
+          m.emissiveIntensity = 1;
           m.update();
           return m;
         })());
       case 'door':
-        return this.cached('door', () => this.base({ map: tx.darkWood, repeat: 2 }));
+        return this.cached('door', () => this.base({ map: tx.darkWood, repeat: 8, gloss: 0.2 }));
       case 'shutter':
         return this.cached('shutter', () =>
-          this.base({ color: [0.72, 0.76, 0.78], map: tx.shutter, repeat: 2, gloss: 0.4 }),
+          this.base({ color: [0.66, 0.7, 0.72], map: tx.shutter, repeat: 2, gloss: 0.35 }),
         );
-      case 'metal':
+      case 'metal': {
+        const iron = SURFACE_SPECS.iron;
         return this.cached('metal', () =>
-          this.base({ color: [0.62, 0.64, 0.68], map: tx.metal, repeat: 2, gloss: 0.5, metalness: 0.3 }),
+          this.base({
+            color: toned([0.52, 0.55, 0.6], iron.tint, 1),
+            map: tx.metal,
+            repeat: iron.repeat,
+            gloss: iron.gloss,
+            metalness: iron.metalness,
+          }),
         );
-      case 'wood':
-        return this.cached('wood', () => this.base({ map: tx.wood, repeat: 2 }));
+      }
+      case 'wood': {
+        const timber = SURFACE_SPECS.timber;
+        return this.cached('wood', () =>
+          this.base({ map: tx.wood, repeat: timber.repeat, gloss: timber.gloss, metalness: timber.metalness }),
+        );
+      }
       case 'fabric':
         return this.cached(`fabric:${accentIndex}`, () =>
-          this.base({ map: tx.fabric[accentIndex % tx.fabric.length], repeat: 2 }),
+          this.base({ map: tx.fabric[accentIndex % tx.fabric.length], repeat: 2, gloss: 0.07 }),
         );
       case 'plant':
-        return this.cached('plant', () => this.base({ map: tx.leaves, repeat: 1 }));
+        return this.cached('plant', () => this.base({ map: tx.leaves, repeat: 1, gloss: 0.12 }));
       case 'soil':
-        return this.cached('soil', () => this.base({ map: tx.soil, repeat: 2 }));
-      case 'stone':
-        return this.cached('stone', () => this.base({ map: tx.stone, repeat: 2 }));
+        return this.cached('soil', () => this.base({ map: tx.soil, repeat: 2, gloss: 0.06 }));
+      case 'stone': {
+        const stone = SURFACE_SPECS.stone;
+        return this.cached('stone', () =>
+          this.base({
+            color: stone.tint,
+            map: tx.stoneBlock,
+            repeat: stone.repeat,
+            gloss: stone.gloss,
+            metalness: stone.metalness,
+          }),
+        );
+      }
       case 'neon':
         // Decorative neon is not used (decision #32); kept for the contract.
         return this.cached(`neon:${accentIndex}`, () => {
@@ -317,9 +465,13 @@ export class CityMaterials {
     return m;
   }
 
-  /** Lookup for one building's palette and accent, with its own sign material. */
-  lookup(paletteIndex: number, accentIndex: number, sign?: StandardMaterial): MaterialLookup {
-    return (id, group) => (id === 'sign' && sign ? sign : this.material(id, paletteIndex, accentIndex, group));
+  /**
+   * Lookup for one building's palette and accent, with its own sign material.
+   * The optional `seed` adds a bounded per-building tone variation to walls and
+   * trim (0.92, 1.0, or 1.06 brightness); three wall variants per palette.
+   */
+  lookup(paletteIndex: number, accentIndex: number, sign?: StandardMaterial, seed?: number): MaterialLookup {
+    return (id, group) => (id === 'sign' && sign ? sign : this.material(id, paletteIndex, accentIndex, group, seed));
   }
 
   /** Striped fabric in one accent color. */
@@ -356,11 +508,12 @@ export class CityMaterials {
       GroundKind,
       { map: Texture; repeat: number; gloss: number; wetGloss: number; darken: number; color: Rgb }
     > = {
-      street: { map: tx.asphalt, repeat: 4, gloss: 0.3, wetGloss: 0.9, darken: 0.75, color: [0.9, 0.9, 0.95] },
-      sidewalk: { map: tx.paving, repeat: 4, gloss: 0.25, wetGloss: 0.8, darken: 0.8, color: [0.82, 0.8, 0.8] },
-      lane: { map: tx.cobbles, repeat: 4, gloss: 0.3, wetGloss: 0.85, darken: 0.8, color: [0.95, 0.92, 0.9] },
-      plaza: { map: tx.paving, repeat: 4, gloss: 0.25, wetGloss: 0.8, darken: 0.65, color: [0.95, 0.92, 0.88] },
-      grass: { map: tx.grass, repeat: 2, gloss: 0.15, wetGloss: 0.4, darken: 0.8, color: [1, 1, 1] },
+      // Wet streets: broader specular and a stronger darkening than dry stone.
+      street: { map: tx.asphalt, repeat: 16, gloss: 0.34, wetGloss: 0.96, darken: 0.68, color: [0.9, 0.92, 0.98] },
+      sidewalk: { map: tx.paving, repeat: 16, gloss: 0.28, wetGloss: 0.95, darken: 0.72, color: [0.86, 0.83, 0.8] },
+      lane: { map: tx.cobbles, repeat: 16, gloss: 0.3, wetGloss: 0.95, darken: 0.7, color: [0.92, 0.9, 0.88] },
+      plaza: { map: tx.paving, repeat: 16, gloss: 0.28, wetGloss: 0.95, darken: 0.68, color: [0.95, 0.91, 0.86] },
+      grass: { map: tx.grass, repeat: 2, gloss: 0.15, wetGloss: 0.4, darken: 0.82, color: [1, 1, 1] },
     };
     const s = spec[kind];
     m = this.base({ color: s.color, map: s.map, repeat: s.repeat, gloss: s.gloss });
@@ -369,21 +522,25 @@ export class CityMaterials {
     return m;
   }
 
-  /** Slow, dark canal water: a tinted stone noise with a high gloss. */
+  /**
+   * Dark teal canal water: ripple relief, a high gloss, and a warm emissive
+   * map of lamp reflections that strengthens as the lamps come on.
+   */
   water(): StandardMaterial {
-    return this.cached('water', () => {
+    return (this.waterMaterial ??= (() => {
       const m = this.base({
-        color: [0.22, 0.5, 0.56],
-        map: this.textures.stone,
-        repeat: 3,
-        gloss: 0.92,
-        metalness: 0.25,
+        color: [0.16, 0.4, 0.44],
+        map: this.textures.waterRipples,
+        repeat: 10,
+        gloss: 0.97,
+        metalness: 0.4,
       });
-      m.emissive = new Color(0.09, 0.2, 0.24);
-      m.emissiveIntensity = 0.5;
+      m.emissiveMap = this.textures.waterGlow;
+      m.emissive = new Color(1, 0.66, 0.38);
+      m.emissiveIntensity = 0.3;
       m.update();
       return m;
-    });
+    })());
   }
 
   /** Soft dark blob under a building on the Low tier, in place of sun shadows. */
@@ -410,7 +567,7 @@ export class CityMaterials {
       const threshold = (g + 0.5) / WINDOW_GROUPS + 0.07 * Math.sin(time * 0.045 + g * 2.1);
       const on = smoothstep(threshold - 0.05, threshold + 0.05, env.litWindows);
       const m = this.windowGroups[g]!;
-      const value = env.windowGlow * on;
+      const value = env.windowGlow * on * (this.windowMults[g] ?? 1);
       if (Math.abs(m.emissiveIntensity - value) > 1e-3) {
         m.emissiveIntensity = value;
         m.update();
@@ -422,8 +579,12 @@ export class CityMaterials {
     }
     if (!envChanged) return;
     if (this.shopGlass) {
-      this.shopGlass.emissiveIntensity = 0.45 + env.lamps * 1.3;
+      this.shopGlass.emissiveIntensity = 0.55 + env.lamps * 1.55;
       this.shopGlass.update();
+    }
+    if (this.waterMaterial) {
+      this.waterMaterial.emissiveIntensity = 0.3 + env.lamps * 1.4;
+      this.waterMaterial.update();
     }
     for (const { material, day, night } of this.lampMaterials) {
       material.emissiveIntensity = day + (night - day) * env.lamps;

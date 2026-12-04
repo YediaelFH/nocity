@@ -34,12 +34,16 @@ async function main(): Promise<void> {
   // `?gallery` shows every building kit module for review instead of the city.
   // `?bench` shows a Benchmark_City for the Benchmark_Tool, without any overlay.
   // `?blockout` shows the review-only city-renderer blockout.
+  // `?place` renders the production scene with review fixtures and anchors.
+  // `?city2` renders the C2-hybrid production district behind a flag.
   // All review routes keep their existing precedence and do not mount the note UI.
   const params = new URLSearchParams(window.location.search);
   const showGallery = params.has('gallery');
   const showBench = !showGallery && params.has('bench');
   const showBlockout = !showGallery && !showBench && params.has('blockout');
-  const showPrimary = !showGallery && !showBench && !showBlockout;
+  const showPlace = !showGallery && !showBench && !showBlockout && params.has('place');
+  const showCity2 = !showGallery && !showBench && !showBlockout && !showPlace && params.has('city2');
+  const showPrimary = !showGallery && !showBench && !showBlockout && !showPlace && !showCity2;
 
   const thoughts = showPrimary ? mountNotes() : null;
 
@@ -68,6 +72,20 @@ async function main(): Promise<void> {
       const { createCityBlockout } = await import('./render/cityBlockout');
       const { deviceType } = await createCityBlockout(canvas);
       status.textContent = `Blockout · ${deviceType}`;
+      return;
+    }
+    if (showPlace) {
+      // The review route mounts the production scene, not the legacy blockout.
+      const { createPlaceReview } = await import('./render/place/placeReview');
+      const { deviceType } = await createPlaceReview(canvas);
+      status.textContent = `Place · ${deviceType}`;
+      return;
+    }
+    if (showCity2) {
+      // Behind-flag C2-hybrid production district; the primary page is untouched.
+      const { createProductionPage } = await import('./render/production');
+      const { deviceType } = await createProductionPage(canvas);
+      status.textContent = `Production · ${deviceType}`;
       return;
     }
     // The primary page loads its note-derived city independently of the note

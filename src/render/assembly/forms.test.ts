@@ -63,9 +63,11 @@ describe('city-renderer initial forms (Task 7.1)', () => {
   it('distinguishes the families by silhouette and use, not by a label or lighting', () => {
     const cafeHeight = cafe.output.bounds.max.y - cafe.output.bounds.min.y;
     const apartmentHeight = apartment.output.bounds.max.y - apartment.output.bounds.min.y;
-    // The apartment reads as a residential block, the café as a low shopfront.
-    expect(apartmentHeight / cafeHeight).toBeGreaterThan(2);
-    expect(cafeHeight).toBeLessThan(4);
+    // The apartment reads as a residential block, the café as a two-storey
+    // café with a terrace; the height gap is still unmistakable at street level.
+    expect(apartmentHeight).toBeGreaterThanOrEqual(cafeHeight + 5);
+    expect(cafeHeight).toBeGreaterThanOrEqual(5);
+    expect(cafeHeight).toBeLessThanOrEqual(8);
     expect(apartmentHeight).toBeGreaterThan(7.5);
 
     // Residential grammar: stacked windows, no shop glass and no open interior.
@@ -75,10 +77,12 @@ describe('city-renderer initial forms (Task 7.1)', () => {
     expect(partBoxes(apartment.output, 'interior')).toHaveLength(0);
     expect(apartment.output.parts.map((part) => part.id)).not.toContain('interior');
 
-    // Café grammar: an open, shallow room and a fixed shop window, no stacked
-    // residential window grid and no upper floors.
+    // Café grammar: a real room, a mullioned glazed frontage and a balcony
+    // balustrade, but still no stacked residential window grid in the frontage.
     expect(partBoxes(cafe.output, 'interior').length).toBeGreaterThan(0);
-    expect(partBoxes(cafe.output, 'frontage').filter((box) => box.material === 'glass').length).toBe(1);
+    expect(partBoxes(cafe.output, 'frontage').filter((box) => box.material === 'glass').length).toBeGreaterThanOrEqual(
+      3,
+    );
     expect(partBoxes(cafe.output, 'frontage').filter((box) => box.material === 'window')).toHaveLength(0);
     expect(cafe.output.parts.map((part) => part.id)).not.toContain('wing');
   });

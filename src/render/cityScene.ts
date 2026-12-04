@@ -12,7 +12,7 @@
  * lots, facings and anchors are left untouched. Nothing here clears and rebuilds
  * the city.
  */
-import { Entity, Vec3 } from 'playcanvas';
+import { Entity, Quat, Vec3 } from 'playcanvas';
 import type { CameraComponent } from 'playcanvas';
 import { box } from '../core/kit';
 import type { Box, MaterialId } from '../core/kit';
@@ -42,13 +42,28 @@ import {
   BLOCK_SOUTH_Z,
   CANAL_X0,
   CANAL_X1,
-  RAILWAY_WORLD,
   areaOffset,
   compositionForArea,
   greaterCityBuildings,
 } from './reservedSites';
 import type { AmbientVolume, AreaAddress, AreaComposition, PublicRoom, Rect, Site } from './reservedSites';
 import { Stage } from './stage';
+import type { Quality } from './stage';
+import type { TimeOfDay, Weather } from './environment';
+import { buildAmbientMass, buildLandmark } from './place/architecture';
+import { buildPlaceComposition, PLACE_FIXTURE_SITES } from './place/composition';
+import type { PlaceComposition, PlacePavingPatch } from './place/contract';
+import {
+  canalBankBoxes,
+  canalBridgeBoxes,
+  canalWaterQuads,
+  crossingBoxes,
+  curbBoxes,
+  featureBoxes,
+  pavingBoxes,
+  railwayBoxes,
+} from './place/ground';
+import { buildPlaceLife } from './place/props';
 
 /** The handoff the note UI exposes to the scene. */
 export interface CitySceneThoughts {
@@ -61,6 +76,22 @@ export interface CitySceneOptions {
   thoughts?: CitySceneThoughts | null;
   /** Receives a non-blocking status line (backend, placement conflicts). */
   onStatus?: (text: string) => void;
+  /**
+   * Review-only environment override for the `?place` capture route. The
+   * primary page keeps its dusk default; nothing in the scene changes but the
+   * stage's initial time of day and weather.
+   */
+  time?: TimeOfDay;
+  weather?: Weather;
+  quality?: Quality;
+}
+
+/** One rig pose. `target` is world-space, angles are degrees. */
+export interface CitySceneCameraState {
+  target: [number, number, number];
+  yaw: number;
+  pitch: number;
+  distance: number;
 }
 
 export interface CitySceneHandle {
@@ -69,6 +100,13 @@ export interface CitySceneHandle {
   dispose(): void;
   /** For diagnostics only; the primary page is not a review harness. */
   status(): { buildings: number; areas: number; conflicts: number };
+  /**
+   * Applies one review pose through the existing rig (no second rig, no
+   * animation). Used by the `?place` capture route.
+   */
+  setCamera(state: CitySceneCameraState): void;
+  /** The rig's current pose, for the `?place` camera-state contract. */
+  cameraState(): CitySceneCameraState;
 }
 
 const LANE_CENTER_Z = 2 * 4 + LANE / 2;
@@ -432,75 +470,237 @@ function buildBaseGround(stage: Stage): SceneAabb[] {
   return [aabbOfBoxes(apron)].filter((aabb): aabb is SceneAabb => aabb !== null);
 }
 
-/** The canal trench, embankment, railings and the lane bridge. */
-function buildCanal(stage: Stage): SceneAabb[] {
-  const root = new Entity('canal');
-  stage.app.root.addChild(root);
-  const z0 = BASE_MIN_Z;
-  const z1 = BASE_MAX_Z;
-  const water = [
-    box((CANAL_X0 + CANAL_X1) / 2, -0.28, (z0 + z1) / 2, CANAL_X1 - CANAL_X0 - 0.4, 0.22, z1 - z0, 'stone'),
-  ];
-  addBoxes(stage, root, water, () => stage.materials.water(), 'canal-water');
+/** Tolerance for the containment test; patch edges are authored exactly. */
+const GROUND_EPSILON = 1e-6;
 
-  const walls: Box[] = [];
-  for (const x of [CANAL_X0 + 0.18, CANAL_X1 - 0.18]) {
-    walls.push(box(x, 0.24, (z0 + z1) / 2, 0.36, 0.6, z1 - z0, 'stone'));
-    walls.push(box(x, 0.98, (z0 + z1) / 2, 0.08, 0.08, z1 - z0, 'metal'));
-    for (let z = z0 + 2; z < z1; z += 5) {
-      walls.push(box(x, 0.62, z, 0.1, 0.8, 0.1, 'metal'));
-    }
-  }
-  addBoxes(stage, root, walls, stage.materials.lookup(3, 4), 'canal-walls');
+/**
+ * True only when the block's whole footprint is covered by the union of the
+ * composition paving patches. A partial/boundary intersection keeps the old
+ * paving, so a neighbour block never falls back to the flat base apron.
+ */
+function areaUsesComposedGround(area: AreaAddress, patches: readonly PlacePavingPatch[]): boolean {
+  const offset = areaOffset(area);
+  const x0 = offset.x;
+  const x1 = offset.x + BLOCK_X;
+  const z0 = offset.z;
+  const z1 = offset.z + BLOCK_Z;
 
-  // The primary lane bridge keeps the route connected across the canal.
-  const bridge: Box[] = [
-    box((CANAL_X0 + CANAL_X1) / 2, PLATE + 0.02, LANE_CENTER_Z, CANAL_X1 - CANAL_X0 + 1.2, 0.16, LANE + 1.2, 'stone'),
-  ];
-  for (const z of [LANE_CENTER_Z - LANE / 2, LANE_CENTER_Z + LANE / 2]) {
-    bridge.push(box((CANAL_X0 + CANAL_X1) / 2, PLATE + 0.58, z, CANAL_X1 - CANAL_X0 + 1.2, 0.16, 0.16, 'stone'));
-    for (let x = CANAL_X0; x <= CANAL_X1; x += 1.4) {
-      bridge.push(box(x, PLATE + 0.34, z, 0.1, 0.7, 0.1, 'metal'));
-    }
+  // Sweep the block in x, splitting at every patch edge that crosses it.
+  const cuts = new Set<number>([x0, x1]);
+  for (const patch of patches) {
+    if (patch.x1 <= x0 + GROUND_EPSILON || patch.x0 >= x1 - GROUND_EPSILON) continue;
+    cuts.add(Math.min(Math.max(patch.x0, x0), x1));
+    cuts.add(Math.min(Math.max(patch.x1, x0), x1));
   }
-  addBoxes(stage, root, bridge, stage.materials.lookup(3, 4), 'canal-bridge');
+  const xs = [...cuts].sort((a, b) => a - b);
+
+  for (let index = 0; index + 1 < xs.length; index++) {
+    const left = xs[index];
+    const right = xs[index + 1];
+    if (left === undefined || right === undefined || right - left <= GROUND_EPSILON) continue;
+    const mid = (left + right) / 2;
+
+    // Union of the z spans of every patch covering this x slice.
+    const spans: { a: number; b: number }[] = [];
+    for (const patch of patches) {
+      if (patch.x0 - GROUND_EPSILON <= mid && patch.x1 + GROUND_EPSILON >= mid) {
+        const a = Math.max(patch.z0, z0);
+        const b = Math.min(patch.z1, z1);
+        if (b > a) spans.push({ a, b });
+      }
+    }
+    spans.sort((a, b) => a.a - b.a);
+
+    let covered = z0;
+    for (const span of spans) {
+      if (span.a > covered + GROUND_EPSILON) return false;
+      covered = Math.max(covered, span.b);
+      if (covered >= z1 - GROUND_EPSILON) break;
+    }
+    if (covered < z1 - GROUND_EPSILON) return false;
+  }
+  return true;
+}
+
+function addWorldBoxes(
+  stage: Stage,
+  boxes: readonly Box[],
+  palette: number,
+  accent: number,
+  name: string,
+  seed?: number,
+): void {
+  if (boxes.length === 0) return;
+  addBoxes(stage, stage.app.root, boxes, stage.materials.lookup(palette, accent, undefined, seed), name);
+}
+
+/**
+ * Composition paving, kerbs, plaza features and crossings, built once in world
+ * space at the stage root. Areas inside its footprint skip their old plates.
+ */
+function buildPlaceGround(stage: Stage, composition: PlaceComposition): SceneAabb[] {
+  const plan = composition.ground;
+  const paving = pavingBoxes(plan);
+  const curbs = curbBoxes(plan);
+  const crossings = crossingBoxes(plan);
+  const features = plan.features.flatMap((feature) => featureBoxes(feature));
+
+  addWorldBoxes(stage, paving, 4, 2, 'place-ground-paving');
+  addWorldBoxes(stage, curbs, 4, 2, 'place-ground-curbs');
+  addWorldBoxes(stage, features, 0, 2, 'place-ground-features');
+  addWorldBoxes(stage, crossings, 4, 2, 'place-ground-crossings');
 
   const occluders: SceneAabb[] = [];
-  pushAabb(occluders, water);
-  pushAabb(occluders, walls);
-  pushAabb(occluders, bridge);
+  pushAabb(occluders, paving);
+  pushAabb(occluders, curbs);
+  pushAabb(occluders, features);
+  pushAabb(occluders, crossings);
   return occluders;
 }
 
-/** The elevated railway along the north street: piers, deck, rails and train. */
-function buildRailway(stage: Stage): SceneAabb[] {
-  const root = new Entity('railway');
+const CANAL_EXTENSION_WIDTH = 3.4;
+
+function boxFromQuad(quad: readonly { x: number; z: number }[], y: number, height: number): Box {
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (const point of quad) {
+    minX = Math.min(minX, point.x);
+    minZ = Math.min(minZ, point.z);
+    maxX = Math.max(maxX, point.x);
+    maxZ = Math.max(maxZ, point.z);
+  }
+  return box((minX + maxX) / 2, y, (minZ + maxZ) / 2, maxX - minX, height, maxZ - minZ, 'stone');
+}
+
+/** The composed canal: ribbon water, banks, bridges and background continuations. */
+function buildCanal(stage: Stage, composition: PlaceComposition): SceneAabb[] {
+  const root = new Entity('canal');
   stage.app.root.addChild(root);
-  const g = RAILWAY_WORLD;
-  const structure: Box[] = [box((g.x0 + g.x1) / 2, g.deckY, g.cz, g.x1 - g.x0, 0.55, g.deckDepth, 'stone')];
-  for (let x = g.x0 + 3; x < g.x1; x += g.pierStep) {
-    structure.push(box(x, g.deckY / 2, g.cz, g.pierWidth, g.deckY, g.pierDepth, 'stone'));
-    structure.push(box(x, g.deckY - 0.4, g.cz, g.capWidth, 0.3, g.capDepth, 'stone'));
-  }
-  addBoxes(stage, root, structure, stage.materials.lookup(4, 2), 'railway-structure');
+  const plan = composition.canal;
 
-  const metal: Box[] = [];
-  for (const z of [g.cz - 0.45, g.cz + 0.45]) {
-    metal.push(box((g.x0 + g.x1) / 2, g.deckY + 0.34, z, g.x1 - g.x0, 0.12, 0.12, 'metal'));
-  }
-  // A static train silhouette, not a simulation.
-  metal.push(box(4, g.deckY + 0.95, g.cz, 20, 1.25, 1.25, 'metal'));
-  addBoxes(stage, root, metal, stage.materials.lookup(4, 2), 'railway-metal');
+  // A continuous bed under the whole canal strip, so the band outside the
+  // composed span never shows a void between the two base aprons.
+  const bed = [
+    box(
+      (CANAL_X0 + CANAL_X1) / 2,
+      -0.6,
+      (BASE_MIN_Z + BASE_MAX_Z) / 2,
+      CANAL_X1 - CANAL_X0,
+      0.12,
+      BASE_MAX_Z - BASE_MIN_Z,
+      'stone',
+    ),
+  ];
+  addBoxes(stage, root, bed, stage.materials.lookup(4, 2), 'canal-bed');
 
-  const windows: Box[] = [];
-  for (let x = -5; x <= 13; x += 1.8) {
-    windows.push(box(x, g.deckY + 1.02, g.cz + 0.64, 1.0, 0.5, 0.06, 'window'));
-    windows.push(box(x, g.deckY + 1.02, g.cz - 0.64, 1.0, 0.5, 0.06, 'window'));
+  const water = canalWaterQuads(plan).map((quad) => boxFromQuad(quad, plan.waterY, 0.08));
+  const first = plan.points[0];
+  const last = plan.points[plan.points.length - 1];
+  if (first !== undefined) {
+    const northZ0 = BASE_MIN_Z;
+    const northZ1 = first.z;
+    if (northZ1 > northZ0) {
+      water.push(
+        box(
+          first.x,
+          plan.waterY,
+          (northZ0 + northZ1) / 2,
+          CANAL_EXTENSION_WIDTH,
+          0.08,
+          northZ1 - northZ0,
+          'stone',
+        ),
+      );
+    }
   }
-  addBoxes(stage, root, windows, stage.materials.lookup(0, 2), 'railway-windows', BUILDING_MESH_OPTIONS);
+  if (last !== undefined) {
+    const southZ0 = last.z;
+    const southZ1 = BASE_MAX_Z;
+    if (southZ1 > southZ0) {
+      water.push(
+        box(
+          last.x,
+          plan.waterY,
+          (southZ0 + southZ1) / 2,
+          CANAL_EXTENSION_WIDTH,
+          0.08,
+          southZ1 - southZ0,
+          'stone',
+        ),
+      );
+    }
+  }
+  addBoxes(stage, root, water, () => stage.materials.water(), 'canal-water');
+
+  const banks = canalBankBoxes(plan);
+  addBoxes(stage, root, banks, stage.materials.lookup(4, 2), 'canal-banks');
+  const bridges = canalBridgeBoxes(plan);
+  addBoxes(stage, root, bridges, stage.materials.lookup(4, 2), 'canal-bridges');
 
   const occluders: SceneAabb[] = [];
-  pushAabb(occluders, structure);
+  pushAabb(occluders, bed);
+  pushAabb(occluders, water);
+  pushAabb(occluders, banks);
+  pushAabb(occluders, bridges);
+  return occluders;
+}
+
+function pointAlongPolyline(
+  points: readonly { x: number; z: number }[],
+  at: number,
+): { x: number; z: number } {
+  let total = 0;
+  const lengths: number[] = [];
+  for (let index = 0; index + 1 < points.length; index++) {
+    const a = points[index];
+    const b = points[index + 1];
+    if (a === undefined || b === undefined) continue;
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    lengths.push(length);
+    total += length;
+  }
+  let wanted = Math.min(1, Math.max(0, at)) * total;
+  for (let index = 0; index + 1 < points.length; index++) {
+    const a = points[index];
+    const b = points[index + 1];
+    const length = lengths[index] ?? 0;
+    if (a === undefined || b === undefined) continue;
+    if (wanted <= length || index + 2 === points.length) {
+      const t = length > 0 ? Math.min(1, wanted / length) : 0;
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+    }
+    wanted -= length;
+  }
+  const first = points[0] ?? { x: 0, z: 0 };
+  return { x: first.x, z: first.z };
+}
+
+/** The composed elevated railway, plus the static ambient train on its deck. */
+function buildRailway(stage: Stage, composition: PlaceComposition): SceneAabb[] {
+  const root = new Entity('railway');
+  stage.app.root.addChild(root);
+  const plan = composition.railway;
+  const { deck, piers, wall } = railwayBoxes(plan);
+  addBoxes(stage, root, deck, stage.materials.lookup(4, 2), 'railway-deck');
+  addBoxes(stage, root, piers, stage.materials.lookup(4, 2), 'railway-piers');
+  addBoxes(stage, root, wall, stage.materials.lookup(4, 2), 'railway-wall');
+
+  const trainAt = pointAlongPolyline(plan.points, plan.trainAt);
+  const metal: Box[] = [box(trainAt.x, plan.deckY + 0.95, trainAt.z, 18, 1.25, 1.25, 'metal')];
+  const windows: Box[] = [];
+  for (let offset = -8; offset <= 8; offset += 1.8) {
+    windows.push(box(trainAt.x + offset, plan.deckY + 1.02, trainAt.z + 0.64, 1.0, 0.5, 0.06, 'window'));
+    windows.push(box(trainAt.x + offset, plan.deckY + 1.02, trainAt.z - 0.64, 1.0, 0.5, 0.06, 'window'));
+  }
+  addBoxes(stage, root, metal, stage.materials.lookup(4, 2), 'railway-train');
+  addBoxes(stage, root, windows, stage.materials.lookup(0, 2), 'railway-train-windows', BUILDING_MESH_OPTIONS);
+
+  const occluders: SceneAabb[] = [];
+  pushAabb(occluders, deck);
+  pushAabb(occluders, piers);
+  pushAabb(occluders, wall);
   pushAabb(occluders, metal);
   pushAabb(occluders, windows);
   return occluders;
@@ -538,8 +738,15 @@ function buildGreaterCity(stage: Stage): SceneAabb[] {
   return occluders;
 }
 
+interface AreaBuildOptions {
+  /** The composed world ground already covers this block's paving. */
+  suppressPaving: boolean;
+  /** The composition life layer replaces the old per-area greenery hedge. */
+  skipGreenery: boolean;
+}
+
 /** One required composed block: ground, public rooms, empty sites and ambient mass. */
-function buildAreaBlock(stage: Stage, area: AreaAddress): AreaView {
+function buildAreaBlock(stage: Stage, area: AreaAddress, options: AreaBuildOptions): AreaView {
   const composition = compositionForArea(area);
   const [a, b] = area;
   const key = areaKey(area);
@@ -564,36 +771,40 @@ function buildAreaBlock(stage: Stage, area: AreaAddress): AreaView {
       `patch:${key}`,
     );
   }
-  const plates = [
-    box(BLOCK_X / 2, PLATE / 2, SITE_TILE, BLOCK_X, PLATE, 2 * SITE_TILE, 'stone'),
-    box(BLOCK_X / 2, PLATE / 2, 2 * SITE_TILE + LANE + SITE_TILE, BLOCK_X, PLATE, 2 * SITE_TILE, 'stone'),
-  ];
-  addGround(stage, root, plates, 'sidewalk', `plates:${key}`);
-  addGround(stage, root, [box(BLOCK_X / 2, 0.02, LANE_CENTER_Z, BLOCK_X, 0.04, LANE, 'stone')], 'lane', `lane:${key}`);
-  const sidewalks: Box[] = [
-    box(BLOCK_X / 2, 0.03, -SIDEWALK / 2, BLOCK_X, 0.06, SIDEWALK, 'stone'),
-    box(BLOCK_X / 2, 0.03, 2 * SITE_TILE + SIDEWALK / 2, BLOCK_X, 0.06, SIDEWALK, 'stone'),
-    box(BLOCK_X / 2, 0.03, 2 * SITE_TILE + LANE - SIDEWALK / 2, BLOCK_X, 0.06, SIDEWALK, 'stone'),
-    box(BLOCK_X / 2, 0.03, BLOCK_SOUTH_Z + SIDEWALK / 2, BLOCK_X, 0.06, SIDEWALK, 'stone'),
-  ];
-  addGround(stage, root, sidewalks, 'sidewalk', `sidewalks:${key}`);
+  if (!options.suppressPaving) {
+    const plates = [
+      box(BLOCK_X / 2, PLATE / 2, SITE_TILE, BLOCK_X, PLATE, 2 * SITE_TILE, 'stone'),
+      box(BLOCK_X / 2, PLATE / 2, 2 * SITE_TILE + LANE + SITE_TILE, BLOCK_X, PLATE, 2 * SITE_TILE, 'stone'),
+    ];
+    addGround(stage, root, plates, 'sidewalk', `plates:${key}`);
+    addGround(stage, root, [box(BLOCK_X / 2, 0.02, LANE_CENTER_Z, BLOCK_X, 0.04, LANE, 'stone')], 'lane', `lane:${key}`);
+    const sidewalks: Box[] = [
+      box(BLOCK_X / 2, 0.03, -SIDEWALK / 2, BLOCK_X, 0.06, SIDEWALK, 'stone'),
+      box(BLOCK_X / 2, 0.03, 2 * SITE_TILE + SIDEWALK / 2, BLOCK_X, 0.06, SIDEWALK, 'stone'),
+      box(BLOCK_X / 2, 0.03, 2 * SITE_TILE + LANE - SIDEWALK / 2, BLOCK_X, 0.06, SIDEWALK, 'stone'),
+      box(BLOCK_X / 2, 0.03, BLOCK_SOUTH_Z + SIDEWALK / 2, BLOCK_X, 0.06, SIDEWALK, 'stone'),
+    ];
+    addGround(stage, root, sidewalks, 'sidewalk', `sidewalks:${key}`);
+  }
 
   const siteOccluders = new Map<string, SceneAabb>();
   const contextOccluders: SceneAabb[] = [];
 
   // One shared paving surface per public room.
-  for (const room of composition.publicRooms) {
-    const rx = room.rect.x1 - room.rect.x0;
-    const rz = room.rect.z1 - room.rect.z0;
-    const cx = (room.rect.x0 + room.rect.x1) / 2;
-    const cz = (room.rect.z0 + room.rect.z1) / 2;
-    const paving = box(cx, PLATE + 0.006, cz, rx, 0.012, rz, 'stone');
-    addGround(stage, root, [paving], roomPaving(room), `room:${key}:${room.id}`);
-    pushAabb(contextOccluders, [paving], offset);
-    if (room.id === 'pocket-park') {
-      const path = box(cx, PLATE + 0.014, cz, 1.4, 0.012, rz * 0.94, 'stone');
-      addGround(stage, root, [path], 'sidewalk', `room-path:${key}:${room.id}`);
-      pushAabb(contextOccluders, [path], offset);
+  if (!options.suppressPaving) {
+    for (const room of composition.publicRooms) {
+      const rx = room.rect.x1 - room.rect.x0;
+      const rz = room.rect.z1 - room.rect.z0;
+      const cx = (room.rect.x0 + room.rect.x1) / 2;
+      const cz = (room.rect.z0 + room.rect.z1) / 2;
+      const paving = box(cx, PLATE + 0.006, cz, rx, 0.012, rz, 'stone');
+      addGround(stage, root, [paving], roomPaving(room), `room:${key}:${room.id}`);
+      pushAabb(contextOccluders, [paving], offset);
+      if (room.id === 'pocket-park') {
+        const path = box(cx, PLATE + 0.014, cz, 1.4, 0.012, rz * 0.94, 'stone');
+        addGround(stage, root, [path], 'sidewalk', `room-path:${key}:${room.id}`);
+        pushAabb(contextOccluders, [path], offset);
+      }
     }
   }
 
@@ -620,10 +831,13 @@ function buildAreaBlock(stage: Stage, area: AreaAddress): AreaView {
   }
 
   for (const volume of composition.ambient) {
-    const palette = fnv1a32(volume.id) % 6;
-    const accent = fnv1a32(`${volume.id}:accent`) % 5;
-    const volumeBoxes = ambientMassBoxes(volume);
-    addBoxes(stage, root, volumeBoxes, stage.materials.lookup(palette, accent), volume.id, {
+    const mass = volume.kind === 'landmark' ? buildLandmark(volume) : buildAmbientMass(volume);
+    const fallbackPalette = fnv1a32(volume.id) % 6;
+    const fallbackAccent = fnv1a32(`${volume.id}:accent`) % 5;
+    const volumeBoxes = mass.boxes.length > 0 ? mass.boxes : ambientMassBoxes(volume);
+    const palette = mass.boxes.length > 0 ? mass.palette : fallbackPalette;
+    const accent = mass.boxes.length > 0 ? mass.accent : fallbackAccent;
+    addBoxes(stage, root, volumeBoxes, stage.materials.lookup(palette, accent, undefined, fnv1a32(volume.id)), volume.id, {
       ...BUILDING_MESH_OPTIONS,
       seed: fnv1a32(volume.id),
     });
@@ -674,14 +888,16 @@ function buildAreaBlock(stage: Stage, area: AreaAddress): AreaView {
     });
   }
 
-  const greenery: Box[] = [];
-  const greeneryRng = mulberry32(fnv1a32(`greenery:${key}`));
-  for (const localX of [4, 8, 12]) {
-    addTree(greenery, localX, -SIDEWALK / 2, 0.55 + greeneryRng() * 0.12, greeneryRng);
-    addTree(greenery, localX, BLOCK_SOUTH_Z + SIDEWALK / 2, 0.55 + greeneryRng() * 0.12, greeneryRng);
+  if (!options.skipGreenery) {
+    const greenery: Box[] = [];
+    const greeneryRng = mulberry32(fnv1a32(`greenery:${key}`));
+    for (const localX of [4, 8, 12]) {
+      addTree(greenery, localX, -SIDEWALK / 2, 0.55 + greeneryRng() * 0.12, greeneryRng);
+      addTree(greenery, localX, BLOCK_SOUTH_Z + SIDEWALK / 2, 0.55 + greeneryRng() * 0.12, greeneryRng);
+    }
+    addBoxes(stage, root, greenery, stage.materials.lookup(2, 1), `greenery:${key}`);
+    pushAabb(contextOccluders, greenery, offset);
   }
-  addBoxes(stage, root, greenery, stage.materials.lookup(2, 1), `greenery:${key}`);
-  pushAabb(contextOccluders, greenery, offset);
 
   return { composition, root, emptyEntities, siteOccluders, contextOccluders };
 }
@@ -695,6 +911,34 @@ function statusLine(deviceType: string, conflicts: number, changed: number): str
     parts.push(`${changed} thread${changed === 1 ? '' : 's'} changed lot; existing buildings kept`);
   }
   return parts.join(' · ');
+}
+
+/**
+ * Slight line-of-sight keep-outs for the review anchors: one circle at the
+ * anchor's camera position and three along the first half of the
+ * camera→target segment. The math mirrors CameraRig exactly (Euler
+ * `-pitch, yaw, 0`, forward is local -Z) and only keeps planted props out of
+ * the lens; it never changes an anchor.
+ */
+function anchorSightlineKeepOuts(
+  anchors: Iterable<CitySceneCameraState>,
+): { x: number; z: number; radius: number }[] {
+  const out: { x: number; z: number; radius: number }[] = [];
+  for (const anchor of anchors) {
+    const rotation = new Quat().setFromEulerAngles(-anchor.pitch, anchor.yaw, 0);
+    const forward = rotation.transformVector(Vec3.FORWARD, new Vec3());
+    const targetX = anchor.target[0];
+    const targetZ = anchor.target[2];
+    const cameraX = targetX - forward.x * anchor.distance;
+    const cameraZ = targetZ - forward.z * anchor.distance;
+    out.push({ x: cameraX, z: cameraZ, radius: 3.2 });
+    const dx = cameraX - targetX;
+    const dz = cameraZ - targetZ;
+    for (const fraction of [0.15, 0.3, 0.45]) {
+      out.push({ x: cameraX - dx * fraction, z: cameraZ - dz * fraction, radius: 1.6 });
+    }
+  }
+  return out;
 }
 
 export async function createCityScene(canvas: HTMLCanvasElement, options: CitySceneOptions): Promise<CitySceneHandle> {
@@ -738,7 +982,11 @@ export async function createCityScene(canvas: HTMLCanvasElement, options: CitySc
     (error: unknown) => ({ ok: false as const, error }),
   );
 
-  stage = await Stage.create(canvas, { time: 'dusk', weather: 'clear', quality: 'high' });
+  stage = await Stage.create(canvas, {
+    time: options.time ?? 'dusk',
+    weather: options.weather ?? 'clear',
+    quality: options.quality ?? 'high',
+  });
 
   const rig = new CameraRig(stage.camera, canvas, {
     minDistance: 6,
@@ -777,9 +1025,13 @@ export async function createCityScene(canvas: HTMLCanvasElement, options: CitySc
     }
   };
 
+  const placeComposition = buildPlaceComposition();
+  const placeHasLife = placeComposition.props.length + placeComposition.vegetation.length > 0;
+
   occluders.push(...buildBaseGround(stage));
-  occluders.push(...buildCanal(stage));
-  occluders.push(...buildRailway(stage));
+  occluders.push(...buildPlaceGround(stage, placeComposition));
+  occluders.push(...buildCanal(stage, placeComposition));
+  occluders.push(...buildRailway(stage, placeComposition));
   occluders.push(...buildGreaterCity(stage));
 
   const ensureAreas = (areas: readonly AreaAddress[]): void => {
@@ -788,7 +1040,10 @@ export async function createCityScene(canvas: HTMLCanvasElement, options: CitySc
     for (const area of missingAreas(built, areas)) {
       const key = areaKey(area);
       if (built.has(key)) continue;
-      const view = buildAreaBlock(stage, area);
+      const view = buildAreaBlock(stage, area, {
+        suppressPaving: areaUsesComposedGround(area, placeComposition.ground.patches),
+        skipGreenery: placeHasLife,
+      });
       builtAreas.set(key, view);
       built.add(key);
       for (const [siteKey, entity] of view.emptyEntities) {
@@ -821,7 +1076,7 @@ export async function createCityScene(canvas: HTMLCanvasElement, options: CitySc
       activeStage,
       view.root,
       building.output.boxes,
-      activeStage.materials.lookup(palette, accent, sign),
+      activeStage.materials.lookup(palette, accent, sign, building.seed),
       `knowledge:${building.threadId}`,
       { ...BUILDING_MESH_OPTIONS, seed: building.seed, separate: ['sign'] as MaterialId[] },
     );
@@ -923,12 +1178,53 @@ export async function createCityScene(canvas: HTMLCanvasElement, options: CitySc
   pendingCommits.length = 0;
   applySnapshot();
 
+  // Public-space life is mounted exactly once, after the note buildings exist,
+  // so occupied and fixture sites are kept clear. A later Save only publishes a
+  // building; the static life layer is never rebuilt.
+  const fixtureSiteKeys = new Set<string>([PLACE_FIXTURE_SITES.cafe, PLACE_FIXTURE_SITES.apartment]);
+  const occupiedSiteKeys =
+    (projection as SceneProjection | null)?.occupiedSiteKeys ?? new Set<string>();
+  const lifeKeepOuts: { x: number; z: number; radius: number }[] = [];
+  for (const view of builtAreas.values()) {
+    for (const site of view.composition.sites) {
+      if (!occupiedSiteKeys.has(site.key) && !fixtureSiteKeys.has(site.key)) continue;
+      const siteOffset = areaOffset(site.area);
+      lifeKeepOuts.push({
+        x: siteOffset.x + site.envelope.center.x,
+        z: siteOffset.z + site.envelope.center.z,
+        radius: Math.max(site.envelope.width, site.envelope.depth) / 2 + 0.4,
+      });
+    }
+  }
+  // Review-camera sightline clearance: 7 anchors × 4 circles = 28, plus the
+  // occupied/fixture site circles above (2 in both fixture modes).
+  lifeKeepOuts.push(...anchorSightlineKeepOuts(Object.values(placeComposition.anchors)));
+  const placeLife = buildPlaceLife(stage, stage.app.root, placeComposition, { exclude: lifeKeepOuts });
+  if (placeLife.entities.length > 0) stage.markSceneChanged('city');
+
   return {
     deviceType: stage.deviceType,
     status: () => ({
       buildings: buildingViews.size,
       areas: builtAreas.size,
       conflicts: conflicts.length,
+    }),
+    setCamera: (state) => {
+      rig.jumpTo({
+        target: new Vec3(state.target[0], state.target[1], state.target[2]),
+        yaw: state.yaw,
+        pitch: state.pitch,
+        distance: state.distance,
+      });
+      stage?.setFocus(rig.current.target, rig.current.distance);
+      stage?.markViewChanged();
+    },
+    cameraState: () => ({
+      target: [rig.current.target.x, rig.current.target.y, rig.current.target.z],
+      // Normalise the orbit angle so the same orientation records the same pose.
+      yaw: ((rig.current.yaw % 360) + 360) % 360,
+      pitch: rig.current.pitch,
+      distance: rig.current.distance,
     }),
     dispose: () => {
       unsubscribe?.();

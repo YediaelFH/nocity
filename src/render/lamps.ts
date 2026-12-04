@@ -123,6 +123,9 @@ const STREAK_LENGTH = 3;
 const STREAK_WIDTH = 0.32;
 const STREAK_BACK = 0.25;
 const INITIAL_CAPACITY = 64;
+/** Decal-only gain so warm pools read on the integrated dusk ground. */
+const GLOW_GAIN = 1.2;
+const STREAK_GAIN = 1.15;
 
 const f = (v: number) => v.toFixed(4);
 
@@ -559,10 +562,11 @@ export class Lamps {
         const a = reg?.anchors;
         if (!reg || !a || (a.glow.length === 0 && a.streak === null)) continue;
         const { glow, streak } = lampDecalStrengths(entry, this.state.weight(entry.id), env.wetness);
-        const g = glow * a.glowScale;
+        const g = glow * a.glowScale * GLOW_GAIN;
+        const s = streak * STREAK_GAIN;
         if (g > 1e-4) for (const p of a.glow) this.glow.push(p[0], p[1] + GLOW_LIFT, p[2], a.glowSize, reg.linear, g);
-        if (a.streak && streak > 1e-4) {
-          this.streak.push(a.streak[0], a.streak[1] + STREAK_LIFT, a.streak[2], a.streakSize, reg.linear, streak);
+        if (a.streak && s > 1e-4) {
+          this.streak.push(a.streak[0], a.streak[1] + STREAK_LIFT, a.streak[2], a.streakSize, reg.linear, s);
         }
       }
     }

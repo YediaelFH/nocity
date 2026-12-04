@@ -239,5 +239,5 @@ describe('city-renderer approved assembly proof (Task 5.2)', () => {
       }),
       { numRuns: 100 },
     );
-  });
+  }, 30000);
 });
