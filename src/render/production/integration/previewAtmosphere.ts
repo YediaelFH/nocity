@@ -51,12 +51,14 @@ import type { SliceLight } from '../../slice/c2/contract';
  * The matched gameplay anchors sit roughly 30-45 m from the place, so fog does
  * not begin inside the focus and the street, café, canal and near frontage keep
  * their material response. The furthest authored enclosure corner is about
- * 125 m from the Overview, so the far silhouettes are already blending before
- * the fog reaches full strength and no hard boundary appears inside the scene.
- * These are scene distances, not screen-space or view-distance values: the same
- * skyline fades the same way from every anchor.
+ * 125 m from the Overview; the 5.45 calibration pushes both stops back so that
+ * corner sits under half haze instead of near saturation. That keeps the
+ * silhouette layers behind the near fabric readable and stops the pale horizon
+ * colour reading as a flat card, while distant fabric still fades before the
+ * fog reaches full strength. These are scene distances, not screen-space or
+ * view-distance values: the same skyline fades the same way from every anchor.
  */
-export const HORIZON_FOG_RANGE = { start: 55, end: 150 } as const;
+export const HORIZON_FOG_RANGE = { start: 65, end: 190 } as const;
 
 /** Tolerance for comparing authored colour channels and distances. */
 const EPSILON = 1e-6;

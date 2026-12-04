@@ -211,11 +211,17 @@ describe('applyCandidateHorizonFog', () => {
     expect(fake.frame.updateCalls).toBe(1);
   });
 
-  it('keeps the near district out of the fog and covers the authored depth', () => {
+  it('keeps the near district out of the fog and lets the far layers stay readable', () => {
     // The matched anchors are 30-45 m from the place; the furthest enclosure
-    // corner is about 125 m from the Overview.
-    expect(HORIZON_FOG_RANGE.start).toBeGreaterThanOrEqual(45);
-    expect(HORIZON_FOG_RANGE.end).toBeGreaterThanOrEqual(125);
+    // corner is about 125 m from the Overview. 5.45 pushed both stops back so
+    // that corner is under half-hazed instead of nearly saturated, but still
+    // hazed enough to keep the distant layers from reading as a hard card.
+    expect(HORIZON_FOG_RANGE.start).toBeGreaterThanOrEqual(60);
+    expect(HORIZON_FOG_RANGE.end).toBeGreaterThanOrEqual(175);
+    const farCorner = 125;
+    const farHaze = (farCorner - HORIZON_FOG_RANGE.start) / (HORIZON_FOG_RANGE.end - HORIZON_FOG_RANGE.start);
+    expect(farHaze).toBeGreaterThan(0.2);
+    expect(farHaze).toBeLessThan(0.5);
     expect(HORIZON_FOG_RANGE.end).toBeGreaterThan(HORIZON_FOG_RANGE.start);
     expect(Number.isFinite(HORIZON_FOG_RANGE.start)).toBe(true);
     expect(Number.isFinite(HORIZON_FOG_RANGE.end)).toBe(true);

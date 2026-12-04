@@ -212,13 +212,16 @@ describe('productionLightingBalance', () => {
     expect(sun.intensity).toBeGreaterThanOrEqual(0.5);
     expect(sun.color[2]).toBeGreaterThan(sun.color[0]);
 
-    // Legible fill: near the dusk luminance, cool but never a uniform blue wash.
-    expect(luminance(blue.ambient)).toBeGreaterThanOrEqual(luminance(dusk.ambient) * 0.9);
+    // Legible fill: at least the dusk-balance luminance, cool but not a blue
+    // wash. The 5.45 shadow calibration tightened the old 0.9 floor.
+    expect(luminance(blue.ambient)).toBeGreaterThanOrEqual(luminance(dusk.ambient) * 0.97);
     expect(luminance(blue.ambient)).toBeLessThanOrEqual(luminance(dusk.ambient) * 1.02);
     expect(blue.ambient[2] / blue.ambient[0]).toBeLessThan(1.7);
 
-    // Slightly lifted exposure, not a blown or crushed frame.
+    // Lifted exposure near, but below, unity: recovered shadows without a
+    // blown frame or daylight-bright facades.
     expect(blue.exposure).toBeGreaterThan(dusk.exposure);
+    expect(blue.exposure).toBeGreaterThanOrEqual(0.97);
     expect(blue.exposure).toBeLessThanOrEqual(1);
     expect(blue.grading.tint[2] / blue.grading.tint[0]).toBeLessThan(1.12);
     expect(blue.grading.saturation).toBeGreaterThanOrEqual(0);

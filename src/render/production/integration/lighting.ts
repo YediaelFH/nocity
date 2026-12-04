@@ -35,6 +35,14 @@
  * omitted flag, the neutral state and the comparison sources cannot reach it.
  * The sun is re-asserted through the same frame-tuning listener because `Stage`
  * rewrites the directional colour and intensity with the environment.
+ *
+ * `place-visual` 5.45 calibrates that refinement once from the matched pilot:
+ * the cool ambient is lifted a little closer to the dusk-balance luminance and
+ * pulled slightly off pure blue, and the exposure sits near the top of its
+ * authored range. The goal is readable shadow value on the street and opposing
+ * frontage without turning the fill into a uniform blue grade; the practical
+ * roles, count, placement and intensity hierarchy are unchanged. Neutral and
+ * the comparison sources never enter this branch.
  */
 import { Color, Entity, Vec3 } from 'playcanvas';
 import type { SliceMaterials } from '../../slice/cAssets';
@@ -147,8 +155,12 @@ export function productionDuskBalance(
   };
 }
 
-/** Where blue hour pulls the ambient: cooler than dusk, only a little dimmer. */
-const BLUE_HOUR_AMBIENT_TARGET: Rgb = [0.3, 0.38, 0.56];
+/**
+ * Where blue hour pulls the ambient: cooler than dusk, but at least as
+ * luminous as the dusk balance so unlit street and frontage keep a readable
+ * value instead of crushing to black. Lifted and slightly de-blued in 5.45.
+ */
+const BLUE_HOUR_AMBIENT_TARGET: Rgb = [0.35, 0.43, 0.58];
 /** Share of the blue-hour ambient target mixed into the environment ambient. */
 const BLUE_HOUR_AMBIENT_MIX = 0.62;
 
@@ -156,16 +168,18 @@ const BLUE_HOUR_AMBIENT_MIX = 0.62;
  * The blue-hour refinement of a dusk balance.
  *
  * The sun drops to a cool key that still casts the grounding shadows (Stage
- * disables shadows below 0.4), the ambient fill stays close to the dusk
- * luminance, exposure rises slightly, and the amber practicals gain authority
- * without a wider reach. The values are deliberately bounded: no uniform blue
- * tint and no floodlighting of the streets.
+ * disables shadows below 0.4), the ambient fill meets or slightly exceeds the
+ * dusk-balance luminance, exposure sits near but below unity, and the amber
+ * practicals gain authority without a wider reach. The values are deliberately
+ * bounded: no uniform blue tint and no floodlighting of the streets.
  */
 function refineBlueHour(ambient: Rgb): DuskBalance {
   return {
     ambient: mixRgb(ambient, BLUE_HOUR_AMBIENT_TARGET, BLUE_HOUR_AMBIENT_MIX),
     paving: [0.53, 0.56, 0.6],
-    exposure: 0.95,
+    // Near the top of the authored range: a small shadow-floor lift that keeps
+    // the amber practicals dominant instead of brightening the whole frame.
+    exposure: 0.99,
     grading: { contrast: 0.1, saturation: 0.02, tint: [0.96, 0.99, 1.05] },
     materials: {
       interior: 1.14,
