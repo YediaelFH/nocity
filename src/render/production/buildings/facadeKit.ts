@@ -17,6 +17,7 @@
 import { mulberry32 } from '../../../core/prng';
 import type {
   BuildingSpec,
+  BuildingStyle,
   DerivedBuilding,
   FeatureSpec,
   KitBuilder,
@@ -112,6 +113,125 @@ function rearInset(d: DerivedBuilding): number {
   const shop = d.front.kind === 'cafe' || d.front.kind === 'shop';
   const wanted = shop ? d.front.recess + 1.35 : 0.4;
   return Math.min(d.footprint.depth - 0.6, Math.max(0.35, wanted));
+}
+
+// ---------------------------------------------------------------------------
+// Façade grammar: structural identity per style, nudged by palette
+//
+// The row must read as different buildings, not one building recoloured. Style
+// selects a bay pattern (window rhythm and proportion), a storey expression
+// (plinth, string courses, first-floor band), a ground-floor read, and a
+// cornice/eave profile. Palette only nudges trim so two masses of one style
+// still differ in the silhouette. Every value stays inside the existing
+// `specEnvelope` allowance (DETAIL_ALLOWANCE 0.32 on the front, roof overhangs
+// unchanged) and uses the existing material vocabulary.
+
+type FacadeBayPattern = 'narrow' | 'sash' | 'paired';
+
+interface FacadeGrammar {
+  readonly pattern: FacadeBayPattern;
+  /** Windows inside one structural bay: one centred, or a pair split by a pier. */
+  readonly windowsPerBay: 1 | 2;
+  /** Window width in metres before the bay clamp. */
+  readonly windowWidth: number;
+  /** Window height in metres before the storey-band clamp. */
+  readonly windowHeight: number;
+  /** Stone pier between paired windows; 0 for single windows. */
+  readonly pierWidth: number;
+  readonly plinthHeight: number;
+  readonly plinthProjection: number;
+  readonly stringHeight: number;
+  readonly stringDepth: number;
+  readonly firstBandHeight: number;
+  readonly firstBandDepth: number;
+  readonly corniceDepth: number;
+  readonly corniceOverhang: number;
+}
+
+type GrammarBase = Omit<FacadeGrammar, 'pattern'>;
+
+/**
+ * Three bay patterns across the ambient styles:
+ * - `narrow`: mercantile buildings; one slender window per bay, heavy plinth.
+ * - `sash`: street houses and the café; one tall evenly spaced sash per bay,
+ *   deep cornice, light plinth.
+ * - `paired`: arcades, inns and apartment masses; two casement windows per bay
+ *   with a stone pier between, deeper first-floor band, shallower cornice.
+ */
+const PATTERN_BY_STYLE: Readonly<Record<BuildingStyle, FacadeBayPattern>> = {
+  shophouse: 'narrow',
+  workshop: 'narrow',
+  warehouse: 'narrow',
+  'market-hall': 'narrow',
+  townhouse: 'sash',
+  'corner-tower': 'sash',
+  cafe: 'sash',
+  arcade: 'paired',
+  inn: 'paired',
+  apartment: 'paired',
+  'garden-house': 'paired',
+  landmark: 'paired',
+};
+
+const GRAMMAR_PATTERNS: Readonly<Record<FacadeBayPattern, GrammarBase>> = {
+  narrow: {
+    windowsPerBay: 1,
+    windowWidth: 0.44,
+    windowHeight: 1.3,
+    pierWidth: 0,
+    plinthHeight: 0.64,
+    plinthProjection: 0.14,
+    stringHeight: 0.1,
+    stringDepth: 0.07,
+    firstBandHeight: 0.1,
+    firstBandDepth: 0.07,
+    corniceDepth: 0.18,
+    corniceOverhang: 0.24,
+  },
+  sash: {
+    windowsPerBay: 1,
+    windowWidth: 0.86,
+    windowHeight: 1.72,
+    pierWidth: 0,
+    plinthHeight: 0.46,
+    plinthProjection: 0.09,
+    stringHeight: 0.14,
+    stringDepth: 0.09,
+    firstBandHeight: 0.14,
+    firstBandDepth: 0.09,
+    corniceDepth: 0.28,
+    corniceOverhang: 0.32,
+  },
+  paired: {
+    windowsPerBay: 2,
+    windowWidth: 0.62,
+    windowHeight: 0.98,
+    pierWidth: 0.22,
+    plinthHeight: 0.56,
+    plinthProjection: 0.12,
+    stringHeight: 0.16,
+    stringDepth: 0.1,
+    firstBandHeight: 0.3,
+    firstBandDepth: 0.24,
+    corniceDepth: 0.22,
+    corniceOverhang: 0.28,
+  },
+};
+
+/** Resolve the structural grammar for one spec. Pure and deterministic. */
+function facadeGrammar(spec: BuildingSpec): FacadeGrammar {
+  const pattern = PATTERN_BY_STYLE[spec.style] ?? 'sash';
+  const base = GRAMMAR_PATTERNS[pattern];
+  const nudge = (spec.palette % 3) * 0.015;
+  return {
+    pattern,
+    ...base,
+    plinthHeight: base.plinthHeight + (spec.palette % 2) * 0.02,
+    stringDepth: base.stringDepth + (spec.palette % 2) * 0.005,
+    // Stay inside the 0.32 m front allowance the envelope reserves.
+    corniceDepth: Math.min(0.3, base.corniceDepth + nudge),
+    corniceOverhang: Math.min(0.32, base.corniceOverhang + nudge * 0.5),
+  };
 }
 
 interface Hole {
@@ -430,8 +550,9 @@ export function signQuad(
 // Shell
 
 /** Primary mass, plinth, string courses, and the eave band. */
-export function buildShell(_spec: BuildingSpec, ctx: KitContext): void {
-  const d = deriveBuilding(_spec);
+export function buildShell(spec: BuildingSpec, ctx: KitContext): void {
+  const d = deriveBuilding(spec);
+  const grammar = facadeGrammar(spec);
   const b = ctx.builder;
   const g = ctx.groundY;
   const halfWidth = d.footprint.width / 2;
@@ -458,32 +579,70 @@ export function buildShell(_spec: BuildingSpec, ctx: KitContext): void {
     );
   }
 
-  // Stepped stone plinth: 0.10 m projection all round, heavier at the base.
-  b.prism('stone', chamferRect(-halfWidth - 0.1, halfWidth + 0.1, -depth - 0.1, 0.1, chamfer + 0.02), g, g + 0.45);
-  b.prism('stone', chamferRect(-halfWidth - 0.08, halfWidth + 0.08, -depth - 0.08, 0.08, chamfer), g + 0.45, g + 0.54);
+  // Stepped stone plinth: height and projection come from the grammar, so a
+  // mercantile base reads heavier than a street house or a paired-bay mass.
+  b.prism(
+    'stone',
+    chamferRect(
+      -halfWidth - grammar.plinthProjection,
+      halfWidth + grammar.plinthProjection,
+      -depth - grammar.plinthProjection,
+      grammar.plinthProjection,
+      chamfer + 0.02,
+    ),
+    g,
+    g + grammar.plinthHeight,
+  );
+  b.prism(
+    'stone',
+    chamferRect(
+      -halfWidth - grammar.plinthProjection * 0.8,
+      halfWidth + grammar.plinthProjection * 0.8,
+      -depth - grammar.plinthProjection * 0.8,
+      grammar.plinthProjection * 0.8,
+      chamfer,
+    ),
+    g + grammar.plinthHeight,
+    g + grammar.plinthHeight + 0.09,
+  );
 
-  // String course between floors: 0.12 tall, 0.08 projection.
+  // String courses between floors. The first band is the storey break, so its
+  // height/projection can differ from the regular upper bands per pattern.
   for (let floor = 1; floor < d.floors; floor++) {
     const y = g + d.groundFloorHeight + (floor - 1) * d.upperFloorHeight;
+    const bandHeight = floor === 1 ? grammar.firstBandHeight : grammar.stringHeight;
+    const bandDepth = floor === 1 ? grammar.firstBandDepth : grammar.stringDepth;
     b.prism(
       'stone',
-      chamferRect(-halfWidth - 0.08, halfWidth + 0.08, -depth - 0.08, 0.08, chamfer),
-      y - 0.06,
-      y + 0.06,
+      chamferRect(-halfWidth - bandDepth, halfWidth + bandDepth, -depth - bandDepth, bandDepth, chamfer),
+      y - bandHeight / 2,
+      y + bandHeight / 2,
     );
   }
 
-  // Cornice/eave band: 0.24 tall main band with 0.28 projection, plus a
-  // 0.10 tall sub-band stepping back under it.
+  // Cornice/eave band: stone sub-band plus the painted main band. Depth and
+  // eave projection vary per pattern so the skyline is not one repeated line.
   b.prism(
     'stone',
-    chamferRect(-halfWidth - 0.2, halfWidth + 0.2, -depth - 0.2, 0.2, chamfer),
+    chamferRect(
+      -halfWidth - grammar.corniceDepth,
+      halfWidth + grammar.corniceDepth,
+      -depth - grammar.corniceDepth,
+      grammar.corniceDepth,
+      chamfer,
+    ),
     g + d.eave - 0.46,
     g + d.eave - 0.36,
   );
   b.prism(
     'paintedWood',
-    chamferRect(-halfWidth - 0.28, halfWidth + 0.28, -depth - 0.28, 0.28, chamfer),
+    chamferRect(
+      -halfWidth - grammar.corniceOverhang,
+      halfWidth + grammar.corniceOverhang,
+      -depth - grammar.corniceOverhang,
+      grammar.corniceOverhang,
+      chamfer,
+    ),
     g + d.eave - 0.38,
     g + d.eave - 0.14,
   );
@@ -512,23 +671,25 @@ export function buildShell(_spec: BuildingSpec, ctx: KitContext): void {
 // ---------------------------------------------------------------------------
 // Sides
 
-export function buildSides(_spec: BuildingSpec, ctx: KitContext): void {
-  const d = deriveBuilding(_spec);
+export function buildSides(spec: BuildingSpec, ctx: KitContext): void {
+  const d = deriveBuilding(spec);
+  const grammar = facadeGrammar(spec);
   const b = ctx.builder;
   const g = ctx.groundY;
   const halfWidth = d.footprint.width / 2;
   const depth = d.footprint.depth;
   const zc = -depth / 2;
-  const service = _spec.style === 'workshop' || _spec.style === 'warehouse';
+  const plinthTop = grammar.plinthHeight;
+  const service = spec.style === 'workshop' || spec.style === 'warehouse';
 
   for (const side of ['left', 'right'] as const) {
     const sx = side === 'right' ? 1 : -1;
     const basis = sx > 0 ? EAST : WEST;
     const face: Vec3 = [sx * halfWidth, 0, zc];
 
-    // Plinth/water-table return.
-    b.box('stone', [sx * (halfWidth + 0.04), g + 0.24, zc], [0.12, 0.5, Math.max(0.2, depth - 0.12)]);
-    b.box('stone', [sx * (halfWidth + 0.03), g + 0.5, zc], [0.1, 0.06, Math.max(0.2, depth - 0.1)]);
+    // Plinth/water-table return, matched to the front storey expression.
+    b.box('stone', [sx * (halfWidth + 0.04), g + plinthTop / 2, zc], [0.12, plinthTop, Math.max(0.2, depth - 0.12)]);
+    b.box('stone', [sx * (halfWidth + 0.03), g + plinthTop + 0.03, zc], [0.1, 0.06, Math.max(0.2, depth - 0.1)]);
 
     // Rear-corner downpipe with a hopper head.
     const pipeX = sx * (halfWidth - 0.02);
@@ -550,13 +711,13 @@ export function buildSides(_spec: BuildingSpec, ctx: KitContext): void {
     }
 
     // Ground-floor side skin: service door on utility styles, blind panel otherwise.
-    const groundHoles = service ? [{ x0: -0.5, x1: 0.5, y0: g + 0.45, y1: g + 0.45 + 2.04 }] : [];
-    panelsAround(b, 'plaster', face, basis, depth, g + 0.45, g + d.groundFloorHeight, groundHoles, 0.18);
+    const groundHoles = service ? [{ x0: -0.5, x1: 0.5, y0: g + plinthTop, y1: g + plinthTop + 2.04 }] : [];
+    panelsAround(b, 'plaster', face, basis, depth, g + plinthTop, g + d.groundFloorHeight, groundHoles, 0.18);
     if (service) {
-      addDoor(b, face, basis, 0, g + 0.45, 2.0, 0.95, 0.14);
+      addDoor(b, face, basis, 0, g + plinthTop, 2.0, 0.95, 0.14);
     } else {
-      oBox(b, 'stone', place(face, basis, 0, g + 1.35, 0.02), basis, 1.0, 0.9, 0.06);
-      oBox(b, 'plaster', place(face, basis, 0, g + 1.35, 0.035), basis, 0.82, 0.72, 0.02);
+      oBox(b, 'stone', place(face, basis, 0, g + plinthTop + 0.9, 0.02), basis, 1.0, 0.9, 0.06);
+      oBox(b, 'plaster', place(face, basis, 0, g + plinthTop + 0.9, 0.035), basis, 0.82, 0.72, 0.02);
     }
 
     // One small recessed window per upper floor, vertically aligned on both sides.
@@ -599,7 +760,7 @@ function buildShopFront(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext)
   const width = d.footprint.width;
   const halfWidth = width / 2;
   const floorH = d.groundFloorHeight;
-  const plinthTop = 0.45;
+  const plinthTop = facadeGrammar(spec).plinthHeight;
   const pier = clamp(width * 0.07, 0.28, 0.5);
   const openL = -halfWidth + pier;
   const openR = halfWidth - pier;
@@ -830,11 +991,11 @@ function innAwningRuns(d: DerivedBuilding, doorX: number): readonly { x: number;
  * depth and silhouette of the entrance rather than layering trim on the shop
  * front, and it stays inside the derived envelope at the pinned door.
  */
-function buildInnEntrance(_spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext, doorX: number): void {
+function buildInnEntrance(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext, doorX: number): void {
   const b = ctx.builder;
   const g = ctx.groundY;
   const halfWidth = d.footprint.width / 2;
-  const plinthTop = 0.45;
+  const plinthTop = facadeGrammar(spec).plinthHeight;
   const doorH = 2.12;
   const doorTop = g + plinthTop + doorH;
   const eaveY = doorTop + 0.66;
@@ -966,7 +1127,7 @@ function buildArcadeFront(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContex
   const width = d.footprint.width;
   const halfWidth = width / 2;
   const floorH = d.groundFloorHeight;
-  const plinthTop = 0.45;
+  const plinthTop = facadeGrammar(spec).plinthHeight;
   const pierW = clamp(width * 0.07, 0.3, 0.52);
   const openL = -halfWidth + pierW;
   const openR = halfWidth - pierW;
@@ -1131,14 +1292,141 @@ function buildArcadeFront(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContex
   }
 }
 
-function buildHouseFront(_spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext): void {
+/**
+ * Style-driven arcade bay: a shallow, pier-framed open porch around the pinned
+ * entrance, with the shop glazing set back at the body face. It is the ambient
+ * arcade/market-hall ground read when no explicit `arcade` feature asks for the
+ * deep loggia, and it stays inside the standard 0.32 m façade allowance.
+ */
+function buildArcadeBayFront(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext): void {
   const b = ctx.builder;
   const g = ctx.groundY;
   const width = d.footprint.width;
   const halfWidth = width / 2;
   const floorH = d.groundFloorHeight;
-  const plinthTop = 0.45;
-  const residential = d.front.kind === 'residential';
+  const plinthTop = facadeGrammar(spec).plinthHeight;
+  const pierW = clamp(width * 0.08, 0.34, 0.55);
+  const openL = -halfWidth + pierW;
+  const openR = halfWidth - pierW;
+  const bays = Math.max(2, Math.min(3, d.front.bays));
+  const shopTop = Math.max(plinthTop + 1.05, Math.min(2.65, floorH - 0.95));
+  const doorX = d.front.doorAt * width;
+  const doorH = Math.min(2.12, Math.max(1.6, shopTop - plinthTop - 0.06));
+  const outerZ = 0.22;
+  const backZ = -0.92;
+
+  // Street-line skin: one open bay between the end piers.
+  panelsAround(
+    b,
+    'plaster',
+    [0, 0, 0],
+    FRONT,
+    width,
+    g + plinthTop,
+    g + floorH,
+    [{ x0: openL, x1: openR, y0: g + plinthTop, y1: g + shopTop }],
+    0.18,
+  );
+
+  // End piers plus one intermediate pier clear of the pinned door.
+  const pierXs: number[] = [openL, openR];
+  for (let i = 1; i < bays; i++) {
+    const px = openL + ((openR - openL) * i) / bays;
+    if (Math.abs(px - doorX) > pierW * 1.4) pierXs.push(px);
+  }
+  for (const px of pierXs) {
+    b.prism(
+      'stone',
+      chamferRect(px - pierW / 2 - 0.03, px + pierW / 2 + 0.03, -0.42, outerZ - 0.02, 0.05),
+      g,
+      g + plinthTop + 0.08,
+    );
+    b.prism('plaster', chamferRect(px - pierW / 2, px + pierW / 2, -0.38, outerZ, 0.06), g + plinthTop, g + shopTop);
+    b.box('stone', [px, g + shopTop - 0.04, (outerZ - 0.38) / 2], [pierW + 0.12, 0.14, outerZ + 0.38]);
+  }
+
+  // Soffit and outer fascia: the bay reads as covered, not as a glazed band.
+  b.box('timber', [0, g + shopTop + 0.08, (outerZ + backZ) / 2], [width - 0.1, 0.14, outerZ - backZ + 0.04]);
+  b.box('timber', [0, g + shopTop + 0.18, outerZ], [width - 0.1, 0.22, 0.14]);
+
+  // Side returns close the shallow porch against the neighbours.
+  for (const sx of [-1, 1]) {
+    b.box(
+      'plaster',
+      [sx * (halfWidth - 0.09), g + (plinthTop + shopTop) / 2, (outerZ + backZ) / 2],
+      [0.18, shopTop - plinthTop, outerZ - backZ],
+    );
+  }
+
+  // Raised threshold, kept inside the standard façade projection allowance.
+  b.box('stone', [0, g + 0.09, 0.16], [openR - openL + 0.3, 0.18, 0.22]);
+  b.box('stone', [0, g + 0.03, 0.1], [openR - openL + 0.16, 0.09, 0.14]);
+
+  // Back wall at the body face with the pinned door and two glazed runs.
+  const glassBottom = g + plinthTop + 0.5;
+  const glassTop = g + shopTop - 0.2;
+  const doorHalf = 0.58;
+  const runs: readonly (readonly [number, number])[] = [
+    [openL + 0.14, doorX - doorHalf],
+    [doorX + doorHalf, openR - 0.14],
+  ];
+  const backHoles: Hole[] = [{ x0: doorX - 0.5, x1: doorX + 0.5, y0: g + plinthTop, y1: g + plinthTop + doorH + 0.04 }];
+  for (const [x0, x1] of runs) {
+    if (x1 - x0 < 0.35) continue;
+    backHoles.push({ x0, x1, y0: glassBottom, y1: glassTop });
+  }
+  panelsAround(b, 'plaster', [0, 0, backZ], FRONT, width, g + plinthTop, g + shopTop, backHoles, 0.14);
+
+  for (const [x0, x1] of runs) {
+    if (x1 - x0 < 0.35) continue;
+    const mid = (x0 + x1) / 2;
+    const runW = x1 - x0;
+    b.quadUv(
+      'glass',
+      [x0, glassBottom, backZ + 0.02],
+      [x1, glassBottom, backZ + 0.02],
+      [x1, glassTop, backZ + 0.02],
+      [x0, glassTop, backZ + 0.02],
+      UV_LR,
+      [0, 0, 1],
+    );
+    b.quadUv(
+      'windowGlow',
+      [x0 + 0.03, glassBottom + 0.04, backZ + 0.01],
+      [x1 - 0.03, glassBottom + 0.04, backZ + 0.01],
+      [x1 - 0.03, glassTop - 0.04, backZ + 0.01],
+      [x0 + 0.03, glassTop - 0.04, backZ + 0.01],
+      UV_LR,
+      [0, 0, 1],
+    );
+    const mullions = Math.max(1, Math.round(runW / 1.3));
+    for (let i = 0; i <= mullions; i++) {
+      const px = x0 + (runW * i) / mullions;
+      b.box('paintedWood', [px, (glassBottom + glassTop) / 2, backZ + 0.03], [0.07, glassTop - glassBottom, 0.1]);
+    }
+    const transomY = glassBottom + (glassTop - glassBottom) * 0.66;
+    b.box('paintedWood', [mid, transomY, backZ + 0.04], [runW, 0.07, 0.12]);
+    b.box('paintedWood', [mid, glassTop, backZ + 0.04], [runW, 0.08, 0.12]);
+    b.box('timber', [mid, glassBottom - 0.05, backZ + 0.02], [runW, 0.4, 0.1]);
+  }
+
+  addDoor(b, [0, 0, backZ], FRONT, doorX, g + plinthTop, doorH, 0.95, 0.16);
+}
+
+function buildHouseFront(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext): void {
+  const b = ctx.builder;
+  const g = ctx.groundY;
+  const width = d.footprint.width;
+  const halfWidth = width / 2;
+  const floorH = d.groundFloorHeight;
+  const plinthTop = facadeGrammar(spec).plinthHeight;
+  const identityResidential = d.front.kind === 'residential';
+  const styleResidential = !identityResidential && (spec.style === 'townhouse' || spec.style === 'garden-house');
+  const residential = identityResidential || styleResidential;
+  // The apartment identity keeps its projecting canopy and deep steps (its
+  // envelope reserves room for them). A style-driven house read stays inside
+  // the standard 0.32 m allowance with a shallow hood and steps.
+  const deepTrim = identityResidential;
   const doorX = clamp(d.front.doorAt * width, -halfWidth + 0.9, halfWidth - 0.9);
   const windowX = clamp(
     doorX > 0 ? -halfWidth + width * 0.24 : halfWidth - width * 0.24,
@@ -1172,22 +1460,38 @@ function buildHouseFront(_spec: BuildingSpec, d: DerivedBuilding, ctx: KitContex
     for (const sx of [-1, 1]) {
       addShutterPanel(b, windowX + sx * (windowW / 2 + 0.2), windowY, 0.34, windowH + 0.1);
     }
-    // Three stone steps.
+    // Three stone steps rising to the grammar plinth. The apartment identity
+    // keeps its deep run; a style-driven house read stays inside the envelope.
+    const stepRise = Math.max(0.11, plinthTop / 3);
+    const stepProjection = deepTrim ? 0.52 : 0.12;
+    const stepDepth = deepTrim ? 0.34 : 0.26;
     for (let step = 0; step < 3; step++) {
-      b.box('stone', [doorX, g + 0.07 + step * 0.14, 0.52 - step * 0.12], [1.4 - step * 0.1, 0.14, 0.34]);
+      b.box(
+        'stone',
+        [doorX, g + stepRise * (step + 0.5), stepProjection - step * (deepTrim ? 0.12 : 0.06)],
+        [1.4 - step * 0.1, stepRise, stepDepth],
+      );
     }
-    // Projecting 1.6 m canopy on two metal brackets.
+    // Canopy on two brackets: deep and projecting for the apartment identity,
+    // a shallow hood for a style-driven house entrance.
     const doorTop = g + plinthTop + doorH;
-    const canopyY = doorTop + 0.55;
-    b.box('timber', [doorX, canopyY, 0.35], [1.6, 0.12, 0.7]);
-    b.box('paintedWood', [doorX, canopyY + 0.08, 0.35], [1.66, 0.05, 0.76]);
+    const canopyY = doorTop + (deepTrim ? 0.55 : 0.42);
+    if (deepTrim) {
+      b.box('timber', [doorX, canopyY, 0.35], [1.6, 0.12, 0.7]);
+      b.box('paintedWood', [doorX, canopyY + 0.08, 0.35], [1.66, 0.05, 0.76]);
+    } else {
+      b.box('timber', [doorX, canopyY, 0.1], [1.5, 0.1, 0.28]);
+      b.box('paintedWood', [doorX, canopyY + 0.06, 0.1], [1.56, 0.04, 0.32]);
+    }
     for (const sx of [-1, 1]) {
       const bx = doorX + sx * 0.6;
+      const bracketFront = deepTrim ? 0.62 : 0.24;
+      const bracketBottom = deepTrim ? 0.62 : 0.4;
       b.tube(
         'metal',
         [
-          [bx, canopyY - 0.62, 0.02],
-          [bx, canopyY - 0.06, 0.62],
+          [bx, canopyY - bracketBottom, 0.02],
+          [bx, canopyY - 0.06, bracketFront],
         ],
         [0.03, 0.025],
         5,
@@ -1213,28 +1517,52 @@ function buildHouseFront(_spec: BuildingSpec, d: DerivedBuilding, ctx: KitContex
   }
 }
 
-function buildUpperFacade(_spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext): void {
+function buildUpperFacade(spec: BuildingSpec, d: DerivedBuilding, ctx: KitContext): void {
   if (d.floors < 2) return;
   const b = ctx.builder;
   const g = ctx.groundY;
   const width = d.footprint.width;
   const bayWidth = d.front.bayWidth;
-  const windowW = clamp(bayWidth * 0.56, 0.6, 1.2);
+  const grammar = facadeGrammar(spec);
+  const windowW = clamp(grammar.windowWidth, 0.3, bayWidth * 0.5);
 
   for (let floor = 1; floor < d.floors; floor++) {
     const base = floorBase(d, floor);
     const top = floor === d.floors - 1 ? d.eave : base + d.upperFloorHeight;
-    const band = top - base;
-    const windowH = clamp(Math.min(d.upperFloorHeight * 0.52, band - 0.75), 0.85, 1.55);
+    const band = Math.max(1.4, top - base);
+    const windowH = clamp(Math.min(grammar.windowHeight, band - 0.9), 0.75, grammar.windowHeight);
     const centerY = g + base + Math.min(band * 0.55, band - windowH / 2 - 0.15);
-    const holes: Hole[] = [];
+
+    // One centred window per bay, or a pair split by a stone pier.
+    const columns: number[] = [];
+    const bayCentres: number[] = [];
     for (let bay = 0; bay < d.front.bays; bay++) {
-      const x = -width / 2 + (bay + 0.5) * bayWidth;
-      holes.push({ x0: x - windowW / 2, x1: x + windowW / 2, y0: centerY - windowH / 2, y1: centerY + windowH / 2 });
+      const cx = -width / 2 + (bay + 0.5) * bayWidth;
+      bayCentres.push(cx);
+      if (grammar.windowsPerBay === 2) {
+        const offset = Math.min(grammar.pierWidth / 2 + windowW / 2, bayWidth / 2 - windowW / 2 - 0.06);
+        columns.push(cx - offset, cx + offset);
+      } else {
+        columns.push(cx);
+      }
     }
+
+    const holes: Hole[] = columns.map((x) => ({
+      x0: x - windowW / 2,
+      x1: x + windowW / 2,
+      y0: centerY - windowH / 2,
+      y1: centerY + windowH / 2,
+    }));
     panelsAround(b, 'plaster', [0, 0, 0], FRONT, width, g + base, g + top, holes, 0.18);
-    for (const hole of holes) {
-      addOpening(b, [(hole.x0 + hole.x1) / 2, centerY, 0], FRONT, windowW, windowH, 0.18);
+    for (const x of columns) {
+      addOpening(b, [x, centerY, 0], FRONT, windowW, windowH, 0.18);
+    }
+    if (grammar.windowsPerBay === 2) {
+      for (const cx of bayCentres) {
+        // Stand the stone pier in front of the window hoods so the pair reads
+        // as two openings separated by masonry, not one wide window.
+        b.box('stone', [cx, centerY, 0.09], [grammar.pierWidth, windowH + 0.34, 0.16]);
+      }
     }
   }
 }
@@ -1538,14 +1866,31 @@ function buildFeature(_spec: BuildingSpec, d: DerivedBuilding, feature: FeatureS
 // ---------------------------------------------------------------------------
 // Entry points
 
+/** Style-driven ground-floor read: shopfront, arcade bay, or a housed entrance. */
+function groundReadFor(spec: BuildingSpec, d: DerivedBuilding): 'shopfront' | 'arcade' | 'residential' {
+  if (spec.style === 'cafe') return 'shopfront';
+  if (d.front.kind === 'residential') return 'residential';
+  if (spec.features.includes('arcade')) return 'arcade';
+  if (spec.style === 'arcade' || spec.style === 'market-hall') return 'arcade';
+  if ((spec.style === 'townhouse' || spec.style === 'garden-house') && !spec.features.includes('storefront')) {
+    return 'residential';
+  }
+  return 'shopfront';
+}
+
 /** Primary mass, plinth, cornice, string courses, and the side walls. */
 export function buildFront(spec: BuildingSpec, ctx: KitContext): void {
   const d = deriveBuilding(spec);
-  if (d.front.kind === 'cafe' || d.front.kind === 'shop') {
-    // The explicit arcade feature opens the frontage; the inn style gets its
-    // own entrance form. Both stay shop frontages for the entrance anchor.
+  const read = groundReadFor(spec, d);
+  if (read === 'arcade') {
+    // The explicit feature keeps the deep loggia; the style alone opens the
+    // shallower bay so an ambient arcade still reads as arcade at the street.
     if (spec.features.includes('arcade')) buildArcadeFront(spec, d, ctx);
-    else buildShopFront(spec, d, ctx);
+    else buildArcadeBayFront(spec, d, ctx);
+  } else if (read === 'residential') {
+    buildHouseFront(spec, d, ctx);
+  } else if (d.front.kind === 'cafe' || d.front.kind === 'shop') {
+    buildShopFront(spec, d, ctx);
   } else {
     buildHouseFront(spec, d, ctx);
   }

@@ -409,13 +409,15 @@ describe('facadeKit west-row frontages', () => {
     expect(groundGlass.length).toBeGreaterThan(0);
     expect(Math.max(...groundGlass.map((point) => point[2]))).toBeLessThanOrEqual(-1.0);
 
-    // At least three deep piers frame two open bays.
+    // At least three deep piers frame two open bays. The paired-bay grammar
+    // raises the arcade plinth to 0.56 m, so the shafts start at the plinth top
+    // rather than the old uniform 0.45 m base.
     const piers = builder.calls.filter(
       (call) =>
         call.method === 'prism' &&
         call.footprint !== undefined &&
         Math.max(...call.footprint.map(([, z]) => z)) > 0.2 &&
-        (call.y0 ?? Number.POSITIVE_INFINITY) <= GROUND + 0.5 &&
+        (call.y0 ?? Number.POSITIVE_INFINITY) <= GROUND + 0.62 &&
         (call.y1 ?? Number.NEGATIVE_INFINITY) >= GROUND + 2.2,
     );
     expect(piers.length).toBeGreaterThanOrEqual(3);
@@ -464,5 +466,307 @@ describe('facadeKit west-row frontages', () => {
     // A low projecting entrance hood only belongs to the inn.
     expect(inn.porchRoof).toBeGreaterThanOrEqual(2);
     expect(arcade.porchRoof).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Façade grammar: adjacent masses differ structurally, not only in paint.
+
+interface GrammarSpecOptions {
+  readonly width?: number;
+  readonly depth?: number;
+  readonly height?: number;
+  readonly ridge?: number;
+  readonly floors?: number;
+  readonly palette?: BuildingSpec['palette'];
+}
+
+function grammarSpec(
+  style: BuildingSpec['style'],
+  features: BuildingSpec['features'],
+  options: GrammarSpecOptions = {},
+): BuildingSpec {
+  const width = options.width ?? 5.6;
+  return {
+    id: `grammar-${style}-${features.join('-')}`,
+    x: 0,
+    z: 0,
+    width,
+    depth: options.depth ?? 6.2,
+    height: options.height ?? 7.2,
+    ridge: options.ridge ?? (options.height ?? 7.2) + 0.8,
+    floors: options.floors ?? 2,
+    facing: 2,
+    style,
+    roof: 'gable',
+    palette: options.palette ?? 0,
+    accent: 0,
+    features,
+    setback: 0,
+    entrance: { x: -1, z: -0.35 },
+  };
+}
+
+function footprintWidth(footprint: readonly (readonly [number, number])[]): number {
+  return Math.max(...footprint.map(([x]) => x)) - Math.min(...footprint.map(([x]) => x));
+}
+
+interface FrontWindow {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Front-plane upper glass quads: real window size, not sill or hood trim. */
+function upperFrontWindows(builder: RecordingBuilder, d: DerivedBuilding): FrontWindow[] {
+  const upperBase = GROUND + d.groundFloorHeight;
+  return builder.calls
+    .filter(
+      (call) =>
+        call.method === 'quadUv' &&
+        call.key === 'glass' &&
+        call.points.every((point) => point[1] > upperBase + 0.15) &&
+        call.points.every((point) => Math.abs(point[2]) < 0.4),
+    )
+    .map((call) => {
+      const xs = call.points.map((point) => point[0]);
+      const ys = call.points.map((point) => point[1]);
+      return { width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+    });
+}
+
+function aspectOf(windows: readonly FrontWindow[]): number {
+  const [first] = windows;
+  if (!first) throw new Error('no front windows recorded');
+  return first.width / first.height;
+}
+
+interface GroundSignature {
+  readonly piers: number;
+  readonly steps: number;
+  readonly glassFront: number;
+  readonly widestGlass: number;
+}
+
+/** Structural signature of the ground floor, independent of style names. */
+function groundSignature(spec: BuildingSpec): GroundSignature {
+  const { builder, d } = build(spec);
+  const groundTop = GROUND + d.groundFloorHeight;
+  const groundGlass = builder.calls.filter(
+    (call) => call.key === 'glass' && call.points.every((point) => point[1] < groundTop),
+  );
+  const glassFront = Math.max(
+    Number.NEGATIVE_INFINITY,
+    ...groundGlass.flatMap((call) => call.points.map((point) => point[2])),
+  );
+  const widestGlass = Math.max(
+    0,
+    ...groundGlass.map((call) => {
+      const xs = call.points.map((point) => point[0]);
+      return Math.max(...xs) - Math.min(...xs);
+    }),
+  );
+  const piers = builder.calls.filter(
+    (call) =>
+      call.method === 'prism' &&
+      call.footprint !== undefined &&
+      Math.max(...call.footprint.map(([, z]) => z)) > 0.15 &&
+      (call.y0 ?? Number.POSITIVE_INFINITY) <= GROUND + 0.7 &&
+      (call.y1 ?? Number.NEGATIVE_INFINITY) >= GROUND + 1.8,
+  ).length;
+  const steps = builder.calls.filter(
+    (call) =>
+      call.method === 'box' &&
+      call.key === 'stone' &&
+      call.size !== undefined &&
+      call.size[1] > 0.17 &&
+      call.size[1] <= 0.25 &&
+      call.points.every((point) => point[1] < GROUND + 0.8),
+  ).length;
+  return { piers, steps, glassFront, widestGlass };
+}
+
+function groundRead(signature: GroundSignature): 'arcade' | 'residential' | 'shopfront' {
+  if (signature.piers >= 2 && signature.glassFront <= -0.6) return 'arcade';
+  if (signature.steps >= 3 && signature.widestGlass < 1.2) return 'residential';
+  return 'shopfront';
+}
+
+interface StoreyMetrics {
+  /** Top of the grammar plinth, including its stone cap. */
+  readonly plinth: number;
+  /** Projection of the ground/first-floor band. */
+  readonly firstBand: number;
+  /** Stone cornice sub-band projection at the eave. */
+  readonly cornice: number;
+  /** Painted cornice/eave overhang. */
+  readonly eaveOverhang: number;
+}
+
+function storeyMetrics(spec: BuildingSpec): StoreyMetrics {
+  const { builder, d } = build(spec);
+  const wide = (call: { footprint?: readonly (readonly [number, number])[] }): boolean =>
+    call.footprint !== undefined && footprintWidth(call.footprint) > spec.width * 0.95;
+
+  const plinths = builder.calls.filter(
+    (call) =>
+      call.method === 'prism' &&
+      call.key === 'stone' &&
+      wide(call) &&
+      Math.abs((call.y0 ?? Number.NaN) - GROUND) < 1e-6,
+  );
+  const plinth = Math.max(...plinths.map((call) => call.y1 ?? Number.NEGATIVE_INFINITY));
+
+  const firstBands = builder.calls.filter(
+    (call) =>
+      call.method === 'prism' &&
+      call.key === 'stone' &&
+      wide(call) &&
+      Math.abs(((call.y0 ?? 0) + (call.y1 ?? 0)) / 2 - (GROUND + d.groundFloorHeight)) < 0.05,
+  );
+  const firstBand = Math.max(...firstBands.map((call) => Math.max(...(call.footprint ?? []).map(([, z]) => z))));
+
+  const cornices = builder.calls.filter(
+    (call) =>
+      call.method === 'prism' &&
+      call.key === 'stone' &&
+      wide(call) &&
+      (call.y1 ?? Number.NEGATIVE_INFINITY) >= GROUND + d.eave - 0.5,
+  );
+  const cornice = Math.max(...cornices.map((call) => Math.max(...(call.footprint ?? []).map(([, z]) => z))));
+
+  const eaves = builder.calls.filter(
+    (call) =>
+      call.method === 'prism' &&
+      call.key === 'paintedWood' &&
+      wide(call) &&
+      Math.abs((call.y1 ?? Number.NaN) - (GROUND + d.eave - 0.14)) < 1e-6,
+  );
+  const eaveOverhang = Math.max(...eaves.map((call) => Math.max(...(call.footprint ?? []).map(([, z]) => z))));
+
+  return { plinth, firstBand, cornice, eaveOverhang };
+}
+
+describe('facadeKit façade grammar', () => {
+  it('gives the row three bay patterns with distinct window rhythm and proportion', () => {
+    const narrow = build(grammarSpec('shophouse', ['storefront']));
+    const sash = build(grammarSpec('townhouse', []));
+    const paired = build(grammarSpec('arcade', []));
+
+    const narrowWindows = upperFrontWindows(narrow.builder, narrow.d);
+    const sashWindows = upperFrontWindows(sash.builder, sash.d);
+    const pairedWindows = upperFrontWindows(paired.builder, paired.d);
+
+    // Rhythm: one window per bay, or a pair split by a stone pier.
+    expect(narrowWindows).toHaveLength(narrow.d.front.bays);
+    expect(sashWindows).toHaveLength(sash.d.front.bays);
+    expect(pairedWindows).toHaveLength(paired.d.front.bays * 2);
+
+    const narrowAspect = aspectOf(narrowWindows);
+    const sashAspect = aspectOf(sashWindows);
+    const pairedAspect = aspectOf(pairedWindows);
+    expect(narrowAspect).toBeLessThan(0.4);
+    expect(sashAspect).toBeGreaterThan(0.4);
+    expect(sashAspect).toBeLessThan(0.56);
+    expect(pairedAspect).toBeGreaterThan(0.56);
+
+    // Each pattern has its own window width/height ratio.
+    expect(Math.abs(narrowAspect - sashAspect)).toBeGreaterThan(0.05);
+    expect(Math.abs(sashAspect - pairedAspect)).toBeGreaterThan(0.05);
+    expect(Math.abs(narrowAspect - pairedAspect)).toBeGreaterThan(0.05);
+  });
+
+  it('gives the row three distinct ground-floor reads', () => {
+    const shopfront = groundSignature(grammarSpec('shophouse', ['storefront']));
+    const arcade = groundSignature(grammarSpec('arcade', []));
+    const residential = groundSignature(grammarSpec('garden-house', []));
+
+    expect(groundRead(shopfront)).toBe('shopfront');
+    expect(groundRead(arcade)).toBe('arcade');
+    expect(groundRead(residential)).toBe('residential');
+
+    // Structural evidence, not just the classifier label.
+    expect(shopfront.piers).toBe(0);
+    expect(shopfront.widestGlass).toBeGreaterThan(2);
+    expect(arcade.piers).toBeGreaterThanOrEqual(2);
+    expect(arcade.glassFront).toBeLessThanOrEqual(-0.6);
+    expect(residential.steps).toBeGreaterThanOrEqual(3);
+    expect(residential.widestGlass).toBeLessThan(1.2);
+  });
+
+  it('varies the plinth and gives one pattern a deeper first-floor band', () => {
+    const narrow = storeyMetrics(grammarSpec('shophouse', ['storefront']));
+    const sash = storeyMetrics(grammarSpec('townhouse', []));
+    const paired = storeyMetrics(grammarSpec('arcade', []));
+
+    // At least two patterns show a plinth, and the heights differ.
+    expect(narrow.plinth).toBeGreaterThan(0.5);
+    expect(sash.plinth).toBeGreaterThan(0.5);
+    expect(paired.plinth).toBeGreaterThan(0.5);
+    expect(Math.abs(narrow.plinth - sash.plinth)).toBeGreaterThan(0.05);
+    expect(Math.abs(sash.plinth - paired.plinth)).toBeGreaterThan(0.05);
+
+    // Only the paired-bay pattern deepens the ground/first-floor band.
+    expect(paired.firstBand).toBeGreaterThan(0.15);
+    expect(narrow.firstBand).toBeLessThan(0.12);
+    expect(sash.firstBand).toBeLessThan(0.12);
+  });
+
+  it('varies cornice depth and eave overhang across patterns', () => {
+    const narrow = storeyMetrics(grammarSpec('shophouse', ['storefront']));
+    const sash = storeyMetrics(grammarSpec('townhouse', []));
+    const paired = storeyMetrics(grammarSpec('arcade', []));
+
+    const cornices = [narrow.cornice, sash.cornice, paired.cornice];
+    const overhangs = [narrow.eaveOverhang, sash.eaveOverhang, paired.eaveOverhang];
+    expect(new Set(cornices.map((value) => value.toFixed(3))).size).toBeGreaterThanOrEqual(2);
+    expect(new Set(overhangs.map((value) => value.toFixed(3))).size).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...cornices) - Math.min(...cornices)).toBeGreaterThan(0.05);
+    expect(Math.max(...overhangs) - Math.min(...overhangs)).toBeGreaterThan(0.03);
+
+    // Every cornice/eave stays inside the front envelope allowance.
+    expect(Math.max(...overhangs)).toBeLessThanOrEqual(0.32);
+  });
+
+  it('keeps the style-driven ground reads inside the derived envelope', () => {
+    const specs = [
+      grammarSpec('townhouse', []),
+      grammarSpec('garden-house', []),
+      grammarSpec('arcade', []),
+      grammarSpec('market-hall', ['storefront']),
+    ];
+    for (const spec of specs) {
+      const { builder } = build(spec);
+      const envelope = specEnvelope(spec);
+      for (const [x, y, z] of builder.vertices()) {
+        expect(x).toBeGreaterThanOrEqual(envelope.min[0] - 0.02);
+        expect(x).toBeLessThanOrEqual(envelope.max[0] + 0.02);
+        expect(y).toBeGreaterThanOrEqual(envelope.min[1] + GROUND - 0.02);
+        expect(y).toBeLessThanOrEqual(envelope.max[1] + GROUND + 0.02);
+        expect(z).toBeGreaterThanOrEqual(envelope.min[2] - 0.02);
+        expect(z).toBeLessThanOrEqual(envelope.max[2] + 0.02);
+      }
+    }
+  });
+
+  it('places the pinned entrance on every style-driven ground read', () => {
+    const cases: readonly (readonly [BuildingSpec['style'], BuildingSpec['features']])[] = [
+      ['townhouse', []],
+      ['garden-house', []],
+      ['arcade', []],
+    ];
+    for (const [style, features] of cases) {
+      const spec = grammarSpec(style, features);
+      const { builder } = build(spec);
+      expect(doorLeaf(builder, entranceLocal(spec).x), style).toBeDefined();
+    }
+  });
+
+  it('is deterministic across repeated builds for every bay pattern', () => {
+    const specs = [grammarSpec('shophouse', ['storefront']), grammarSpec('townhouse', []), grammarSpec('arcade', [])];
+    for (const spec of specs) {
+      const first = build(spec).builder.calls;
+      const second = build(spec).builder.calls;
+      expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+    }
   });
 });
