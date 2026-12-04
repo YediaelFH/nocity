@@ -508,7 +508,7 @@ function emitSkylineWindows(builder: MeshBuilder, rect: Footprint, axis: 'x' | '
 }
 
 /**
- * Flat-roof furniture: a setback upper tier on half the blocks, and one metal
+ * Flat-roof furniture: a setback upper tier on half the blocks, and one stone
  * tank or vent stack in the inset band of every flat roof. Both are clamped so
  * the layer never reaches the tower crown, and the inset band keeps the roof
  * vessel clear of the tier volume.
@@ -545,7 +545,7 @@ function emitFlatRoofDetails(builder: MeshBuilder, rect: Footprint, def: BlockDe
     if (height >= 0.3) {
       emitGroundedBox(
         builder,
-        'metal',
+        'stone',
         [rect.x0 + tw / 2, base + height / 2, rect.z1 - td / 2],
         [tw, height, td],
       );

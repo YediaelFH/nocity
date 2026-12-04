@@ -192,9 +192,9 @@ describe('production skyline', () => {
   it('uses only the shared grouped vocabulary, with lit windows as a minority', () => {
     const meshes = emit(PLAN);
     const materials = meshes.map((mesh) => mesh.material).sort();
-    // windowGlow, glass and metal are existing outer-district buckets: the
+    // windowGlow, glass and stone are existing outer-district buckets: the
     // skyline adds facade rhythm and roof furniture without a new material family.
-    expect(materials).toEqual(['glass', 'metal', 'paintedWood', 'plaster', 'roof', 'stone', 'windowGlow']);
+    expect(materials).toEqual(['glass', 'paintedWood', 'plaster', 'roof', 'stone', 'windowGlow']);
     expect(new Set(materials).size).toBe(materials.length);
     for (const forbidden of ['bulb', 'sign', 'bloom']) {
       expect(materials).not.toContain(forbidden);

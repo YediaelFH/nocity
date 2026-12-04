@@ -653,7 +653,7 @@ describe('composeOuterDistrict', () => {
     expect(deck).toBeDefined();
     expect(deck!.min.y).toBeCloseTo(rail.deckY - 0.38, 6);
     expect(deck!.min.y).toBeGreaterThan(6);
-    expect(deck!.max.y).toBeCloseTo(rail.deckY + TRAIN_ROOF_OVER_DECK, 6);
+    expect(deck!.max.y).toBeCloseTo(rail.deckY + 2.4, 6);
     for (const volume of volumes) {
       if (!volume.id?.startsWith('railway-pier-')) continue;
       expect(volume.min.y).toBeCloseTo(0, 6);
@@ -663,13 +663,20 @@ describe('composeOuterDistrict', () => {
     const meshes = buildRailwayMeshes(COMPOSED.plan);
     const all = vertices(meshes);
     expect(Math.min(...all.map((point) => point.y))).toBeCloseTo(0, 6);
-    expect(Math.max(...all.map((point) => point.y))).toBeCloseTo(rail.deckY + TRAIN_ROOF_OVER_DECK, 2);
+    expect(Math.max(...all.map((point) => point.y))).toBeCloseTo(rail.deckY + 2.4, 2);
 
     // The whole static train sits on the supported path, not past either abutment.
+    // The deck is extended by its rendered approaches, so the supported span runs
+    // from `-west` to `total + east` along the pinned points.
     const total = Math.hypot(rail.points[1]!.x - rail.points[0]!.x, rail.points[1]!.z - rail.points[0]!.z);
+    const approaches = (rail as PlacePlan['railway'] & { approaches?: Partial<{ west: number; east: number }> })
+      .approaches;
+    const west = approaches?.west ?? 0;
+    const east = approaches?.east ?? 0;
     const centre = rail.trainAt * total;
-    expect(centre - 3).toBeGreaterThanOrEqual(0);
-    expect(centre + 3).toBeLessThanOrEqual(total);
+    const trainReach = 4.5 + 0.31;
+    expect(centre - trainReach).toBeGreaterThanOrEqual(-west);
+    expect(centre + trainReach).toBeLessThanOrEqual(total + east);
   });
 
   it('keeps the train out of the overview central third and legible from the opening', () => {
