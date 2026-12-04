@@ -13,6 +13,7 @@
  * Camera clearance (`cameraClearance.ts`) is wired only here.
  */
 import { BoundingBox, Color, Entity, Vec3 } from 'playcanvas';
+import type { StandardMaterial } from 'playcanvas';
 import type { Box } from '../../core/kit';
 import { boxesToEntity } from '../boxMesh';
 import { PLATE } from '../layout';
@@ -46,6 +47,8 @@ import { buildDressingMeshes, dressingCanopies } from './integration/dressing';
 import { buildRailwayMeshes, railwayProtection } from './integration/railway';
 import { createProductionMaterials, designSurface, groundSurfaceFor, surfaceFor } from './integration/materials';
 import { buildBackdropEnclosure, createProductionWarmSkyMaterial, usesProductionWarmBackdrop } from './integration/sky';
+import { createWaterReflection, waterFlagFrom } from './integration/reflection';
+import type { WaterReflection } from './integration/reflection';
 import { createProductionWaterMaterial, usesProductionWater } from './integration/water';
 import { meshesToEntity } from './integration/meshes';
 import { resolveC2Plan } from './integration/plan';
@@ -181,6 +184,10 @@ export async function createProductionScene(
   const light = options.light;
   const view = options.view ?? 'gameplay';
   const clearanceEnabled = options.clearance !== false;
+  // Read in the scene so both the `?city2` preview and the `?city2&live` route
+  // honour it without touching `main.ts` routing. Absent or `off` keeps the
+  // shipped water material byte-for-byte.
+  const waterReflects = waterFlagFrom(new URLSearchParams(window.location.search)) === 'reflect';
 
   const stage = await Stage.create(canvas, {
     time: light === 'warm' ? 'dusk' : 'midday',
@@ -310,6 +317,13 @@ export async function createProductionScene(
     boxCount += 1;
   }
 
+  // Water reflection is opt-in per scene. The material, the surfaces it binds,
+  // and the sky enclosure are collected here so the mirror pass can be wired
+  // only after every mesh exists.
+  let waterMaterial: StandardMaterial | null = null;
+  const waterSurfaceEntities: Entity[] = [];
+  let skyEnclosureEntity: Entity | null = null;
+
   // --- production ground meshes (paving, kerbs, drains) ----------------------
   try {
     const groundMeshes = buildProductionGround(plan);
@@ -322,9 +336,9 @@ export async function createProductionScene(
     // The sunken channel and the fountain basin need a surface response of their
     // own. Production binds one scene-owned material; comparison sources keep
     // the shared C2 `water` material byte-for-byte.
-    const water = usesProductionWater(resolved.source)
-      ? createProductionWaterMaterial(stage.device, light)
-      : materials.water;
+    const productionWater = usesProductionWater(resolved.source);
+    const water = productionWater ? createProductionWaterMaterial(stage.device, light) : materials.water;
+    if (productionWater) waterMaterial = water;
     const canalLookup = (key: MaterialKey) =>
       key === 'water' ? water : key === 'asphalt' ? materials.asphalt : materials.stone;
     for (const [name, meshes] of [
@@ -333,7 +347,10 @@ export async function createProductionScene(
     ] as const) {
       if (meshes.length === 0) continue;
       const entity = meshesToEntity(stage.device, meshes, canalLookup, name);
-      if (entity.drawCalls > 0) root.addChild(entity.entity);
+      if (entity.drawCalls > 0) {
+        root.addChild(entity.entity);
+        if (name === 'canal-water') waterSurfaceEntities.push(entity.entity);
+      }
     }
     // The integrated railway is a supported raised deck with rails, piers and a
     // static train. Its metal/roof/window materials resolve to the shared C2
@@ -358,7 +375,10 @@ export async function createProductionScene(
             ? () => designSurface(group.surface as 'room' | 'warmJoints' | 'coolJoints', materials)
             : () => materials.stone;
       const entity = meshesToEntity(stage.device, group.meshes, lookup, group.name);
-      if (entity.drawCalls > 0) root.addChild(entity.entity);
+      if (entity.drawCalls > 0) {
+        root.addChild(entity.entity);
+        if (group.surface === 'water') waterSurfaceEntities.push(entity.entity);
+      }
     }
   } catch (error) {
     console.error(`city2: ground build failed: ${String(error)}`);
@@ -374,7 +394,10 @@ export async function createProductionScene(
       ? createProductionWarmSkyMaterial(stage.device)
       : materials.backdrop;
     const entity = meshesToEntity(stage.device, sky, () => backdrop, 'sky-enclosure');
-    if (entity.drawCalls > 0) root.addChild(entity.entity);
+    if (entity.drawCalls > 0) {
+      root.addChild(entity.entity);
+      skyEnclosureEntity = entity.entity;
+    }
   } catch (error) {
     console.error(`city2: sky enclosure failed: ${String(error)}`);
   }
@@ -928,6 +951,31 @@ export async function createProductionScene(
     ),
   );
 
+  // Opt-in planar reflection: wired only after every mesh exists, so the first
+  // mirror pass sees the finished district. The controller owns the one target,
+  // its mirrored camera and the exclusion layer; disposal mirrors the scene.
+  let waterReflection: WaterReflection | null = null;
+  if (waterReflects && waterMaterial !== null && usesProductionWater(resolved.source)) {
+    try {
+      const exclude: Entity[] = [...waterSurfaceEntities];
+      if (skyEnclosureEntity !== null) exclude.push(skyEnclosureEntity);
+      waterReflection = createWaterReflection({
+        app: stage.app,
+        device: stage.device,
+        sceneCamera: stage.camera,
+        waterY: plan.canal.waterY,
+        clearColor: clearColorFor(light),
+        material: waterMaterial,
+        signature: `${light}:${appliedPreset?.id ?? 'shipped'}`,
+        exclude,
+      });
+      stage.onUpdate(() => waterReflection?.update());
+      console.info('city2: water reflection enabled (?water=reflect)');
+    } catch (error) {
+      console.warn(`city2: water reflection unavailable; keeping the shipped water material: ${String(error)}`);
+    }
+  }
+
   const nextFrame = (): Promise<void> =>
     new Promise((resolve) => {
       stage.app.once('frameend', () => resolve());
@@ -976,6 +1024,8 @@ export async function createProductionScene(
     ready: nextFrame(),
     dispose(): void {
       detachPicking?.();
+      waterReflection?.dispose();
+      waterReflection = null;
       root.destroy();
       stage.app.destroy();
     },

@@ -18,7 +18,7 @@
  * shared C2 material or Stage resource is touched.
  */
 import { Color, StandardMaterial, Vec2 } from 'playcanvas';
-import type { GraphicsDevice } from 'playcanvas';
+import type { GraphicsDevice, Mat4, Texture } from 'playcanvas';
 import { mulberry32 } from '../../../core/prng';
 import { canvasTexture } from '../../pixelTextures';
 import type { SliceLight } from '../../slice/c2/contract';
@@ -252,4 +252,35 @@ export function createProductionWaterMaterial(device: GraphicsDevice, light: Sli
   material.useFog = spec.useFog;
   material.update();
   return material;
+}
+
+// ---------------------------------------------------------------------------
+// Opt-in planar reflection binding
+// ---------------------------------------------------------------------------
+
+/**
+ * Bind a planar reflection texture to a production water material.
+ *
+ * This is the only material change the reflection makes, and it is never called
+ * when the `?water=` flag is absent, so the shipped material stays identical.
+ * `StandardMaterial` selects its built-in `reflectionPlanar` chunk from the
+ * non-null map; the matrix is written by `updateWaterReflectionMatrix` on every
+ * fresh mirror pass.
+ */
+export function bindWaterReflection(material: StandardMaterial, texture: Texture): void {
+  material.planarReflectionMap = texture;
+  material.update();
+}
+
+/** Point the reflection chunk at the latest mirrored-camera projection. */
+export function updateWaterReflectionMatrix(material: StandardMaterial, matrix: Mat4): void {
+  material.planarReflectionMatrix = matrix;
+  material.update();
+}
+
+/** Drop the reflection and fall back to the shipped material (idempotent). */
+export function clearWaterReflection(material: StandardMaterial): void {
+  if (material.planarReflectionMap === null) return;
+  material.planarReflectionMap = null;
+  material.update();
 }
