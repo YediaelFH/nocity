@@ -47,8 +47,8 @@ export const SKYLINE_CARD_BOTTOM = -0.5;
  * rise a little above the city strip.
  */
 export const SKYLINE_CARD_TOPS = {
-  city: { north: 15, west: 24, south: 20, east: 22 },
-  hills: { north: 18, west: 30, south: 26, east: 28 },
+  city: { north: 9, west: 12, south: 11, east: 10 },
+  hills: { north: 12, west: 16, south: 14, east: 13 },
 } as const;
 
 /**
@@ -60,20 +60,22 @@ const WALL_U_OFFSET = { north: 0, east: 0.21, south: 0.48, west: 0.76 } as const
 type Rgb = readonly [number, number, number];
 
 const TAU = Math.PI * 2;
-const CITY_BODY: Rgb = [52, 50, 74];
+const CITY_BODY: Rgb = [40, 38, 60];
 const HILL_BODY: Rgb = [44, 46, 64];
 const WARM_WINDOW: Rgb = [255, 196, 120];
 const STREET_GLOW: Rgb = [255, 170, 100];
-const WARM_BODY_HAZE = 0.35;
+const WARM_BODY_HAZE = 0.45;
 const HILL_BODY_HAZE = 0.6;
 const NEUTRAL_BODY_HAZE = 0.55;
 const LIT_WINDOW_HAZE = 0.2;
-const LIT_WINDOW_SHARE = 0.22;
-const HILL_LIT_WINDOW_SHARE = 0.08;
+const LIT_WINDOW_SHARE = 0.34;
+/** Share of lit windows drawn at the dimmer of the two practical levels. */
+const DIM_WINDOW_SHARE = 0.45;
+const HILL_LIT_WINDOW_SHARE = 0.16;
 const STREET_GLOW_ROWS = 8;
-const WINDOW_PITCH_X = 9;
-const WINDOW_PITCH_Y = 7;
-const WINDOW_CELL = 3;
+const WINDOW_PITCH_X = 6;
+const WINDOW_PITCH_Y = 6;
+const WINDOW_CELL = 2;
 const WINDOW_BASE = 10;
 const CITY_BODY_JITTER = 10;
 
@@ -149,6 +151,7 @@ function paintCityWindows(
   const startX = x + Math.floor((width - columns * WINDOW_PITCH_X) / 2) + WINDOW_CELL;
   const unlit = shadeDown(body, 8);
   const lit = mix(WARM_WINDOW, haze, LIT_WINDOW_HAZE);
+  const dim = mix(lit, body, 0.4);
   for (let column = 0; column < columns; column++) {
     for (let row = 0; row < rows; row++) {
       const windowsX = startX + column * WINDOW_PITCH_X;
@@ -156,7 +159,8 @@ function paintCityWindows(
       if (windowsY + WINDOW_CELL > bodyTop) continue;
       // Always consume the roll so warm and neutral keep the same rhythm.
       const isLit = rng() < LIT_WINDOW_SHARE;
-      const color = light === 'warm' && isLit ? lit : unlit;
+      const isDim = rng() < DIM_WINDOW_SHARE;
+      const color = light === 'warm' && isLit ? (isDim ? dim : lit) : unlit;
       fillRect(data, windowsX, windowsX + WINDOW_CELL, windowsY, windowsY + WINDOW_CELL, color);
     }
   }
@@ -168,12 +172,12 @@ function paintCity(haze: Rgb, light: SliceLight): Uint8ClampedArray<ArrayBuffer>
   const bodyMix = light === 'neutral' ? NEUTRAL_BODY_HAZE : WARM_BODY_HAZE;
 
   let x = 0;
-  let index = 0;
   while (x < SKYLINE_CARD_WIDTH) {
-    const slimTower = index > 0 && index % 9 === 0;
-    const width = slimTower ? 40 : 60 + Math.floor(rng() * 161);
+    // 5.56: no slim towers. At card scale they read as flat posters that
+    // compete with the Nocity Tower; the strip is low, fine-grained fabric.
+    const width = 24 + Math.floor(rng() * 87);
     const drawWidth = Math.min(width, SKYLINE_CARD_WIDTH - x);
-    const topFraction = slimTower ? 0.9 + rng() * 0.1 : 0.35 + rng() * 0.6;
+    const topFraction = 0.35 + rng() * 0.55;
     const top = Math.max(1, Math.min(SKYLINE_CARD_HEIGHT, Math.round(SKYLINE_CARD_HEIGHT * topFraction)));
     const rawBody: Rgb = [
       CITY_BODY[0] + (rng() * 2 - 1) * CITY_BODY_JITTER,
@@ -183,7 +187,7 @@ function paintCity(haze: Rgb, light: SliceLight): Uint8ClampedArray<ArrayBuffer>
     const body = mix(rawBody, haze, bodyMix);
 
     let bodyTop = top;
-    if (!slimTower) {
+    {
       const roofRoll = rng();
       if (roofRoll < 0.34) {
         // Flat roof with a water tank / stair box above the parapet.
@@ -208,8 +212,6 @@ function paintCity(haze: Rgb, light: SliceLight): Uint8ClampedArray<ArrayBuffer>
         const upperLeft = x + (drawWidth - upperWidth) / 2;
         fillRect(data, upperLeft, upperLeft + upperWidth, bodyTop, top, body);
       }
-    } else {
-      fillRect(data, x, x + drawWidth, 0, bodyTop, body);
     }
 
     paintCityWindows(data, rng, x, drawWidth, bodyTop, body, light, haze);
@@ -220,7 +222,6 @@ function paintCity(haze: Rgb, light: SliceLight): Uint8ClampedArray<ArrayBuffer>
 
     const gap = 1 + Math.floor(rng() * 4);
     x += width + gap;
-    index += 1;
   }
   return data;
 }

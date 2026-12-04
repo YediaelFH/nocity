@@ -60,7 +60,7 @@ import type { SliceLight } from '../../slice/c2/contract';
  * reaches full strength. These are scene distances, not screen-space or
  * view-distance values: the same skyline fades the same way from every anchor.
  */
-export const HORIZON_FOG_RANGE = { start: 60, end: 210 } as const;
+export const HORIZON_FOG_RANGE = { start: 45, end: 190 } as const;
 
 /**
  * The approved dusk haze per light state, as sRGB bytes.
@@ -71,12 +71,15 @@ export const HORIZON_FOG_RANGE = { start: 60, end: 210 } as const;
  * horizon unchanged.
  */
 export const CANDIDATE_DUSK_HAZE = {
-  warm: [132, 118, 142],
+  warm: [100, 92, 126],
   neutral: PRODUCTION_SKY_HORIZON.neutral,
 } as const;
 
 /** The blue-hour review caps the vignette here so secondary shadows stay open. */
 const CANDIDATE_VIGNETTE_MAX = 0.2;
+
+/** Candidate bloom strength: enough halo for windows and bulbs, no veil. */
+export const CANDIDATE_BLOOM = 0.07;
 
 /** Tolerance for comparing authored colour channels and distances. */
 const EPSILON = 1e-6;
@@ -111,6 +114,8 @@ export interface CandidateHorizonFogTarget {
     readonly ssao: { type: string };
     /** Vignette effect; its intensity is capped, never raised. */
     readonly vignette: { intensity: number };
+    /** Bloom effect; pinned to the candidate halo strength when present. */
+    readonly bloom?: { intensity: number };
     /** Present on `CameraFrame`; called only when the values changed. */
     update?(): void;
   };
@@ -174,6 +179,13 @@ function apply(target: CandidateHorizonFogTarget, light: SliceLight): void {
   const vignette = target.frame.vignette;
   if (vignette.intensity > CANDIDATE_VIGNETTE_MAX) {
     vignette.intensity = CANDIDATE_VIGNETTE_MAX;
+    changed = true;
+  }
+
+  // Lit windows and bulbs need a visible halo to read as evening practicals.
+  const bloom = target.frame.bloom;
+  if (light === 'warm' && bloom !== undefined && Math.abs(bloom.intensity - CANDIDATE_BLOOM) > EPSILON) {
+    bloom.intensity = CANDIDATE_BLOOM;
     changed = true;
   }
 

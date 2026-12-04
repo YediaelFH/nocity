@@ -698,8 +698,10 @@ const ANCHORS: AnchorMap = {
   // Plaza: fountain at centre, pocket benches/trees, canal terrace right and
   // the café street behind. The canal anchor looks north along the water to
   // the arch's south portal, quay walls on both sides.
-  plaza: anchorFromPose({ eye: [8.6, 5.0, 14.4], target: [13.0, 0.6, 6.0], fov: 44, near: 0.1, far: 300 }),
-  canal: anchorFromPose({ eye: [17.0, 4.6, 13.8], target: [20.3, 0.0, 4.0], fov: 44, near: 0.1, far: 300 }),
+  // 5.56: both public-space views are high-angle. A pedestrian-height pose on
+  // a 3.2 m canal or a pocket plaza is always dominated by paving and decks.
+  plaza: anchorFromPose({ eye: [4.0, 12.0, 18.5], target: [5.5, 0.5, 4.5], fov: 44, near: 0.1, far: 300 }),
+  canal: anchorFromPose({ eye: [10.0, 13.0, 12.0], target: [19.5, 0.0, -10.0], fov: 44, near: 0.1, far: 300 }),
   cafe: anchorFromPose({ eye: [5.2, 3.2, 8.2], target: [0, 2.4, 0.2], fov: 40, near: 0.1, far: 300 }),
   apartment: anchorFromPose({ eye: [-27.5, 4.4, 9.8], target: [-33.3, 3.6, -2.5], fov: 40, near: 0.1, far: 300 }),
 };

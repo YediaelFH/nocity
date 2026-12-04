@@ -117,6 +117,11 @@ export interface DuskBalance {
     readonly color: Rgb;
     readonly intensity: number;
   };
+  /**
+   * Whether lit windows take scene fog. Omitted keeps fog on; the blue-hour
+   * refinement turns it off so distant windows stay readable as warm specks.
+   */
+  readonly windowFog?: boolean;
 }
 
 function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
@@ -166,9 +171,9 @@ export function productionDuskBalance(
  * value instead of crushing to black. Lifted and slightly de-blued in 5.45;
  * 5.49 lifts both the value and the blue bias toward the approved target.
  */
-const BLUE_HOUR_AMBIENT_TARGET: Rgb = [0.56, 0.6, 0.74];
+const BLUE_HOUR_AMBIENT_TARGET: Rgb = [0.42, 0.45, 0.6];
 /** Share of the blue-hour ambient target mixed into the environment ambient. */
-const BLUE_HOUR_AMBIENT_MIX = 0.75;
+const BLUE_HOUR_AMBIENT_MIX = 0.7;
 
 /**
  * The blue-hour refinement of a dusk balance.
@@ -187,25 +192,29 @@ function refineBlueHour(ambient: Rgb): DuskBalance {
     paving: [0.53, 0.56, 0.6],
     // Just above unity: a small shadow-floor lift that keeps the amber
     // practicals dominant instead of brightening the whole frame.
-    exposure: 1.06,
-    grading: { contrast: 0.02, saturation: 0, tint: [0.98, 0.99, 1.02] },
+    // 5.56: the 5.49 balance read flat (plaster brighter than the windows).
+    // A lower cool fill, a weaker sky point light and much hotter practicals
+    // restore the value hierarchy: windows > lamp pools > walls > roads.
+    exposure: 1.0,
+    grading: { contrast: 0.09, saturation: 0.06, tint: [0.99, 0.99, 1.02] },
     materials: {
-      interior: 1.14,
-      windowGlow: 1.05,
-      sign: 1.0,
-      bulb: 4.2,
+      interior: 1.8,
+      windowGlow: 2.2,
+      sign: 1.4,
+      bulb: 5.0,
       glassOpacity: 0.16,
       glassEmissive: 0.11,
     },
     lights: {
-      hero: { color: [1, 0.72, 0.44], intensity: 2.0, range: 12 },
-      awning: { color: [1, 0.68, 0.4], intensity: 0.8, range: 7 },
-      lamp: { color: [1, 0.63, 0.34], intensity: 3.2, range: 9 },
+      hero: { color: [1, 0.72, 0.44], intensity: 2.4, range: 11 },
+      awning: { color: [1, 0.68, 0.4], intensity: 1.0, range: 7 },
+      lamp: { color: [1, 0.63, 0.34], intensity: 3.6, range: 9 },
       street: { color: [1, 0.66, 0.38], intensity: 2.45, range: 10 },
-      sky: { color: [0.5, 0.62, 0.9], intensity: 2.0, range: 70 },
-      rim: { color: [0.42, 0.54, 0.86], intensity: 1.3, range: 55 },
+      sky: { color: [0.46, 0.58, 0.88], intensity: 0.9, range: 45 },
+      rim: { color: [0.42, 0.54, 0.86], intensity: 0.8, range: 40 },
     },
-    sun: { color: [0.8, 0.82, 0.96], intensity: 0.85 },
+    sun: { color: [0.7, 0.76, 0.98], intensity: 0.7 },
+    windowFog: false,
   };
 }
 
@@ -427,6 +436,7 @@ export function applyProductionLighting(
   materials.interior.emissiveIntensity = balance?.materials.interior ?? (warm ? 0.95 : 0.72);
   materials.interior.update();
   materials.windowGlow.emissiveIntensity = balance?.materials.windowGlow ?? (warm ? 0.7 : 0.42);
+  materials.windowGlow.useFog = balance?.windowFog ?? true;
   materials.windowGlow.update();
   materials.sign.emissive = new Color(1, 0.85, 0.62);
   materials.sign.emissiveIntensity = balance?.materials.sign ?? (warm ? 0.8 : 0.5);
