@@ -170,6 +170,16 @@ describe('emitNearContextFrontage', () => {
     expect(first.meshes.some((mesh) => mesh.material === 'roof')).toBe(false);
   });
 
+  it('reuses the caller draw groups when asked, without adding timber or interior', () => {
+    const reused = emit({ ...SOUTH, reuseContextGroups: true });
+    const materials = new Set(reused.meshes.map((mesh) => mesh.material));
+    expect(materials.has('timber')).toBe(false);
+    expect(materials.has('interior')).toBe(false);
+    expect(materials.has('paintedWood')).toBe(true);
+    // the same geometry, only the group assignment changes
+    expect(reused.triangles).toBe(emit(SOUTH).triangles);
+  });
+
   it('keeps every vertex inside the footprint and below the eave in both orientations', () => {
     const specs: NearContextFrontageSpec[] = [
       SOUTH,

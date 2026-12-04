@@ -330,6 +330,50 @@ describe('composeOuterDistrict', () => {
     expect(materials).toContain('paving');
     expect(materials.filter((material) => material !== 'paving').length).toBeLessThanOrEqual(6);
     expect(COMPOSED.meshes.length).toBeLessThanOrEqual(7);
+    // Near-tier detail reuses the existing groups rather than adding `timber`
+    // or a second interior family.
+    expect(materials).not.toContain('timber');
+    expect(materials).not.toContain('interior');
+  });
+
+  it('adds the distant skyline and a genuinely cut-out near frontage', () => {
+    const bounds = COMPOSED.plan.bounds;
+    const tris = planTriangles(COMPOSED.meshes);
+    const centroid = (t: TrianglePlan) => triangleCentroid(t);
+
+    // Skyline: mass exists farther out than any authored outer row.
+    const far = tris.filter((t) => {
+      const c = centroid(t);
+      return c.x < bounds.x0 - 31 || c.z < bounds.z0 - 27;
+    });
+    expect(far.length).toBeGreaterThan(60);
+
+    // Near frontage: recessed glazing sits behind the south street-wall front
+    // plane (z 16.4), which a solid box body could not produce.
+    const southGlazing = tris.filter((t) => {
+      const c = centroid(t);
+      return (
+        (t.material === 'glass' || t.material === 'windowGlow') &&
+        c.x > bounds.x0 &&
+        c.x < bounds.x0 + 49 &&
+        c.z > 16.55 &&
+        c.z < 20
+      );
+    });
+    expect(southGlazing.length).toBeGreaterThan(10);
+
+    // East near tier: the same for the east-facing front plane.
+    const eastGlazing = tris.filter((t) => {
+      const c = centroid(t);
+      return (
+        (t.material === 'glass' || t.material === 'windowGlow') &&
+        c.x > bounds.x1 - 5 &&
+        c.x < bounds.x1 + 20 &&
+        c.z > bounds.z0 &&
+        c.z < bounds.z1
+      );
+    });
+    expect(eastGlazing.length).toBeGreaterThan(10);
   });
 
   it('carries the west street across the setback into the flank outlet', () => {

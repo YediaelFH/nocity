@@ -56,7 +56,9 @@
 import { PLATE } from '../../layout';
 import { MeshBuilder, bakeMeshes } from '../buildings/kit';
 import type { BuiltMesh, MaterialKey, PlacePlan } from '../contract';
+import { emitNearContextFrontage } from './nearFrontage';
 import type { RailwayPlanWithApproaches } from './railway';
+import { emitProductionSkyline } from './skyline';
 
 /** The ambient tower that orients the production preview. */
 const TOWER_ID = 'nocity-tower';
@@ -162,6 +164,8 @@ interface OuterBlock extends BlockDef {
   x1: number;
   z0: number;
   z1: number;
+  /** Resolve as a thin, cut-out near frontage instead of a solid box body. */
+  detailed?: boolean;
 }
 
 interface RowDef {
@@ -174,6 +178,8 @@ interface RowDef {
   blocks: readonly BlockDef[];
   /** Set false when the row's roofline must stay a clean, readable profile. */
   ornament?: boolean;
+  /** Author the near-tier body with real recesses and corner returns. */
+  detailed?: boolean;
 }
 
 /** Quiet context walls; roof/stone trim carries the rest of the silhouette. */
@@ -428,12 +434,13 @@ function outerRows(plan: PlacePlan): OuterBlock[] {
       origin: bounds.x0,
       blocks: SOUTH_STREET,
       ornament: false,
+      detailed: true,
     },
     { side: 'south', front: bounds.z1 + 6, depth: 7, origin: bounds.x0, blocks: SOUTH_NEAR },
     { side: 'south', front: bounds.z1 + 16, depth: 8, origin: bounds.x0, blocks: SOUTH_FAR },
     { side: 'west', front: bounds.x0 - WEST_NEAR_SETBACK, depth: 6, origin: bounds.z0, blocks: WEST_NEAR },
     { side: 'west', front: bounds.x0 - WEST_FAR_SETBACK, depth: 7, origin: bounds.z0, blocks: WEST_FAR },
-    { side: 'east', front: eastEdge + EAST_NEAR_GAP, depth: EAST_NEAR_DEPTH, origin: bounds.z0, blocks: EAST_NEAR },
+    { side: 'east', front: eastEdge + EAST_NEAR_GAP, depth: EAST_NEAR_DEPTH, origin: bounds.z0, blocks: EAST_NEAR, detailed: true },
     { side: 'east', front: eastEdge + EAST_FAR_GAP, depth: EAST_FAR_DEPTH, origin: bounds.z0, blocks: EAST_FAR },
   ];
   const canal = canalExclusion(plan);
@@ -457,6 +464,7 @@ function outerRows(plan: PlacePlan): OuterBlock[] {
         side: row.side,
         ...rect,
         ...(row.ornament === false ? { ornament: false } : {}),
+        ...(row.detailed ? { detailed: true } : {}),
       });
     }
   }
@@ -672,7 +680,22 @@ function emitBlock(builder: MeshBuilder, block: OuterBlock, index: number): void
   const d = block.z1 - block.z0;
   const body = BODY_MATERIALS[block.palette % BODY_MATERIALS.length]!;
 
-  builder.box(body, [cx, block.eave / 2, cz], [w, block.eave, d]);
+  if (block.detailed) {
+    // Near-tier body: a thin shell with genuinely cut openings, recessed
+    // glazing and corner returns. Plinth, cornice and roof stay caller-owned.
+    emitNearContextFrontage(builder, {
+      x0: block.x0,
+      x1: block.x1,
+      z0: block.z0,
+      z1: block.z1,
+      side: block.side === 'south' ? 'south' : 'east',
+      eave: block.eave,
+      body,
+      reuseContextGroups: true,
+    });
+  } else {
+    builder.box(body, [cx, block.eave / 2, cz], [w, block.eave, d]);
+  }
   // Plinth and cornice read at distance even without facade detail.
   builder.box('stone', [cx, 0.25, cz], [w + 0.18, 0.5, d + 0.18]);
   builder.box('stone', [cx, block.eave - 0.02, cz], [w + CORNICE_DEPTH * 2, CORNICE_HEIGHT, d + CORNICE_DEPTH * 2]);
@@ -721,6 +744,9 @@ function buildOuterMeshes(plan: PlacePlan): BuiltMesh[] {
   const builder = new MeshBuilder();
   const blocks = outerRows(plan);
   blocks.forEach((block, index) => emitBlock(builder, block, index));
+  // One farther, economical silhouette layer behind the authored rows. It is
+  // grouped by the same bake and shares the same material families.
+  emitProductionSkyline(builder, plan);
   emitWestStreetJoin(builder, plan);
   return bakeMeshes(builder, { x: 0, z: 0, yaw: 0 });
 }

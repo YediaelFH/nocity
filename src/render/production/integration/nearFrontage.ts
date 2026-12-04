@@ -37,6 +37,12 @@ export interface NearContextFrontageSpec {
   body: MaterialKey;
   /** Optional deterministic variation key; defaults to the footprint. */
   seed?: number;
+  /**
+   * Re-map materials onto groups the caller already draws, so a near tier can
+   * be detailed without adding draw groups. Maps `timber` to `paintedWood` and
+   * `interior` to `windowGlow` when set.
+   */
+  reuseContextGroups?: boolean;
 }
 
 type Vec3 = [number, number, number];
@@ -62,6 +68,7 @@ interface Frame {
   depth: number;
   eave: number;
   skin: number;
+  remap?: Readonly<Partial<Record<MaterialKey, MaterialKey>>>;
 }
 
 interface Hole {
@@ -123,7 +130,12 @@ function box(
       ? [f.x0 + (u0 + u1) / 2, (y0 + y1) / 2, f.z0 + (d0 + d1) / 2]
       : [f.x0 + (d0 + d1) / 2, (y0 + y1) / 2, f.z0 + (u0 + u1) / 2];
   const size: Vec3 = f.side === 'south' ? [w, h, depth] : [depth, h, w];
-  builder.box(material, center, size);
+  builder.box(materialOf(f, material), center, size);
+}
+
+/** Group remap so the caller keeps its existing draw groups. */
+function materialOf(f: Frame, key: MaterialKey): MaterialKey {
+  return f.remap?.[key] ?? key;
 }
 
 /** A quad parallel to the street facade. */
@@ -138,7 +150,14 @@ function facadeQuad(
   d: number,
   expected: Vec3,
 ): void {
-  builder.quad(material, point(f, u0, y0, d), point(f, u1, y0, d), point(f, u1, y1, d), point(f, u0, y1, d), expected);
+  builder.quad(
+    materialOf(f, material),
+    point(f, u0, y0, d),
+    point(f, u1, y0, d),
+    point(f, u1, y1, d),
+    point(f, u0, y1, d),
+    expected,
+  );
 }
 
 /**
@@ -439,6 +458,9 @@ export function emitNearContextFrontage(builder: MeshBuilder, spec: NearContextF
     eave,
     skin: clamp(Math.min(SKIN, depth * 0.16), 0.08, SKIN),
     bodyOf: body,
+    ...(spec.reuseContextGroups
+      ? { remap: { timber: 'paintedWood', interior: 'windowGlow' } as const }
+      : {}),
   };
   const seed =
     spec.seed !== undefined && Number.isFinite(spec.seed)
