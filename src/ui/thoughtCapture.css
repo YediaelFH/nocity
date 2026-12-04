@@ -94,7 +94,8 @@
 .notes-cancel,
 .notes-open-thought,
 .notes-back,
-.notes-starter {
+.notes-starter,
+.notes-continue {
   border: 1px solid rgba(215, 227, 240, 0.35);
   border-radius: 8px;
   background: rgba(22, 28, 44, 0.9);
@@ -115,7 +116,8 @@
 .notes-save:hover,
 .notes-open-thought:hover,
 .notes-back:hover,
-.notes-starter:hover {
+.notes-starter:hover,
+.notes-continue:hover {
   background: rgba(40, 50, 74, 0.95);
 }
 
@@ -125,8 +127,10 @@
 .notes-open-thought:focus-visible,
 .notes-back:focus-visible,
 .notes-starter:focus-visible,
+.notes-continue:focus-visible,
 .notes-title:focus-visible,
 .notes-body:focus-visible,
+.notes-continuation-body:focus-visible,
 .notes-row:focus-visible {
   outline: 2px solid #ffd68a;
   outline-offset: 2px;
@@ -385,6 +389,104 @@
   word-break: break-word;
   font-size: 14px;
   line-height: 1.55;
+}
+
+/* Reader continuation --------------------------------------------------- */
+/* Scoped to the live preview reader; the primary page never shows this block. */
+
+.notes-continuation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(215, 227, 240, 0.16);
+}
+
+.notes-continuation-heading,
+.notes-history-heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #ffd68a;
+}
+
+.notes-continuation-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notes-continuation-body {
+  min-height: 72px;
+  max-height: 28vh;
+  font-size: 13px;
+}
+
+.notes-continuation-error,
+.notes-history-error {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(96, 30, 34, 0.55);
+  color: #ffc3b8;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.notes-continuation-status {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(150, 220, 180, 0.4);
+  border-radius: 8px;
+  background: rgba(28, 62, 48, 0.55);
+  color: #d8ffe9;
+  font-size: 12px;
+}
+
+.notes-continue {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.notes-history-loading,
+.notes-history-empty {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(231, 238, 247, 0.6);
+}
+
+.notes-history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes-history-item {
+  padding: 8px 10px;
+  border: 1px solid rgba(215, 227, 240, 0.14);
+  border-radius: 10px;
+  background: rgba(12, 18, 30, 0.72);
+}
+
+.notes-history-time {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: rgba(231, 238, 247, 0.55);
+}
+
+.notes-history-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 /* Narrow screens: the panel becomes a bottom sheet above the city. */

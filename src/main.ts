@@ -16,8 +16,11 @@ function newEntryId(): string {
 /**
  * Mounts the note UI. It runs before any renderer import, so the capture flow
  * is usable while graphics are slow, unavailable, or fail to load entirely.
+ *
+ * `continuation` is an explicit mounting option: only the live preview passes
+ * `true`, so the primary page reader keeps its existing controls.
  */
-function mountNotes(): ThoughtCaptureController | null {
+function mountNotes(continuation: boolean): ThoughtCaptureController | null {
   const root = document.querySelector<HTMLElement>('#thought-capture');
   if (!root) {
     console.error('Missing #thought-capture element in index.html');
@@ -27,6 +30,7 @@ function mountNotes(): ThoughtCaptureController | null {
     store: markdownStore,
     now: () => new Date().toISOString(),
     createId: newEntryId,
+    continuation,
   });
 }
 
@@ -48,7 +52,7 @@ async function main(): Promise<void> {
   const showCity2Live = showCity2 && params.has('live');
   const showPrimary = !showGallery && !showBench && !showBlockout && !showPlace && !showCity2;
 
-  const thoughts = showPrimary || showCity2Live ? mountNotes() : null;
+  const thoughts = showPrimary || showCity2Live ? mountNotes(showCity2Live) : null;
 
   const canvas = document.querySelector<HTMLCanvasElement>('#city');
   const status = document.querySelector<HTMLElement>('#status');

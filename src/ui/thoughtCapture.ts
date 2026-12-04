@@ -8,7 +8,14 @@
  */
 import { createdTime } from '../core';
 import type { Entry } from '../core';
-import { InvalidDraftError, listNotes, saveNote } from '../notes';
+import {
+  InvalidDraftError,
+  MissingStartError,
+  listContinuations,
+  listNotes,
+  saveContinuation,
+  saveNote,
+} from '../notes';
 import type { NoteDraft, RawMarkdownStore } from '../notes';
 import './thoughtCapture.css';
 
@@ -22,6 +29,13 @@ export interface ThoughtCaptureOptions {
   createId: () => string;
   /** Called after a Save commits, with the committed Entry. */
   onCommit?: (entry: Entry) => void;
+  /**
+   * Enables follow-up history and the Continue control in the reader.
+   *
+   * The primary page omits this option; only the `?city2&live` preview passes
+   * `true`, so default capture and reading keep their existing behavior.
+   */
+  continuation?: boolean;
 }
 
 /**
@@ -70,6 +84,22 @@ function compareNewestFirst(a: Entry, b: Entry): number {
   const timeB = createdTime(b);
   if (timeA !== timeB) {
     return timeA > timeB ? -1 : 1;
+  }
+  if (a.id < b.id) {
+    return -1;
+  }
+  if (a.id > b.id) {
+    return 1;
+  }
+  return 0;
+}
+
+/** Oldest first by creation instant, ties by ascending Entry ID (follow-up history). */
+function compareOldestFirst(a: Entry, b: Entry): number {
+  const timeA = createdTime(a);
+  const timeB = createdTime(b);
+  if (timeA !== timeB) {
+    return timeA < timeB ? -1 : 1;
   }
   if (a.id < b.id) {
     return -1;
@@ -221,7 +251,75 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   const readerTitle = element('h2', 'notes-reader-title');
   const readerTime = element('time', 'notes-reader-time');
   const readerBody = element('div', 'notes-reader-body');
+
+  // Reader continuation -------------------------------------------------
+  // Built for every mount but only appended and wired when the mounting route
+  // explicitly enables continuations, so the primary preview is unchanged.
+  const continuationSection = element('section', 'notes-continuation');
+  continuationSection.setAttribute('aria-label', 'Continue this thought');
+  const continuationHeading = element('h3', 'notes-continuation-heading');
+  continuationHeading.textContent = 'Continue this thought';
+
+  const continuationForm = element('form', 'notes-continuation-form');
+  continuationForm.noValidate = true;
+  const continuationField = element('label', 'notes-field');
+  const continuationLabel = element('span', 'notes-field-label');
+  continuationLabel.textContent = 'Follow-up';
+  const continuationBody = element('textarea', 'notes-body notes-continuation-body');
+  continuationBody.name = 'continuation';
+  continuationBody.rows = 3;
+  continuationBody.placeholder = 'Add a follow-up to this thought…';
+  continuationField.append(continuationLabel, continuationBody);
+
+  const continuationError = element('p', 'notes-continuation-error');
+  continuationError.setAttribute('role', 'alert');
+  continuationError.hidden = true;
+
+  const continuationStatus = element('p', 'notes-continuation-status');
+  continuationStatus.setAttribute('role', 'status');
+  continuationStatus.hidden = true;
+
+  const continuationActions = element('div', 'notes-form-actions');
+  const continuationSubmit = element('button', 'notes-save notes-continue');
+  continuationSubmit.type = 'submit';
+  continuationSubmit.dataset.action = 'save-continuation';
+  continuationSubmit.textContent = 'Add follow-up';
+  continuationActions.append(continuationSubmit);
+
+  continuationForm.append(continuationField, continuationError, continuationActions);
+
+  const historyHeading = element('h3', 'notes-history-heading');
+  historyHeading.textContent = 'Follow-ups';
+  const historyLoading = element('p', 'notes-history-loading');
+  historyLoading.setAttribute('role', 'status');
+  historyLoading.textContent = 'Loading follow-ups…';
+  const historyError = element('p', 'notes-history-error');
+  historyError.setAttribute('role', 'alert');
+  historyError.textContent = "Earlier follow-ups couldn't be loaded. Reload the page to try again.";
+  historyError.hidden = true;
+  const historyEmpty = element('p', 'notes-history-empty');
+  historyEmpty.textContent = 'No follow-ups yet.';
+  historyEmpty.hidden = true;
+  const historyList = element('ol', 'notes-history');
+  historyList.setAttribute('aria-label', 'Follow-ups');
+
+  continuationSection.append(
+    continuationHeading,
+    continuationForm,
+    continuationStatus,
+    historyHeading,
+    historyLoading,
+    historyError,
+    historyEmpty,
+    historyList,
+  );
+
   readerView.append(backButton, readerTitle, readerTime, readerBody);
+  if (options.continuation === true) {
+    readerView.append(continuationSection);
+  } else {
+    continuationSection.hidden = true;
+  }
 
   listView.append(composer, success, listRegion);
   panel.append(header, listView, readerView);
@@ -236,6 +334,22 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
   let pending = false;
   let insertedStarter: string | null = null;
   let lastOpenButton: HTMLButtonElement | null = null;
+
+  // Continuation state is only touched when `continuationEnabled` is true.
+  const continuationEnabled = options.continuation === true;
+  /** The thread whose reader is currently visible; null when it is closed. */
+  let activeThread: string | null = null;
+  /** Incremented whenever the reader opens or closes; stale reads compare it. */
+  let readerEpoch = 0;
+  /** The thread the in-memory history belongs to. */
+  let historyThread: string | null = null;
+  let history: Entry[] = [];
+  let historyState: 'idle' | 'loading' | 'ready' | 'error' = 'idle';
+  let continuationPending = false;
+  /** Uncommitted follow-up text by thread; navigation never discards it. */
+  const drafts = new Map<string, string>();
+  /** Unsaved follow-up errors by thread; shown only while that thread is open. */
+  const draftErrors = new Map<string, string>();
 
   function updateStarterButtons(): void {
     for (const button of starters.querySelectorAll<HTMLButtonElement>('[data-starter]')) {
@@ -369,10 +483,114 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     }
   }
 
+  /** Adds entries without removing anything already shown, then keeps chronology. */
+  function mergeHistory(entries: ReadonlyArray<Entry>): void {
+    const seen = new Set(history.map((entry) => entry.id));
+    for (const entry of entries) {
+      if (!seen.has(entry.id)) {
+        history.push(entry);
+        seen.add(entry.id);
+      }
+    }
+    history.sort(compareOldestFirst);
+  }
+
+  function renderHistory(): void {
+    if (!continuationEnabled) {
+      return;
+    }
+    historyList.replaceChildren();
+    for (const entry of history) {
+      const item = element('li', 'notes-history-item');
+      const time = element('time', 'notes-history-time');
+      time.dateTime = entry.created;
+      time.textContent = formatCreated(entry.created);
+      const body = element('p', 'notes-history-body');
+      // Stored Markdown is untrusted: show it as text, never as markup.
+      body.textContent = entry.body;
+      item.append(time, body);
+      historyList.appendChild(item);
+    }
+
+    historyList.hidden = history.length === 0;
+    historyLoading.hidden = !(historyState === 'loading' && history.length === 0);
+    historyError.hidden = historyState !== 'error';
+    historyEmpty.hidden = !(historyState === 'ready' && history.length === 0);
+  }
+
+  function showContinuationError(message: string): void {
+    continuationError.textContent = message;
+    continuationError.hidden = false;
+    continuationStatus.hidden = true;
+  }
+
+  function hideContinuationError(): void {
+    if (!continuationError.hidden) {
+      continuationError.textContent = '';
+      continuationError.hidden = true;
+    }
+  }
+
+  function setContinuationPending(next: boolean): void {
+    continuationPending = next;
+    continuationSubmit.disabled = next;
+    continuationBody.readOnly = next;
+    continuationSubmit.textContent = next ? 'Adding…' : 'Add follow-up';
+    continuationForm.setAttribute('aria-busy', String(next));
+  }
+
+  /**
+   * Loads one thread's history. A read that resolves after the reader closed,
+   * moved to another thread, or reopened the same thread is ignored; a read that
+   * resolves after a save committed is merged by ID instead of replacing the
+   * confirmed entry.
+   */
+  async function loadHistory(threadId: string, epoch: number): Promise<void> {
+    historyState = 'loading';
+    renderHistory();
+    try {
+      const entries = await listContinuations(threadId, options.store);
+      if (epoch !== readerEpoch || activeThread !== threadId) {
+        return;
+      }
+      mergeHistory(entries);
+      historyState = 'ready';
+    } catch (error) {
+      if (epoch !== readerEpoch || activeThread !== threadId) {
+        return;
+      }
+      console.error(error);
+      historyState = 'error';
+    }
+    renderHistory();
+  }
+
   function openNote(id: string): void {
     const entry = notes.get(id);
     if (entry === undefined) {
       return;
+    }
+    if (continuationEnabled) {
+      const threadChanged = entry.thread !== historyThread;
+      if (threadChanged) {
+        history = [];
+        historyThread = entry.thread;
+        historyState = 'idle';
+      }
+      // Drafts and errors belong to their thread: leaving and returning keeps a
+      // rejected follow-up available to retry without showing it on another thread.
+      continuationBody.value = drafts.get(entry.thread) ?? '';
+      const savedError = draftErrors.get(entry.thread);
+      if (savedError === undefined) {
+        hideContinuationError();
+      } else {
+        showContinuationError(savedError);
+      }
+      continuationStatus.hidden = true;
+      activeThread = entry.thread;
+      const epoch = ++readerEpoch;
+      renderHistory();
+      void loadHistory(entry.thread, epoch);
     }
     readerTitle.textContent = titleOf(entry);
     readerTime.dateTime = entry.created;
@@ -440,10 +658,35 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     };
   }
 
+  /**
+   * Announces one committed Entry through the same subscription as a Save.
+   * Only called after storage has committed, so no listener sees an attempt.
+   */
+  function publishCommitted(entry: Entry): void {
+    committed.push(entry);
+    try {
+      options.onCommit?.(entry);
+    } catch (error) {
+      console.error(error);
+    }
+    for (const listener of commitListeners) {
+      try {
+        listener(entry);
+      } catch (error) {
+        // The write already committed; a scene subscriber failure must not be
+        // reported as a failed note.
+        console.error(error);
+      }
+    }
+  }
+
   function closeReader(): void {
     readerView.hidden = true;
     listView.hidden = false;
     root.dataset.view = 'list';
+    activeThread = null;
+    // Any read still in flight now belongs to a closed reader.
+    readerEpoch += 1;
     if (lastOpenButton?.isConnected) {
       lastOpenButton.focus();
     } else {
@@ -467,21 +710,7 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     try {
       const entry = await saveNote(draft, { id, thread: id, created: options.now() }, options.store);
       notes.set(entry.id, entry);
-      committed.push(entry);
-      try {
-        options.onCommit?.(entry);
-      } catch (error) {
-        console.error(error);
-      }
-      for (const listener of commitListeners) {
-        try {
-          listener(entry);
-        } catch (error) {
-          // The Save already committed; a scene subscriber failure must not be
-          // reported as a failed note.
-          console.error(error);
-        }
-      }
+      publishCommitted(entry);
       renderList();
       bodyInput.value = '';
       titleInput.value = '';
@@ -504,10 +733,93 @@ export function mountThoughtCapture(root: HTMLElement, options: ThoughtCaptureOp
     }
   }
 
+  /**
+   * Appends a follow-up to the thread whose reader is open. The draft is only
+   * cleared after the store commits; every failure keeps it for retry.
+   */
+  async function submitContinuation(): Promise<void> {
+    if (!continuationEnabled || continuationPending) {
+      return;
+    }
+    const threadAtSubmit = activeThread;
+    if (threadAtSubmit === null) {
+      return;
+    }
+    hideContinuationError();
+    continuationStatus.hidden = true;
+    draftErrors.delete(threadAtSubmit);
+    setContinuationPending(true);
+    const submittedBody = continuationBody.value;
+    try {
+      const entry = await saveContinuation(
+        submittedBody,
+        { id: options.createId(), thread: threadAtSubmit, created: options.now() },
+        options.store,
+      );
+      if (historyThread === entry.thread) {
+        mergeHistory([entry]);
+      }
+      if (activeThread === entry.thread) {
+        renderHistory();
+      }
+      publishCommitted(entry);
+      // Clear the draft for the thread that committed. Another thread opened
+      // while the write was pending keeps its own text and feedback.
+      draftErrors.delete(entry.thread);
+      if (drafts.get(entry.thread) === submittedBody) {
+        drafts.delete(entry.thread);
+        if (activeThread === entry.thread) {
+          continuationBody.value = '';
+        }
+      }
+      if (activeThread === entry.thread) {
+        hideContinuationError();
+        continuationStatus.textContent = 'Follow-up saved.';
+        continuationStatus.hidden = false;
+      }
+    } catch (error) {
+      let message: string;
+      if (error instanceof InvalidDraftError) {
+        message = error.message;
+      } else if (error instanceof MissingStartError) {
+        message = "This thought's saved start is missing, so it can't be continued.";
+      } else {
+        console.error(error);
+        message = 'Your follow-up could not be saved. Your draft is still here, so you can try again.';
+      }
+      // Retain the failure with its own thread and draft, so returning restores
+      // both and another open thread never shows this error.
+      draftErrors.set(threadAtSubmit, message);
+      if (activeThread === threadAtSubmit) {
+        showContinuationError(message);
+      }
+    } finally {
+      setContinuationPending(false);
+    }
+  }
+
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     void submit();
   });
+  if (continuationEnabled) {
+    continuationForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void submitContinuation();
+    });
+    continuationBody.addEventListener('input', () => {
+      if (activeThread !== null) {
+        if (continuationBody.value === '') {
+          drafts.delete(activeThread);
+        } else {
+          drafts.set(activeThread, continuationBody.value);
+        }
+        draftErrors.delete(activeThread);
+      }
+      hideContinuationError();
+      continuationStatus.hidden = true;
+    });
+  }
   newButton.addEventListener('click', openComposer);
   cancelButton.addEventListener('click', closeComposer);
   openThoughtButton.addEventListener('click', () => {
