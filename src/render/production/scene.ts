@@ -42,7 +42,11 @@ import {
   groundSurfaceFor,
   surfaceFor,
 } from './integration/materials';
-import { buildBackdropEnclosure } from './integration/sky';
+import {
+  buildBackdropEnclosure,
+  createProductionWarmSkyMaterial,
+  usesProductionWarmBackdrop,
+} from './integration/sky';
 import { meshesToEntity } from './integration/meshes';
 import { resolveC2Plan } from './integration/plan';
 import type { ResolvedPlan } from './integration/plan';
@@ -307,7 +311,13 @@ export async function createProductionScene(
   // --- C2 gradient sky enclosure (clear colour is fallback only) ------------
   try {
     const sky = buildBackdropEnclosure();
-    const entity = meshesToEntity(stage.device, sky, () => materials.backdrop, 'sky-enclosure');
+    // Production warm gets one scene-owned, horizontally uniform gradient so
+    // the enclosure corners cannot show a join. Neutral and the comparison
+    // sources keep the shared C2 backdrop material unchanged.
+    const backdrop = usesProductionWarmBackdrop(light, resolved.source)
+      ? createProductionWarmSkyMaterial(stage.device)
+      : materials.backdrop;
+    const entity = meshesToEntity(stage.device, sky, () => backdrop, 'sky-enclosure');
     if (entity.drawCalls > 0) root.addChild(entity.entity);
   } catch (error) {
     console.error(`city2: sky enclosure failed: ${String(error)}`);
