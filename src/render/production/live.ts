@@ -9,7 +9,7 @@
  * `source`/`preset` comparison flags are deliberately ignored.
  */
 import type { Entry } from '../../core';
-import { backfillLots } from '../../notes';
+import { readStoredSnapshot } from '../../core';
 import type { RawMarkdownStore } from '../../notes';
 import type { ThoughtCaptureController } from '../../ui/thoughtCapture';
 import { mergeCommittedEntries } from '../cityProjection';
@@ -34,6 +34,29 @@ export interface ProductionLiveApi {
 function readChoice<T extends string>(params: URLSearchParams, name: string, allowed: readonly T[], fallback: T): T {
   const value = params.get(name);
   return value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+/** Read-only projection input for the live page. */
+export interface LiveSnapshot {
+  /** Every valid stored Entry in snapshot order, including stored follow-ups. */
+  entries: Entry[];
+  /** Malformed or mismatched records; they are counted and left untouched. */
+  unreadable: number;
+}
+
+/**
+ * Reads the live projection snapshot without opening a write transaction.
+ *
+ * `readStoredSnapshot` is the canonical record-validity helper: the key and
+ * value must be strings, the value must parse, and the Entry ID must equal the
+ * key. Valid `continue`/`reopen` records are kept so a reload reproduces stored
+ * growth on the same site, while malformed records are only counted. The
+ * store's own read rejection propagates unchanged; nothing is repaired here.
+ */
+export async function readLiveSnapshot(store: RawMarkdownStore): Promise<LiveSnapshot> {
+  const records = await store.listRaw();
+  const snapshot = readStoredSnapshot(records);
+  return { entries: snapshot.entries, unreadable: snapshot.unreadable };
 }
 
 export async function createProductionLivePage(
@@ -100,14 +123,15 @@ export async function createProductionLivePage(
   });
 
   try {
-    // The primary renderer's read path: every valid entry, including
-    // `continue`/`reopen`, with missing lots backfilled. `listNotes` would only
-    // return start entries, which would pin every thread to floors 1.
-    const read = await backfillLots(options.store);
+    // One read-only snapshot of every valid stored entry, including stored
+    // `continue`/`reopen` follow-ups, so initial-load growth is reproduced on
+    // the same site without writing a note. This route only adds note buildings
+    // from Save commits; it has no mid-session continuation event of its own.
+    const read = await readLiveSnapshot(options.store);
     baselineEntries = read.entries;
   } catch (error) {
-    // A rejected read or a `LotBackfillError` leaves the note UI working; only
-    // the saved placements are unavailable.
+    // A rejected store read leaves the note UI working; only the saved
+    // placements are unavailable.
     console.error(error);
     storageUnavailable = true;
     baselineEntries = [];
