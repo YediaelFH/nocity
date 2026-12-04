@@ -151,8 +151,7 @@ export function waterTexturePixels(response: WaterResponse = 'shipped'): Uint8Cl
   const tau = Math.PI * 2;
   for (let y = 0; y < size; y++) {
     const unit = y / size;
-    const band =
-      Math.sin(unit * tau * 5) * profile.band + Math.sin(unit * tau * 11 + 1.3) * profile.bandFine;
+    const band = Math.sin(unit * tau * 5) * profile.band + Math.sin(unit * tau * 11 + 1.3) * profile.bandFine;
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const cross = Math.sin(u * tau * 3 + unit * tau * 2) * profile.cross;
@@ -271,11 +270,7 @@ function waterCanvas(response: WaterResponse): HTMLCanvasElement {
   canvas.height = WATER_TEXTURE_SIZE;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('2D canvas is not available');
-  context.putImageData(
-    new ImageData(waterTexturePixels(response), WATER_TEXTURE_SIZE, WATER_TEXTURE_SIZE),
-    0,
-    0,
-  );
+  context.putImageData(new ImageData(waterTexturePixels(response), WATER_TEXTURE_SIZE, WATER_TEXTURE_SIZE), 0, 0);
   return canvas;
 }
 
@@ -352,14 +347,19 @@ export function productionWaterSpec(
   if (response === 'candidate') {
     const atlas = options.atlas === true;
     return {
-      // Above the evaluation response's near-black albedo but below the shipped
-      // self-lit surface: the water keeps its own blue-green value.
-      albedo: [0.075, 0.115, 0.135],
+      // Calibrated against the matched pilot: the first candidate albedo was
+      // so low that the whole canal and fountain fell to a near-black trough in
+      // the warm Overview, and stayed too dark in neutral. This is still well
+      // below the self-lit shipped surface, but it is a blue-grey diffuse value
+      // rather than a black trough, so the open strip and the shadow under the
+      // crossings keep their separation from the pale quay and paving.
+      albedo: [0.15, 0.18, 0.2],
       emissive: warm ? [1, 0.92, 0.8] : [0.86, 0.93, 1],
-      // With an atlas the environment supplies most of the sheen, so the
-      // self-lit term steps down; without one the surface holds a visible
-      // floor instead of going dark.
-      emissiveIntensity: warm ? (atlas ? 0.34 : 0.42) : atlas ? 0.24 : 0.3,
+      // With an atlas the environment supplies part of the sheen, so the
+      // self-lit term steps down slightly. Both branches now hold a visible
+      // floor: the flattened ripple tile (no repeated bands) and its sparse
+      // warm glints read without being raised back to the shipped glare.
+      emissiveIntensity: warm ? (atlas ? 0.64 : 0.72) : atlas ? 0.46 : 0.52,
       gloss: atlas ? 0.82 : 0.8,
       metalness: atlas ? 0.2 : 0.15,
       useMetalness: true,

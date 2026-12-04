@@ -267,6 +267,55 @@ describe('candidate water response', () => {
     expect(candidateMean).toBeGreaterThanOrEqual(shippedMean * 0.95);
   });
 
+  it('keeps a blue-grey sheet with a sparse highlight set', () => {
+    const candidate = waterTexturePixels('candidate');
+    const red = channelMean(candidate, 0);
+    const green = channelMean(candidate, 1);
+    const blue = channelMean(candidate, 2);
+
+    // Blue-grey, not a green dye: the channels step up toward blue and the
+    // authored sheet still carries a visible value floor.
+    expect(blue).toBeGreaterThan(green);
+    expect(green).toBeGreaterThan(red);
+    expect((red + green + blue) / 3 / 255).toBeGreaterThanOrEqual(0.25);
+
+    // Highlights stay a small fraction of the tile: a handful of local glints,
+    // not a repeated bright row. The candidate calibration must not turn the
+    // texture back into the shipped striped sheet.
+    let highlights = 0;
+    for (let i = 0; i < candidate.length; i += 4) {
+      if ((candidate[i] ?? 0) > 110 && (candidate[i + 1] ?? 0) > 100) highlights += 1;
+    }
+    const fraction = highlights / (WATER_TEXTURE_SIZE * WATER_TEXTURE_SIZE);
+    expect(fraction).toBeGreaterThan(0.002);
+    expect(fraction).toBeLessThan(0.05);
+  });
+
+  it('leaves the shipped and production45 material math unchanged', () => {
+    expect(productionWaterSpec('warm', 'shipped')).toMatchObject({
+      albedo: [0.1, 0.17, 0.2],
+      emissiveIntensity: 1.05,
+      gloss: 0.72,
+      metalness: 0.18,
+      tiling: 0.4,
+    });
+    expect(productionWaterSpec('neutral', 'shipped')).toMatchObject({
+      emissiveIntensity: 0.8,
+      tiling: 0.4,
+    });
+    expect(productionWaterSpec('warm', 'evaluation')).toMatchObject({
+      albedo: [0.035, 0.045, 0.05],
+      emissiveIntensity: 0.18,
+      gloss: 0.86,
+      metalness: 0.22,
+      tiling: 0.26,
+    });
+    expect(productionWaterSpec('neutral', 'evaluation')).toMatchObject({
+      emissiveIntensity: 0.14,
+      tiling: 0.26,
+    });
+  });
+
   it('lowers the full emissive glare while keeping a readable water value', () => {
     for (const light of ['warm', 'neutral'] as const) {
       const shipped = productionWaterSpec(light, 'shipped');
@@ -274,11 +323,14 @@ describe('candidate water response', () => {
       const evaluation = productionWaterSpec(light, 'evaluation');
 
       expect(candidate.emissiveIntensity).toBeLessThan(shipped.emissiveIntensity);
-      expect(candidate.emissiveIntensity).toBeGreaterThanOrEqual(0.2);
-      expect(candidate.emissiveIntensity).toBeLessThanOrEqual(0.5);
-      // Above the near-black evaluation albedo in every channel.
+      expect(candidate.emissiveIntensity).toBeGreaterThanOrEqual(0.4);
+      expect(candidate.emissiveIntensity).toBeLessThanOrEqual(0.8);
+      // Above the near-black evaluation albedo in every channel, and lifted
+      // enough to read as blue-grey water instead of a black trough.
       expect(candidate.albedo.every((value, index) => value > (evaluation.albedo[index] ?? 0))).toBe(true);
-      expect(Math.min(...candidate.albedo)).toBeGreaterThanOrEqual(0.06);
+      expect(Math.min(...candidate.albedo)).toBeGreaterThanOrEqual(0.12);
+      expect(candidate.albedo[2]).toBeGreaterThan(candidate.albedo[1]);
+      expect(candidate.albedo[1]).toBeGreaterThan(candidate.albedo[0]);
       expect(candidate.gloss).toBeGreaterThan(0.5);
       expect(candidate.gloss).toBeLessThan(0.9);
       expect(candidate.tiling).toBeLessThan(shipped.tiling);
@@ -308,7 +360,7 @@ describe('candidate water response', () => {
       // fallback must not be darker than the atlas variant and must stay a
       // visible surface.
       expect(noAtlas.emissiveIntensity).toBeGreaterThan(atlas.emissiveIntensity);
-      expect(noAtlas.emissiveIntensity).toBeGreaterThanOrEqual(0.28);
+      expect(noAtlas.emissiveIntensity).toBeGreaterThanOrEqual(0.4);
       expect(atlas.metalness).toBeGreaterThan(noAtlas.metalness);
       expect(atlas.albedo).toEqual(noAtlas.albedo);
     }
