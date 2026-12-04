@@ -497,6 +497,29 @@
   line-height: 1.5;
 }
 
+/*
+ * Live preview desktop: the mounted note UI would otherwise cover the
+ * apartment's grown upper-left silhouette with a full-height left column.
+ * These routes (`?city2&live` and the promoted root) opt in via `main.ts`, so
+ * the primary and legacy pages keep the rules above. The panel is anchored at
+ * the bottom-left and bounded by its content, so the empty state stays small
+ * and the upper-left gameplay view remains clear; the views keep their own
+ * scroll for the form, reader, Continue, and history. Short viewports keep the
+ * existing accessible full-height panel, which still has usable scroll height.
+ */
+@media (min-width: 641px) and (min-height: 480px) {
+  .notes-root.notes-live-preview .notes-panel {
+    top: auto;
+    bottom: 12px;
+    /* Keep the panel below the upper-left band even on a short desktop. */
+    max-height: min(56vh, 32rem, calc(100vh - 180px));
+  }
+
+  .notes-root.notes-live-preview .notes-view {
+    flex: 0 1 auto;
+  }
+}
+
 /* Narrow screens: the panel becomes a bottom sheet above the city. */
 @media (max-width: 640px) {
   .notes-panel {

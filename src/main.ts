@@ -27,6 +27,10 @@ function mountNotes(continuation: boolean): ThoughtCaptureController | null {
     console.error('Missing #thought-capture element in index.html');
     return null;
   }
+  // Only the live production routes opt into the bottom-left desktop sheet, so
+  // their opening gameplay view stays visible; the primary page keeps the
+  // original full-height left column.
+  root.classList.toggle('notes-live-preview', continuation);
   return mountThoughtCapture(root, {
     store: markdownStore,
     now: () => new Date().toISOString(),
