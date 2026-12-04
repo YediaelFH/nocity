@@ -10,9 +10,10 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { BuiltMesh } from '../contract';
 import { PLATE } from '../../layout';
+import { bakeMeshes, MeshBuilder } from '../buildings/kit';
 import { buildPlacePlan } from '../place/district';
 import { buildProductionGround } from '../place/ground';
-import { buildCanal, buildRailway, canalBridgeFrame, canalSections } from './canal';
+import { buildCanal, buildRailway, canalBridgeFrame, canalSections, emitEastBankContinuation } from './canal';
 
 const WATER_Y = buildPlacePlan().canal.waterY;
 const MIN_OPENING = 0.15;
@@ -129,7 +130,8 @@ function covering(all: readonly Triangle[], x: number, z: number): Triangle[] {
 /** Barycentric height of the triangle's plane at a plan point. */
 function surfaceHeight(triangle: Triangle, x: number, z: number): number | undefined {
   const denominator =
-    (triangle.bz - triangle.cz) * (triangle.ax - triangle.cx) + (triangle.cx - triangle.bx) * (triangle.az - triangle.cz);
+    (triangle.bz - triangle.cz) * (triangle.ax - triangle.cx) +
+    (triangle.cx - triangle.bx) * (triangle.az - triangle.cz);
   if (Math.abs(denominator) < 1e-12) return undefined;
   const w1 =
     ((triangle.bz - triangle.cz) * (x - triangle.cx) + (triangle.cx - triangle.bx) * (z - triangle.cz)) / denominator;
@@ -287,7 +289,9 @@ describe('buildCanal emitted geometry', () => {
     for (const bridge of plan.canal.bridges) {
       const frame = sampleCentreline(plan.canal.points, plan.canal.widths, bridge.at);
       for (const across of [-0.6, 0, 0.6]) {
-        expect(covering(water, frame.x + frame.nx * frame.half * across, frame.z + frame.nz * frame.half * across).length).toBeGreaterThan(0);
+        expect(
+          covering(water, frame.x + frame.nx * frame.half * across, frame.z + frame.nz * frame.half * across).length,
+        ).toBeGreaterThan(0);
       }
     }
   });
@@ -327,7 +331,8 @@ describe('buildCanal emitted geometry', () => {
 
       const deckTop = Math.max(bridge.deckY, PLATE + 0.18);
       const deckTops = stone.filter(
-        (triangle) => triangle.up && Math.abs(triangle.minY - deckTop) < 1e-6 && Math.abs(triangle.maxY - deckTop) < 1e-6,
+        (triangle) =>
+          triangle.up && Math.abs(triangle.minY - deckTop) < 1e-6 && Math.abs(triangle.maxY - deckTop) < 1e-6,
       );
       expect(deckTops.length).toBeGreaterThanOrEqual(2);
 
@@ -468,9 +473,7 @@ describe('buildCanal emitted geometry', () => {
     for (const y of [bankTop, copingTop]) {
       const tops = triangles(out.stone).filter(
         (triangle) =>
-          Math.abs(triangle.ay - y) < 1e-6 &&
-          Math.abs(triangle.by - y) < 1e-6 &&
-          Math.abs(triangle.cy - y) < 1e-6,
+          Math.abs(triangle.ay - y) < 1e-6 && Math.abs(triangle.by - y) < 1e-6 && Math.abs(triangle.cy - y) < 1e-6,
       );
       expect(tops.length).toBeGreaterThan(0);
       for (const triangle of tops) expect(facesUp(triangle)).toBe(true);
@@ -494,10 +497,11 @@ describe('buildCanal emitted geometry', () => {
         [entry.east, 1],
       ] as const) {
         for (let step = 0; step <= 6; step++) {
-          const x = edge + ((frame.x + side * deckHalf) - edge) * (step / 6);
+          const x = edge + (frame.x + side * deckHalf - edge) * (step / 6);
           // Union of the approach paving and the rendered bridge/ramp covers the join.
           const paved = patches.some(
-            (patch) => x >= patch.x0 - EPS && x <= patch.x1 + EPS && frame.z >= patch.z0 - EPS && frame.z <= patch.z1 + EPS,
+            (patch) =>
+              x >= patch.x0 - EPS && x <= patch.x1 + EPS && frame.z >= patch.z0 - EPS && frame.z <= patch.z1 + EPS,
           );
           expect(paved || covering(stone, x, frame.z).length > 0).toBe(true);
         }
@@ -604,11 +608,7 @@ describe('buildCanal emitted geometry', () => {
         const rail = stone.filter((triangle) => {
           const point = centroid(triangle);
           const along = alongOf(frame, point.x, point.z);
-          return (
-            point.y > deckTop + 0.15 &&
-            Math.sign(along) === side &&
-            Math.abs(along) > bridge.width * 0.25
-          );
+          return point.y > deckTop + 0.15 && Math.sign(along) === side && Math.abs(along) > bridge.width * 0.25;
         });
         expect(rail.length).toBeGreaterThan(0);
         const acrosses = rail.map((triangle) => {
@@ -678,5 +678,266 @@ describe('buildCanal emitted geometry', () => {
     const first = buildCanal(plan);
     expect(buildCanal(plan)).toEqual(first);
     expect(buildCanal(buildPlacePlan())).toEqual(first);
+  });
+});
+
+/** Bake the standalone east-bank candidate into the world frame the scene uses. */
+function eastBankWorld(plan = buildPlacePlan()): BuiltMesh[] {
+  const builder = new MeshBuilder();
+  emitEastBankContinuation(builder, plan);
+  return bakeMeshes(builder, { x: 0, z: 0, yaw: 0, groundY: PLATE });
+}
+
+function verticesOf(meshes: readonly BuiltMesh[]): { x: number; y: number; z: number }[] {
+  const out: { x: number; y: number; z: number }[] = [];
+  for (const mesh of meshes) {
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      out.push({ x: mesh.positions[i]!, y: mesh.positions[i + 1]!, z: mesh.positions[i + 2]! });
+    }
+  }
+  return out;
+}
+
+/** Independent east-bank face interpolation over the plan centreline. */
+function bankOuterAtZ(plan: ReturnType<typeof buildPlacePlan>, z: number): number {
+  const points = plan.canal.points;
+  const widths = plan.canal.widths;
+  const fallback = widths[0] ?? 3.2;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    if (z >= a.z && z <= b.z) {
+      const t = b.z === a.z ? 0 : (z - a.z) / (b.z - a.z);
+      const half = ((widths[i] ?? fallback) + (widths[i + 1] ?? fallback)) / 4;
+      return a.x + (b.x - a.x) * t + half + plan.canal.bankWidth;
+    }
+  }
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  return z < first.z
+    ? first.x + (widths[0] ?? fallback) / 2 + plan.canal.bankWidth
+    : last.x + (widths[widths.length - 1] ?? fallback) / 2 + plan.canal.bankWidth;
+}
+
+describe('crossing interior trim', () => {
+  it('frames each stone-arch portal with a keystone, imposts and quoin jambs', () => {
+    const plan = buildPlacePlan();
+    const stone = triangles(buildCanal(plan, { crossingDetail: true }).stone);
+    for (const bridge of plan.canal.bridges) {
+      const frame = canalBridgeFrame(plan, bridge)!;
+      const deckTop = Math.max(bridge.deckY, PLATE + 0.18);
+      const deckBottom = deckTop - DECK_THICKNESS;
+      const proudAlong = bridge.width / 2 + 0.025;
+      // Trim boxes are centred on the proud portal plane, so every trim
+      // triangle's centroid sits there; the flush portal panels do not.
+      const trim = stone.filter((triangle) => {
+        const centre = centroid(triangle);
+        return Math.abs(Math.abs(alongOf(frame, centre.x, centre.z)) - proudAlong) < 0.02;
+      });
+      expect(trim.length).toBeGreaterThanOrEqual(80);
+
+      const keystones = trim.filter((triangle) => {
+        const centre = centroid(triangle);
+        return (
+          Math.abs(acrossOf(frame, centre.x, centre.z)) < 0.2 && centre.y > deckBottom - 0.16 && centre.y < deckBottom
+        );
+      });
+      expect(keystones.length).toBeGreaterThan(0);
+
+      for (const side of [-1, 1] as const) {
+        const imposts = trim.filter((triangle) => {
+          const centre = centroid(triangle);
+          const across = acrossOf(frame, centre.x, centre.z);
+          return Math.sign(across) === side && Math.abs(across) > frame.half + 0.05 && centre.y < WATER_Y + 0.3;
+        });
+        expect(imposts.length).toBeGreaterThan(0);
+        const jambs = trim.filter((triangle) => {
+          const centre = centroid(triangle);
+          const across = acrossOf(frame, centre.x, centre.z);
+          return Math.sign(across) === side && Math.abs(across) > frame.half + 0.02 && centre.y > PLATE + 0.02;
+        });
+        expect(jambs.length).toBeGreaterThan(0);
+      }
+    }
+
+    // No stone is allowed below the water plane, and nothing is added inside
+    // the central channel volume below a deck.
+    for (const bridge of plan.canal.bridges) {
+      const frame = canalBridgeFrame(plan, bridge)!;
+      const deckBottom = Math.max(bridge.deckY, PLATE + 0.18) - DECK_THICKNESS;
+      for (const triangle of stone) {
+        const centre = centroid(triangle);
+        expect(centre.y).toBeGreaterThanOrEqual(WATER_Y - EPS);
+        const along = alongOf(frame, centre.x, centre.z);
+        const across = acrossOf(frame, centre.x, centre.z);
+        if (Math.abs(along) < bridge.width / 2 - 1e-6 && Math.abs(across) < 0.7 * frame.half) {
+          expect(centre.y).toBeGreaterThanOrEqual(deckBottom - 1e-4);
+        }
+      }
+    }
+  });
+
+  it('carries a stone waterline course along both inner quay walls', () => {
+    const plan = buildPlacePlan();
+    const sections = canalSections(plan);
+    const station = sections[3]!;
+    const stoneMeshes = buildCanal(plan, { crossingDetail: true }).stone;
+    const stone = triangles(stoneMeshes);
+    const vertexKeys = new Set<string>();
+    for (const mesh of stoneMeshes) {
+      for (let i = 0; i < mesh.positions.length; i += 3) {
+        vertexKeys.add(
+          `${mesh.positions[i]!.toFixed(6)},${mesh.positions[i + 1]!.toFixed(6)},${mesh.positions[i + 2]!.toFixed(6)}`,
+        );
+      }
+    }
+    const plinthTop = WATER_Y + 0.18;
+    for (const side of [-1, 1] as const) {
+      const distance = side * (station.half - 0.03);
+      const x = station.x + station.nx * distance * station.miter;
+      const z = station.z + station.nz * distance * station.miter;
+      for (const y of [WATER_Y, plinthTop]) {
+        expect(vertexKeys.has(`${x.toFixed(6)},${y.toFixed(6)},${z.toFixed(6)}`)).toBe(true);
+      }
+    }
+    // The course is attached to the canal stone, and the pinned water ribbon is
+    // untouched.
+    expect(stone.some((triangle) => Math.abs(centroid(triangle).y - plinthTop) < 1e-6)).toBe(true);
+    expect(buildCanal(plan).water).toHaveLength(1);
+  });
+
+  it('keeps the default build at the pre-detail geometry and shares the water', () => {
+    const plan = buildPlacePlan();
+    const base = buildCanal(plan);
+    const explicitOff = buildCanal(plan, { crossingDetail: false });
+    const emptyOptions = buildCanal(plan, {});
+    const detail = buildCanal(plan, { crossingDetail: true });
+
+    // Omitted and explicit-off requests are the exact prior build; the opt-in
+    // changes stone only and leaves the water ribbon byte-identical.
+    expect(explicitOff).toEqual(base);
+    expect(emptyOptions).toEqual(base);
+    expect(detail.water).toEqual(base.water);
+    expect(triangles(detail.stone).length).toBeGreaterThan(triangles(base.stone).length);
+
+    // No waterline shelf and no proud portal trim in the default build.
+    const plinthTop = WATER_Y + 0.18;
+    const shelf = triangles(base.stone).filter(
+      (triangle) => Math.abs(triangle.minY - plinthTop) < 1e-6 && Math.abs(triangle.maxY - plinthTop) < 1e-6,
+    );
+    expect(shelf).toHaveLength(0);
+    for (const bridge of plan.canal.bridges) {
+      const frame = canalBridgeFrame(plan, bridge)!;
+      const proud = bridge.width / 2 + 0.025;
+      const trim = triangles(base.stone).filter((triangle) => {
+        const centre = centroid(triangle);
+        return Math.abs(Math.abs(alongOf(frame, centre.x, centre.z)) - proud) < 0.02;
+      });
+      expect(trim).toHaveLength(0);
+    }
+  });
+});
+
+describe('east-bank continuation candidate', () => {
+  it('is bounded, deterministic, local-frame and material-minimal', () => {
+    const plan = buildPlacePlan();
+    const before = JSON.stringify(plan);
+    const first = eastBankWorld();
+    const second = eastBankWorld();
+    expect(JSON.stringify(plan)).toBe(before);
+    expect(first).toEqual(second);
+    expect(first.length).toBeGreaterThan(0);
+    expect(first.length).toBeLessThanOrEqual(2);
+    expect(new Set(first.map((mesh) => mesh.material))).toEqual(new Set(['stone', 'asphalt']));
+
+    const verts = verticesOf(first);
+    expect(verts.length).toBeGreaterThan(0);
+    // The pinched block b is skipped whole; its z band carries no candidate.
+    const skipped = plan.background.find((spec) => spec.id === 'east-bank-fabric-b');
+    expect(skipped).toBeDefined();
+    const tightZ0 = skipped!.z - skipped!.depth / 2;
+    const tightZ1 = skipped!.z + skipped!.depth / 2;
+    expect(verts.some((point) => point.z > tightZ0 + EPS && point.z < tightZ1 - EPS)).toBe(false);
+    // Every remaining block leaves the protected towpath route open.
+    for (const point of verts) {
+      expect(point.x - bankOuterAtZ(plan, point.z)).toBeGreaterThanOrEqual(0.8 - EPS);
+    }
+    // Authored at the outer composer's local y 0; this bake adds the plate
+    // lift. The base meets the paving plate and the bays stay below the eave.
+    const localMin = Math.min(...verts.map((point) => point.y)) - PLATE;
+    const localMax = Math.max(...verts.map((point) => point.y)) - PLATE;
+    expect(localMin).toBeGreaterThanOrEqual(-EPS);
+    expect(localMin).toBeLessThanOrEqual(0.01);
+    expect(localMax).toBeLessThanOrEqual(2.75 + EPS);
+    // Flush to, never over, the authored east-bank face at x 24.
+    const face = Math.min(
+      ...plan.background
+        .filter((spec) => spec.id.startsWith('east-bank-fabric'))
+        .map((spec) => spec.x - spec.width / 2),
+    );
+    expect(Math.max(...verts.map((point) => point.x))).toBeLessThanOrEqual(face + EPS);
+    expect(Math.min(...verts.map((point) => point.x))).toBeGreaterThanOrEqual(face - 0.2);
+
+    // The arcade has real stones and dark arched bays, not a flat sign.
+    const asphalt = first.filter((mesh) => mesh.material === 'asphalt').flatMap((mesh) => triangles([mesh]));
+    expect(asphalt.length).toBeGreaterThan(0);
+    const openingTops = asphalt.flatMap((triangle) => [triangle.ay, triangle.by, triangle.cy]);
+    expect(Math.max(...openingTops)).toBeGreaterThanOrEqual(PLATE + 2.4);
+    expect(Math.max(...openingTops)).toBeLessThanOrEqual(PLATE + 2.56);
+    expect(first.flatMap((mesh) => triangles([mesh])).length).toBeLessThan(900);
+  });
+
+  it('does not encroach the channel, a crossing or a street outlet', () => {
+    const plan = buildPlacePlan();
+    const world = eastBankWorld(plan);
+    const verts = verticesOf(world);
+
+    // The water surface never reaches x 22.2; keep a real quay margin beside it.
+    const waterEdge = Math.max(
+      ...plan.canal.points.map((point, index) => point.x + (plan.canal.widths[index] ?? 0) / 2),
+    );
+    for (const point of verts) {
+      expect(point.x).toBeGreaterThanOrEqual(waterEdge + 0.8 - EPS);
+      // The block-b pinch is excluded, so the rest keep the protected route.
+      expect(point.x - bankOuterAtZ(plan, point.z)).toBeGreaterThanOrEqual(0.8 - EPS);
+      expect(point.y).toBeGreaterThan(WATER_Y + 1);
+    }
+
+    // Deck and ramp footprints: outside the along range of each crossing.
+    for (const bridge of plan.canal.bridges) {
+      const frame = canalBridgeFrame(plan, bridge)!;
+      for (const point of verts) {
+        const along = Math.abs(alongOf(frame, point.x, point.z));
+        expect(along).toBeGreaterThanOrEqual(bridge.width / 2 + 0.005);
+      }
+    }
+
+    // Street and lane outlets stay open.
+    const outlets = plan.ground.patches.filter((patch) => patch.kind === 'street' || patch.kind === 'lane');
+    for (const point of verts) {
+      for (const patch of outlets) {
+        const inside =
+          point.x > patch.x0 + EPS && point.x < patch.x1 - EPS && point.z > patch.z0 + EPS && point.z < patch.z1 - EPS;
+        expect(inside).toBe(false);
+      }
+    }
+  });
+
+  it('stays unattached from the shipped canal', () => {
+    const plan = buildPlacePlan();
+    const canal = triangles(buildCanal(plan).stone);
+    const detailed = triangles(buildCanal(plan, { crossingDetail: true }).stone);
+    const arcade = eastBankWorld(plan).flatMap((mesh) => triangles([mesh]));
+    expect(arcade.length).toBeGreaterThan(0);
+    // Neither the default nor the opted-in canal has a triangle at the
+    // arcade's x/y band, so the candidate is emitted only when the outer
+    // composer explicitly asks.
+    for (const meshes of [canal, detailed]) {
+      const attached = meshes.filter((triangle) => {
+        const centre = centroid(triangle);
+        return centre.x > 23.7 && centre.y > 1.5;
+      });
+      expect(attached).toHaveLength(0);
+    }
   });
 });

@@ -14,6 +14,12 @@
  * Bridge `at` is a fraction of the total centreline length (the same semantics
  * the plan tests use), never a segment index.
  *
+ * Crossing detail is opt-in. `buildCanal(plan)` keeps the pre-detail geometry
+ * byte-for-byte so comparison sources and existing evidence are unchanged;
+ * `buildCanal(plan, { crossingDetail: true })` adds the waterline base course
+ * and the dressed stone-arch portal trim. The production scene owner opts in
+ * only for the integrated source (a later, separate integration change).
+ *
  * Pure `BuiltMesh[]`, no PlayCanvas.
  */
 import { bakeMeshes, MeshBuilder } from '../buildings/kit';
@@ -43,6 +49,94 @@ const PARAPET_RAIL = 0.09;
 const PARAPET_POST = PARAPET_HEIGHT - COPING_HEIGHT - PARAPET_RAIL;
 const PARAPET_POSTS = 7;
 
+/**
+ * Waterline base course on both inner quay walls. A shallow stone lip just
+ * above the water plane gives the sunken channel a readable edge and carries
+ * through the crossings, so the opening reads as a passage rather than a void.
+ */
+const PLINTH_DEPTH = 0.03;
+const PLINTH_HEIGHT = 0.18;
+
+/**
+ * Crossing trim: a dressed stone edge around a `stone-arch` portal. The trim is
+ * decorative only and keyed to the declared bridge kind, so a plan that does
+ * not request a stone arch keeps the plain opening. It sits on or outside the
+ * portal planes and never enters the open channel between them.
+ */
+const TRIM_PROUD = 0.05;
+const TRIM_JOINT = 0.014;
+const IMPOST_HEIGHT = 0.26;
+const IMPOST_WIDTH = 0.3;
+const JAMB_WIDTH = 0.14;
+const KEYSTONE_WIDTH = 0.18;
+const KEYSTONE_HEIGHT = 0.1;
+
+/**
+ * East-bank quay arcade. Authored in the outer composer's local frame (the
+ * scene lifts that group by `PLATE`); local 0 is the paving plate and local
+ * 0.12 is the bank/coping top. It is emitted only at the west face of the
+ * authored east-bank fabric blocks and never crosses the channel, a crossing
+ * or a street outlet. `buildCanal` does not call it; the outer composer owns
+ * the integration decision.
+ */
+const EAST_BANK_PREFIX = 'east-bank-fabric';
+const EAST_BANK_LOCAL_BASE = 0;
+const EAST_BANK_END_INSET = 0.25;
+const EAST_BANK_PLINTH = 1.35;
+const EAST_BANK_COPING = 0.08;
+const EAST_BANK_BAY_SPRING = 1.5;
+const EAST_BANK_BAY_CROWN = 2.55;
+const EAST_BANK_LINTEL = 0.2;
+const EAST_BANK_DEPTH = 0.12;
+const EAST_BANK_PIER = 0.26;
+const EAST_BANK_PIER_DEPTH = 0.16;
+const EAST_BANK_LINTEL_DEPTH = 0.14;
+const EAST_BANK_RECESS = 0.008;
+const EAST_BANK_BAY_TARGET = 2.2;
+const EAST_BANK_ARCH_FACETS = 4;
+/**
+ * Protected-route gate. The candidate must leave at least this much paving
+ * between the widest bank face and its own front; the east-bank block at z
+ * -12.55..-4.25 bows to a 0.74 m pinch, so that block is skipped whole.
+ */
+const EAST_BANK_MIN_TOWPATH = 0.8;
+
+/** East bank outer face at a plan z, interpolated on the centreline. */
+function bankOuterAtZ(plan: PlacePlan, z: number): number {
+  const points = plan.canal.points;
+  const widths = plan.canal.widths;
+  if (points.length === 0) return 0;
+  const fallback = widths[0] ?? 3.2;
+  const halfBetween = (index: number): number => ((widths[index] ?? fallback) + (widths[index + 1] ?? fallback)) / 4;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    if (z >= a.z && z <= b.z) {
+      const t = b.z === a.z ? 0 : (z - a.z) / (b.z - a.z);
+      return a.x + (b.x - a.x) * t + halfBetween(i) + plan.canal.bankWidth;
+    }
+  }
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  if (z < first.z) return first.x + (widths[0] ?? fallback) / 2 + plan.canal.bankWidth;
+  return last.x + (widths[widths.length - 1] ?? fallback) / 2 + plan.canal.bankWidth;
+}
+
+/**
+ * Smallest paved gap between the east bank and the candidate front over a block
+ * interval. Endpoints plus every interior station bound the piecewise-linear
+ * bank line.
+ */
+function minEastBankClearance(plan: PlacePlan, z0: number, z1: number, face: number, protrusion: number): number {
+  let outer = Math.max(bankOuterAtZ(plan, z0), bankOuterAtZ(plan, z1));
+  for (const section of canalSections(plan)) {
+    if (section.z >= z0 && section.z <= z1) {
+      outer = Math.max(outer, section.x + section.half + plan.canal.bankWidth);
+    }
+  }
+  return face - protrusion - outer;
+}
+
 interface CanalSection {
   x: number;
   z: number;
@@ -70,6 +164,8 @@ interface BridgeSpec {
   at: number;
   width: number;
   deckY: number;
+  /** Present on the plan bridge; the dressed trim opts in per kind. */
+  kind?: 'stone-arch' | 'iron' | 'timber';
 }
 
 function unit(x: number, z: number): Point2 {
@@ -286,27 +382,47 @@ function addBank(stone: MeshBuilder, plan: PlacePlan, sections: readonly CanalSe
       const outerB = side * (b.half + bankWidth);
       ribbon(stone, a, b, innerA, innerB, outerA, outerB, BANK_TOP);
       wall(stone, a, b, innerA, innerB, waterY, BANK_TOP, side === -1 ? normal : [-normal[0], 0, -normal[2]]);
-      wall(
-        stone,
-        a,
-        b,
-        outerA,
-        outerB,
-        PLATE,
-        BANK_TOP,
-        side === -1 ? [-normal[0], 0, -normal[2]] : normal,
-      );
+      wall(stone, a, b, outerA, outerB, PLATE, BANK_TOP, side === -1 ? [-normal[0], 0, -normal[2]] : normal);
       // Low coping strip on the water edge, extending away from the water.
       ribbon(stone, a, b, innerA, innerB, innerA + side * coping, innerB + side * coping, copingTop);
-      wall(
+      wall(stone, a, b, innerA, innerB, BANK_TOP, copingTop, side === -1 ? normal : [-normal[0], 0, -normal[2]]);
+    }
+  }
+}
+
+/**
+ * Shallow stone base course along both inner quay walls, just above the water
+ * plane. It runs the whole channel, including under the decks, so the water
+ * edge reads continuously through a crossing instead of dissolving into a dark
+ * opening. The lip projects only 3 cm and never dips below the water plane.
+ */
+function addWaterlinePlinth(stone: MeshBuilder, sections: readonly CanalSection[], waterY: number): void {
+  const top = waterY + PLINTH_HEIGHT;
+  for (let i = 0; i + 1 < sections.length; i++) {
+    const a = sections[i]!;
+    const b = sections[i + 1]!;
+    for (const side of [-1, 1] as const) {
+      const lipA = side * (a.half - PLINTH_DEPTH);
+      const lipB = side * (b.half - PLINTH_DEPTH);
+      // Water-facing vertical face at the lip, then the horizontal shelf back
+      // to the quay wall. Both point away from the stone mass.
+      facingQuad(
         stone,
-        a,
-        b,
-        innerA,
-        innerB,
-        BANK_TOP,
-        copingTop,
-        side === -1 ? normal : [-normal[0], 0, -normal[2]],
+        'stone',
+        offset(a, lipA, waterY),
+        offset(b, lipB, waterY),
+        offset(b, lipB, top),
+        offset(a, lipA, top),
+        side === -1 ? [a.nx, 0, a.nz] : [-a.nx, 0, -a.nz],
+      );
+      facingQuad(
+        stone,
+        'stone',
+        offset(a, lipA, top),
+        offset(b, lipB, top),
+        offset(b, side * b.half, top),
+        offset(a, side * a.half, top),
+        [0, 1, 0],
       );
     }
   }
@@ -317,13 +433,85 @@ function archHeight(half: number, spring: number, crown: number, across: number)
   return spring + (crown - spring) * Math.sqrt(Math.max(0, 1 - t * t));
 }
 
-function addBridge(
-  stone: MeshBuilder,
-  plan: PlacePlan,
-  bridge: BridgeSpec,
-  frame: CanalSection,
-  waterY: number,
-): void {
+/**
+ * Dressed stone detail on a `stone-arch` portal: voussoir joints on the arch
+ * ring, springing imposts, quoin jambs and a keystone. Everything is anchored
+ * on or outside the portal plane, so the open passage and its clearance are
+ * unchanged; a bridge of another kind gets no trim.
+ */
+function addCrossingTrim(stone: MeshBuilder, bridge: BridgeSpec, frame: CanalSection, waterY: number): void {
+  if (bridge.kind !== 'stone-arch') return;
+  const spring = waterY + 0.06;
+  const deckTop = Math.max(bridge.deckY, PLATE + 0.18);
+  const deckBottom = deckTop - DECK_THICKNESS;
+  const normal: Vec3 = [frame.nx, 0, frame.nz];
+  const tangent: Vec3 = [frame.tx, 0, frame.tz];
+  const at = (across: number, along: number, y: number): Vec3 => [
+    frame.x + frame.nx * across + frame.tx * along,
+    y,
+    frame.z + frame.nz * across + frame.tz * along,
+  ];
+
+  for (const face of [-1, 1] as const) {
+    const faceNormal: Vec3 = [frame.tx * face, 0, frame.tz * face];
+    const portal = face * (bridge.width / 2);
+    const proudCentre = face * (bridge.width / 2 + TRIM_PROUD / 2);
+
+    // Voussoir joints split the stone arch ring into readable blocks. The ring
+    // is flush at the portal plane; the joints sit 4 mm proud so they do not
+    // z-fight with it.
+    for (let k = 1; k < ARCH_SEGMENTS; k++) {
+      const across = -frame.half + (2 * frame.half * k) / ARCH_SEGMENTS;
+      const y0 = archHeight(frame.half, spring, deckBottom - 0.01, across) + 0.012;
+      const y1 = deckBottom - 0.006;
+      if (y1 - y0 < 0.015) continue;
+      const joint = TRIM_JOINT / 2;
+      facingQuad(
+        stone,
+        'asphalt',
+        at(across - joint, portal + face * 0.004, y0),
+        at(across + joint, portal + face * 0.004, y0),
+        at(across + joint, portal + face * 0.004, y1),
+        at(across - joint, portal + face * 0.004, y1),
+        faceNormal,
+      );
+    }
+
+    for (const side of [-1, 1] as const) {
+      // Springing impost: a stone block on the quay wall where the arch leaves
+      // the water edge.
+      stone.orientedBox(
+        'stone',
+        at(side * (frame.half + 0.12), proudCentre, waterY + IMPOST_HEIGHT / 2),
+        [IMPOST_WIDTH, IMPOST_HEIGHT, TRIM_PROUD],
+        normal,
+        [0, 1, 0],
+        tangent,
+      );
+      // Quoin jamb up the opening edge, above the paving.
+      stone.orientedBox(
+        'stone',
+        at(side * (frame.half + JAMB_WIDTH / 2), proudCentre, (PLATE + deckBottom) / 2),
+        [JAMB_WIDTH, deckBottom - PLATE, TRIM_PROUD],
+        normal,
+        [0, 1, 0],
+        tangent,
+      );
+    }
+
+    // Keystone at the crown, carrying the arch into the deck edge.
+    stone.orientedBox(
+      'stone',
+      at(0, proudCentre, deckBottom - KEYSTONE_HEIGHT / 2 - 0.012),
+      [KEYSTONE_WIDTH, KEYSTONE_HEIGHT, TRIM_PROUD],
+      normal,
+      [0, 1, 0],
+      tangent,
+    );
+  }
+}
+
+function addBridge(stone: MeshBuilder, plan: PlacePlan, bridge: BridgeSpec, frame: CanalSection, waterY: number): void {
   const bankHalf = frame.half + plan.canal.bankWidth;
   const deckHalf = bankHalf + DECK_LIP;
   const deckTop = Math.max(bridge.deckY, PLATE + 0.18);
@@ -472,11 +660,23 @@ function addBridge(
 }
 
 /**
+ * Optional canal detailing. Omitted or `false` keeps the pre-detail geometry
+ * used by comparison sources; the integrated production source can opt in
+ * without changing the shared bank, water or crossing contracts.
+ */
+export interface CanalOptions {
+  /** Waterline base course and dressed stone-arch portal trim. Default false. */
+  crossingDetail?: boolean;
+}
+
+/**
  * Water ribbon, stone banks/coping and arched bridge decks with joined ramps.
  * `stone` and `water` are material keys; the scene resolves them to the C2
- * `stone`/`water` materials.
+ * `stone`/`water` materials. The crossing detail is opt-in so the default
+ * output stays byte-identical to the reviewed comparison geometry.
  */
-export function buildCanal(plan: PlacePlan): { stone: BuiltMesh[]; water: BuiltMesh[] } {
+export function buildCanal(plan: PlacePlan, options: CanalOptions = {}): { stone: BuiltMesh[]; water: BuiltMesh[] } {
+  const crossingDetail = options.crossingDetail === true;
   const stone = new MeshBuilder();
   const water = new MeshBuilder();
   const sections = canalSections(plan);
@@ -500,11 +700,15 @@ export function buildCanal(plan: PlacePlan): { stone: BuiltMesh[]; water: BuiltM
     );
   }
   addBank(stone, plan, sections, waterY);
+  if (crossingDetail) addWaterlinePlinth(stone, sections, waterY);
 
   // Both crossings are placed by normalized total centreline distance.
   for (const bridge of plan.canal.bridges.slice(0, 2)) {
     const frame = frameAt(sections, bridge.at);
-    if (frame) addBridge(stone, plan, bridge, frame, waterY);
+    if (frame) {
+      addBridge(stone, plan, bridge, frame, waterY);
+      if (crossingDetail) addCrossingTrim(stone, bridge, frame, waterY);
+    }
   }
 
   return { stone: bake(stone), water: bake(water) };
@@ -548,6 +752,101 @@ export function buildRailway(plan: PlacePlan): BuiltMesh[] {
     }
   }
   return bake(builder);
+}
+
+/**
+ * Standalone, geometry-only east-bank quay arcade for the outer composer.
+ *
+ * Adds a low dressed stone base and arched bays to the water-facing west face
+ * of the authored `east-bank-fabric` blocks, tying those masses to the east
+ * towpath and continuing the canal frontage without moving the bank, the
+ * crossings, the street outlets or the towpath route. It is deterministic, uses
+ * only `stone`/`asphalt`, and is authored in the outer composer's local y frame
+ * (the scene lifts that group by `PLATE`; local 0 is the paving plate). A block
+ * is skipped whole when its own bank bow would leave less than
+ * `EAST_BANK_MIN_TOWPATH` of protected paving in front of the candidate.
+ *
+ * NOT attached to `buildCanal`. The outer composer takes the integration
+ * decision after checking the occupied context; an unverified call site stays
+ * absent rather than changing the shipped canal.
+ */
+export function emitEastBankContinuation(builder: MeshBuilder, plan: PlacePlan): void {
+  const baseTop = EAST_BANK_LOCAL_BASE + EAST_BANK_PLINTH;
+  const copingTop = baseTop + EAST_BANK_COPING;
+  const lintelTop = EAST_BANK_BAY_CROWN + EAST_BANK_LINTEL;
+
+  for (const spec of plan.background) {
+    if (!spec.id.startsWith(EAST_BANK_PREFIX)) continue;
+    const face = spec.x - spec.width / 2;
+    const start = spec.z - spec.depth / 2 + EAST_BANK_END_INSET;
+    const end = spec.z + spec.depth / 2 - EAST_BANK_END_INSET;
+    const length = end - start;
+    if (length < 1.6) continue;
+    const protrusion = Math.max(EAST_BANK_DEPTH + 0.04, EAST_BANK_PIER_DEPTH, EAST_BANK_LINTEL_DEPTH);
+    if (minEastBankClearance(plan, start, end, face, protrusion) < EAST_BANK_MIN_TOWPATH) {
+      continue;
+    }
+    const mid = (start + end) / 2;
+
+    // Continuous quay base with a coping lip.
+    builder.box(
+      'stone',
+      [face - EAST_BANK_DEPTH / 2, (EAST_BANK_LOCAL_BASE + baseTop) / 2, mid],
+      [EAST_BANK_DEPTH, EAST_BANK_PLINTH, length],
+    );
+    builder.box(
+      'stone',
+      [face - (EAST_BANK_DEPTH + 0.04) / 2, (baseTop + copingTop) / 2, mid],
+      [EAST_BANK_DEPTH + 0.04, EAST_BANK_COPING, length + 0.04],
+    );
+
+    // Lintel band that ties the bay heads together; piers divide the bays.
+    builder.box(
+      'stone',
+      [face - EAST_BANK_LINTEL_DEPTH / 2, (EAST_BANK_BAY_CROWN + lintelTop) / 2, mid],
+      [EAST_BANK_LINTEL_DEPTH, EAST_BANK_LINTEL, length],
+    );
+
+    const bays = Math.max(1, Math.round(length / EAST_BANK_BAY_TARGET));
+    const pitch = length / bays;
+    for (let bay = 0; bay <= bays; bay++) {
+      const z = start + bay * pitch;
+      // Keep end piers fully inside the block so they never lean into an outlet.
+      const centre = bay === 0 ? z + EAST_BANK_PIER / 2 : bay === bays ? z - EAST_BANK_PIER / 2 : z;
+      builder.box(
+        'stone',
+        [face - EAST_BANK_PIER_DEPTH / 2, (baseTop + lintelTop) / 2, centre],
+        [EAST_BANK_PIER_DEPTH, lintelTop - baseTop, EAST_BANK_PIER],
+      );
+    }
+
+    for (let bay = 0; bay < bays; bay++) {
+      const left = start + bay * pitch + (bay === 0 ? EAST_BANK_PIER : EAST_BANK_PIER / 2);
+      const right = start + (bay + 1) * pitch - (bay === bays - 1 ? EAST_BANK_PIER : EAST_BANK_PIER / 2);
+      const width = right - left;
+      if (width <= 0.3) continue;
+      const centre = (left + right) / 2;
+      const half = width / 2;
+      for (let facet = 0; facet < EAST_BANK_ARCH_FACETS; facet++) {
+        const u0 = -1 + (2 * facet) / EAST_BANK_ARCH_FACETS;
+        const u1 = -1 + (2 * (facet + 1)) / EAST_BANK_ARCH_FACETS;
+        const y0 =
+          EAST_BANK_BAY_CROWN - (EAST_BANK_BAY_CROWN - EAST_BANK_BAY_SPRING) * Math.sqrt(Math.max(0, 1 - u0 * u0));
+        const y1 =
+          EAST_BANK_BAY_CROWN - (EAST_BANK_BAY_CROWN - EAST_BANK_BAY_SPRING) * Math.sqrt(Math.max(0, 1 - u1 * u1));
+        const z0 = centre + half * u0;
+        const z1 = centre + half * u1;
+        builder.quad(
+          'asphalt',
+          [face - EAST_BANK_RECESS, EAST_BANK_BAY_SPRING, z0],
+          [face - EAST_BANK_RECESS, EAST_BANK_BAY_SPRING, z1],
+          [face - EAST_BANK_RECESS, y1, z1],
+          [face - EAST_BANK_RECESS, y0, z0],
+          [-1, 0, 0],
+        );
+      }
+    }
+  }
 }
 
 /** Material keys used by both builders, for the scene resolver. */
