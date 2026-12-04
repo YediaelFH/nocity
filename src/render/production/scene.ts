@@ -1,8 +1,8 @@
 /**
  * Production district scene (`?city2`), the C2 hybrid baseline.
  *
- * `source=production` uses the static production seam: `buildPlacePlan()` and
- * `buildBuilding()` from `./place` and `./buildings`, the production ground
+ * `source=production` uses the static production seam: `buildIntegratedPlacePlan()`
+ * and `buildBuilding()` from `./place` and `./buildings`, the production ground
  * meshes, C2 props, and the C2 material/lighting stack. There is no legacy
  * fallback: a production failure surfaces instead of rendering the place stack.
  *
@@ -20,7 +20,9 @@ import { placeOnGround } from '../slice/bAssets';
 import { loadC2Assets } from '../slice/c2/assets';
 import type { C2AssetKey } from '../slice/c2/contract';
 import { buildBuilding } from './buildings';
-import { buildPlacePlan, buildProductionGround } from './place';
+import { buildPlacedLandmark } from './buildings/landmark';
+import { buildProductionGround } from './place';
+import { buildIntegratedPlacePlan } from './place/district';
 import { Stage } from '../stage';
 import type { SliceLight } from '../slice/c2/contract';
 import { GAMEPLAY, TOPDOWN, anchorFromPose } from './contract';
@@ -36,17 +38,10 @@ import type { ProtectedVolume, ResolvedExteriorPose } from './integration/cleara
 import { applyProductionLighting } from './integration/lighting';
 import { buildCanal, buildRailway } from './integration/canal';
 import { buildDesignGround } from './integration/designGround';
-import {
-  createProductionMaterials,
-  designSurface,
-  groundSurfaceFor,
-  surfaceFor,
-} from './integration/materials';
-import {
-  buildBackdropEnclosure,
-  createProductionWarmSkyMaterial,
-  usesProductionWarmBackdrop,
-} from './integration/sky';
+import { buildDressingMeshes, dressingCanopies } from './integration/dressing';
+import { buildRailwayMeshes, railwayProtection } from './integration/railway';
+import { createProductionMaterials, designSurface, groundSurfaceFor, surfaceFor } from './integration/materials';
+import { buildBackdropEnclosure, createProductionWarmSkyMaterial, usesProductionWarmBackdrop } from './integration/sky';
 import { meshesToEntity } from './integration/meshes';
 import { resolveC2Plan } from './integration/plan';
 import type { ResolvedPlan } from './integration/plan';
@@ -69,6 +64,11 @@ export interface ProductionSceneHandle {
   ready: Promise<void>;
   dispose(): void;
   showAnchor(id: string): Promise<void>;
+  /**
+   * Review-only: apply an arbitrary orbit pose through the same clearance guard
+   * as `showAnchor`. Named anchors and the primary route are never touched.
+   */
+  setReviewPose(pose: CameraAnchor): Promise<void>;
   cameraState(): CameraAnchor;
   anchors(): string[];
   stats(): SceneStats;
@@ -175,14 +175,22 @@ export async function createProductionScene(
   } else if (requested === 'c2') {
     resolved = resolveC2Plan();
   } else {
-    // Production and auto are the static production seam. A throw surfaces;
+    // Production and auto are the static integrated seam. A throw surfaces;
     // there is no catch-to-place and no legacy building fallback.
-    resolved = { source: 'production', plan: buildPlacePlan(), legacy: null };
+    resolved = { source: 'production', plan: buildIntegratedPlacePlan(), legacy: null };
   }
   const plan = resolved.plan;
+  // New integrated content (tower, rail, dressing) is production-only; the
+  // comparison sources keep their existing plan and fallback rendering.
+  const integrated = resolved.source === 'production';
   console.info(`city2: plan source "${resolved.source}"`);
 
   let volumes: ProtectedVolume[] = clearanceEnabled ? collectProtectedVolumes(plan) : [];
+  // The raised deck/train and its pier solids join the policy before the first
+  // published pose, so clearance already knows about the new railway.
+  if (clearanceEnabled && integrated) {
+    volumes = [...volumes, ...railwayProtection(plan)];
+  }
   const nearClip = stage.camera.camera?.nearClip ?? 0.5;
   const motionOptions = clearanceOptions(canvas, () => fovFor(view), nearClip);
   let clearanceAdjusted = false;
@@ -266,9 +274,7 @@ export async function createProductionScene(
       d: z1 - z0 + 160,
       material: 'stone',
     };
-    root.addChild(
-      boxesToEntity(stage.device, [base], () => designSurface('apron', materials), 'ground-base'),
-    );
+    root.addChild(boxesToEntity(stage.device, [base], () => designSurface('apron', materials), 'ground-base'));
     boxCount += 1;
   }
 
@@ -286,10 +292,22 @@ export async function createProductionScene(
     for (const [name, meshes] of [
       ['canal-stone', canal.stone],
       ['canal-water', canal.water],
-      ['railway', buildRailway(plan)],
     ] as const) {
       if (meshes.length === 0) continue;
       const entity = meshesToEntity(stage.device, meshes, canalLookup, name);
+      if (entity.drawCalls > 0) root.addChild(entity.entity);
+    }
+    // The integrated railway is a supported raised deck with rails, piers and a
+    // static train. Its metal/roof/window materials resolve to the shared C2
+    // family; comparison sources keep the legacy ambient railway stub.
+    const railwayMeshes = integrated ? buildRailwayMeshes(plan) : buildRailway(plan);
+    if (railwayMeshes.length > 0) {
+      const entity = meshesToEntity(
+        stage.device,
+        railwayMeshes,
+        (key: MaterialKey) => materials[key] ?? materials.stone,
+        'railway',
+      );
       if (entity.drawCalls > 0) root.addChild(entity.entity);
     }
 
@@ -326,6 +344,38 @@ export async function createProductionScene(
   // --- buildings: smooth production meshes, no box fallback ------------------
   const buildOne = (spec: Parameters<typeof buildBuilding>[0]): void => {
     try {
+      // `buildBuilding` has no landmark style, so the authored tower is built
+      // through its own world-centred seam. Its mesh is already lifted by the
+      // plate, so no scene transform is applied (a generic setPosition would
+      // double-lift it), and its exact AABB replaces the plan-only volume.
+      if (spec.id === 'nocity-tower') {
+        const placed = buildPlacedLandmark(spec, PLATE);
+        const meshes = placed.built.meshes ?? [];
+        if (meshes.length === 0) {
+          console.error(`city2: building "${spec.id}" returned 0 meshes; skipped`);
+          return;
+        }
+        const builtEntity = meshesToEntity(
+          stage.device,
+          meshes,
+          surfaceFor(placed.built.palette, placed.built.accent),
+          `building:${spec.id}`,
+        );
+        if (builtEntity.drawCalls === 0) {
+          console.error(`city2: building "${spec.id}" meshes had no valid groups; skipped`);
+          return;
+        }
+        root.addChild(builtEntity.entity);
+        meshCount += meshes.length;
+        buildingCount += 1;
+        if (clearanceEnabled) {
+          const volume = placed.protectedVolume;
+          const index = volumes.findIndex((candidate) => candidate.id === volume.id);
+          if (index >= 0) volumes[index] = volume;
+          else volumes = [...volumes, volume];
+        }
+        return;
+      }
       const built = buildBuilding(spec);
       const meshes = built.meshes ?? [];
       if (meshes.length === 0) {
@@ -446,22 +496,70 @@ export async function createProductionScene(
 
       const eye = GAMEPLAY.eye;
       const nearEye = (x: number, z: number): boolean => Math.hypot(x - eye[0], z - eye[2]) < 12;
-      for (const seed of plan.vegetation) {
-        if (nearEye(seed.x, seed.z)) continue;
-        switch (seed.kind) {
-          case 'tree':
-          case 'blossom':
-            clone('tree', seed.x, seed.z, seed.yaw, clamp(4.5 * seed.scale, 3, 5.5));
-            break;
-          case 'shrub':
-            clone('tree', seed.x, seed.z, seed.yaw, clamp(1.6 * seed.scale, 1, 3));
-            break;
-          default:
-            skip(seed.kind);
+
+      // Integrated dressing: the bounded canopy set through the same C2 tree
+      // asset, and the public-life clusters as one material-grouped entity.
+      if (integrated) {
+        let skippedCanopies = 0;
+        const canopies = dressingCanopies(plan);
+        for (const canopy of canopies) {
+          // Keep the opening frame readable: no dressing canopy near the eye.
+          if (nearEye(canopy.x, canopy.z)) {
+            skippedCanopies += 1;
+            continue;
+          }
+          const height = canopy.kind === 'shrub' ? clamp(canopy.height, 1, 3) : clamp(canopy.height, 3, 5.5);
+          clone('tree', canopy.x, canopy.z, canopy.yaw, height);
+        }
+        console.info(
+          `city2: dressing canopies ${canopies.length - skippedCanopies} rendered, ${skippedCanopies} skipped near the review eye`,
+        );
+
+        const dressing = buildDressingMeshes(plan);
+        if (dressing.length > 0) {
+          const entity = meshesToEntity(
+            stage.device,
+            dressing,
+            (key: MaterialKey) => materials[key] ?? materials.stone,
+            'dressing',
+          );
+          if (entity.drawCalls > 0) life.addChild(entity.entity);
+        }
+      }
+
+      // Comparison sources keep the legacy canopy fallbacks; the integrated
+      // scene replaces them with the dressing above instead of stacking both.
+      if (!integrated) {
+        for (const seed of plan.vegetation) {
+          if (nearEye(seed.x, seed.z)) continue;
+          switch (seed.kind) {
+            case 'tree':
+            case 'blossom':
+              clone('tree', seed.x, seed.z, seed.yaw, clamp(4.5 * seed.scale, 3, 5.5));
+              break;
+            case 'shrub':
+              clone('tree', seed.x, seed.z, seed.yaw, clamp(1.6 * seed.scale, 1, 3));
+              break;
+            default:
+              skip(seed.kind);
+          }
         }
       }
       for (const prop of plan.props) {
-        if (nearEye(prop.x, prop.z) && (prop.kind === 'tree' || prop.kind === 'blossom-tree')) continue;
+        if (!integrated && (prop.kind === 'tree' || prop.kind === 'blossom-tree') && nearEye(prop.x, prop.z)) {
+          continue;
+        }
+        // The integrated scene takes its canopies and café furniture from the
+        // dressing module, so the old prop fallbacks are not duplicated.
+        if (
+          integrated &&
+          (prop.kind === 'tree' ||
+            prop.kind === 'blossom-tree' ||
+            prop.kind === 'cafe-table' ||
+            prop.kind === 'cafe-chair')
+        ) {
+          continue;
+        }
         switch (prop.kind) {
           case 'tree':
           case 'blossom-tree':
@@ -494,9 +592,11 @@ export async function createProductionScene(
       };
 
       for (const space of plan.publicSpaces) {
-        const fx = space.focus?.x ?? (space.x0 + space.x1) / 2;
-        const fz = space.focus?.z ?? (space.z0 + space.z1) / 2;
-        tree(fx + 1.1, fz - 0.7, 4.2, 15);
+        if (!integrated) {
+          const fx = space.focus?.x ?? (space.x0 + space.x1) / 2;
+          const fz = space.focus?.z ?? (space.z0 + space.z1) / 2;
+          tree(fx + 1.1, fz - 0.7, 4.2, 15);
+        }
         clone('lamp', space.x0 + 0.9, space.z0 + 0.9, 0, 3.3);
       }
 
@@ -515,56 +615,67 @@ export async function createProductionScene(
           x: cafe.x + dir.x * (dir.x === 0 ? cafe.depth / 2 : cafe.width / 2) + dir.x * 1.7,
           z: cafe.z + dir.z * (dir.z === 0 ? cafe.width / 2 : cafe.depth / 2) + dir.z * 1.7,
         };
-        for (const offset of [-1.5, 0, 1.5]) {
-          const tx = front.x + lateral.x * offset;
-          const tz = front.z + lateral.z * offset;
-          clone('table', tx, tz, 0, 0.74);
-          clone('chair', tx + lateral.x * 0.65, tz + lateral.z * 0.65, 0, 0.92);
-          clone('chair', tx - lateral.x * 0.65, tz - lateral.z * 0.65, 0, 0.92);
+        if (!integrated) {
+          for (const offset of [-1.5, 0, 1.5]) {
+            const tx = front.x + lateral.x * offset;
+            const tz = front.z + lateral.z * offset;
+            clone('table', tx, tz, 0, 0.74);
+            clone('chair', tx + lateral.x * 0.65, tz + lateral.z * 0.65, 0, 0.92);
+            clone('chair', tx - lateral.x * 0.65, tz - lateral.z * 0.65, 0, 0.92);
+          }
+          tree(front.x - lateral.x * 3.0, front.z - lateral.z * 3.0, 4.4, 10);
         }
-        tree(front.x - lateral.x * 3.0, front.z - lateral.z * 3.0, 4.4, 10);
+        // The café front lamp is kept in every source.
         clone('lamp', front.x + lateral.x * 3.0, front.z + lateral.z * 3.0, 0, 3.3);
       }
 
       // Re-apply the current anchor so the new tree set is filtered for it.
       applyAnchor(currentAnchor, currentView);
 
-      const street = plan.streets.find((candidate) => candidate.kind === 'street');
-      if (street) {
-        for (let x = street.x0 + 4; x <= street.x1 - 4; x += 7) {
-          tree(x, street.z1 - 2.2, 4.2, 20);
-        }
-        // Opposite frontage row so both sides of the street read planted.
-        for (let x = street.x0 + 7; x <= street.x1 - 4; x += 9) {
-          tree(x, street.z0 + 2.2, 4.0, 200);
+      if (!integrated) {
+        const street = plan.streets.find((candidate) => candidate.kind === 'street');
+        if (street) {
+          for (let x = street.x0 + 4; x <= street.x1 - 4; x += 7) {
+            tree(x, street.z1 - 2.2, 4.2, 20);
+          }
+          // Opposite frontage row so both sides of the street read planted.
+          for (let x = street.x0 + 7; x <= street.x1 - 4; x += 9) {
+            tree(x, street.z0 + 2.2, 4.0, 200);
+          }
         }
       }
 
-      // South plaza foreground: trees, lamps and simple stone furniture so the
-      // street shot's left side is not empty.
+      // South plaza foreground: lamps stay in every source; the old canopy and
+      // stone-furniture blocks are comparison-only fallbacks.
       const south = plan.publicSpaces.reduce<(typeof plan.publicSpaces)[number] | null>(
         (best, space) => (best === null || space.z1 > best.z1 ? space : best),
         null,
       );
       if (south !== null) {
-        const cx = (south.x0 + south.x1) / 2;
-        const cz = (south.z0 + south.z1) / 2;
-        tree(cx - 2.8, cz + 1.2, 4.0, 35);
-        tree(cx + 2.6, cz + 1.8, 3.8, 205);
-        tree(cx + 0.4, cz - 2.4, 4.0, 120);
-        clone('lamp', south.x0 + 1.2, south.z1 - 1.2, 0, 3.3);
-        clone('lamp', south.x1 - 1.2, south.z0 + 1.2, 0, 3.3);
-        const furniture: Box[] = [
-          { x: cx - 2.4, y: PLATE + 0.22, z: cz - 1.4, w: 1.4, h: 0.44, d: 0.8, material: 'stone' },
-          { x: cx - 2.4, y: PLATE + 0.46, z: cz - 1.4, w: 1.2, h: 0.08, d: 0.62, material: 'soil' },
-          { x: cx + 2.2, y: PLATE + 0.45, z: cz - 0.8, w: 1.7, h: 0.1, d: 0.5, material: 'stone' },
-          { x: cx + 1.5, y: PLATE + 0.22, z: cz - 0.8, w: 0.14, h: 0.44, d: 0.44, material: 'stone' },
-          { x: cx + 2.9, y: PLATE + 0.22, z: cz - 0.8, w: 0.14, h: 0.44, d: 0.44, material: 'stone' },
-        ];
-        root.addChild(
-          boxesToEntity(stage.device, furniture, () => materials.stone, 'plaza-furniture', { seed: 0x9a21 }),
-        );
-        boxCount += furniture.length;
+        {
+          const cx = (south.x0 + south.x1) / 2;
+          const cz = (south.z0 + south.z1) / 2;
+          if (!integrated) {
+            tree(cx - 2.8, cz + 1.2, 4.0, 35);
+            tree(cx + 2.6, cz + 1.8, 3.8, 205);
+            tree(cx + 0.4, cz - 2.4, 4.0, 120);
+          }
+          clone('lamp', south.x0 + 1.2, south.z1 - 1.2, 0, 3.3);
+          clone('lamp', south.x1 - 1.2, south.z0 + 1.2, 0, 3.3);
+          if (!integrated) {
+            const furniture: Box[] = [
+              { x: cx - 2.4, y: PLATE + 0.22, z: cz - 1.4, w: 1.4, h: 0.44, d: 0.8, material: 'stone' },
+              { x: cx - 2.4, y: PLATE + 0.46, z: cz - 1.4, w: 1.2, h: 0.08, d: 0.62, material: 'soil' },
+              { x: cx + 2.2, y: PLATE + 0.45, z: cz - 0.8, w: 1.7, h: 0.1, d: 0.5, material: 'stone' },
+              { x: cx + 1.5, y: PLATE + 0.22, z: cz - 0.8, w: 0.14, h: 0.44, d: 0.44, material: 'stone' },
+              { x: cx + 2.9, y: PLATE + 0.22, z: cz - 0.8, w: 0.14, h: 0.44, d: 0.44, material: 'stone' },
+            ];
+            root.addChild(
+              boxesToEntity(stage.device, furniture, () => materials.stone, 'plaza-furniture', { seed: 0x9a21 }),
+            );
+            boxCount += furniture.length;
+          }
+        }
       }
     }
   } catch (error) {
@@ -645,6 +756,20 @@ export async function createProductionScene(
         );
       }
       applyAnchor(resolvedPose.anchor, anchorView);
+      publishStats();
+      await nextFrame();
+    },
+    async setReviewPose(pose: CameraAnchor): Promise<void> {
+      // Review-only orbit pose: same guard and clearance fallback as a named
+      // anchor, but never part of the plan's anchor table.
+      const resolvedPose = guard(cloneAnchor(pose));
+      if (resolvedPose.adjusted) {
+        clearanceAdjusted = true;
+        console.info(
+          `city2: review pose adjusted by clearance (blocked by ${resolvedPose.blockedBy ?? 'unknown volume'})`,
+        );
+      }
+      applyAnchor(resolvedPose.anchor, 'gameplay');
       publishStats();
       await nextFrame();
     },
