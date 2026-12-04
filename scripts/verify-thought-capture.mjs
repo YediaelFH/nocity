@@ -7,7 +7,7 @@
  * primary page against real, native IndexedDB (`nocity-markdown` /
  * `markdown`). The developer's own Vite process is never used or stopped.
  *
- * The renderer failure is deterministic: the spike module request is aborted
+ * The renderer failure is deterministic: the city scene module request is aborted
  * through Playwright and the intercepted request count is asserted. Pending,
  * race, and failed writes are sequenced with a small Chromium-only init script
  * that wraps native IDB request/transaction handlers and can abort one native
@@ -363,10 +363,10 @@ async function preparePage(context) {
   return page;
 }
 
-/** Aborts the dynamic spike module and returns a live interception counter. */
+/** Aborts the dynamic city scene module and returns a live interception counter. */
 async function failRenderer(page) {
   const counter = { count: 0 };
-  await page.route('**/src/render/spike*', (route) => {
+  await page.route('**/src/render/cityScene*', (route) => {
     counter.count += 1;
     return route.abort('failed');
   });
@@ -732,7 +732,7 @@ async function scenarioPrimaryFlow(browser, baseUrl) {
       await page.goto(baseUrl);
       await waitForFailureBanner(page);
       check(intercepted.count >= 1, 'the spike module request was not intercepted');
-      evidence(`renderer failure: aborted ${intercepted.count} spike module request(s)`);
+      evidence(`renderer failure: aborted ${intercepted.count} city scene module request(s)`);
       evidence(`status banner: ${JSON.stringify(FAILURE_BANNER)}`);
 
       await waitVisible(page.locator('.notes-panel'), 'thought capture panel');
