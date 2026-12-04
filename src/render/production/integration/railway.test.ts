@@ -94,7 +94,14 @@ function covered(triangles: readonly FlatTriangle[], x: number, z: number): bool
   return triangles.some((triangle) => covers(triangle, x, z));
 }
 
-function aabb(verts: readonly Vertex[]): { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number } {
+function aabb(verts: readonly Vertex[]): {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+} {
   const minX = Math.min(...verts.map((v) => v.x));
   const maxX = Math.max(...verts.map((v) => v.x));
   const minY = Math.min(...verts.map((v) => v.y));
@@ -102,6 +109,18 @@ function aabb(verts: readonly Vertex[]): { minX: number; maxX: number; minY: num
   const minZ = Math.min(...verts.map((v) => v.z));
   const maxZ = Math.max(...verts.map((v) => v.z));
   return { minX, maxX, minY, maxY, minZ, maxZ };
+}
+
+/** Z component of one triangle's winding normal, used for face orientation. */
+function triangleNormalZ(mesh: BuiltMesh, index: number): number {
+  const ia = mesh.indices[index]! * 3;
+  const ib = mesh.indices[index + 1]! * 3;
+  const ic = mesh.indices[index + 2]! * 3;
+  const ux = mesh.positions[ib]! - mesh.positions[ia]!;
+  const uy = mesh.positions[ib + 1]! - mesh.positions[ia + 1]!;
+  const vx = mesh.positions[ic]! - mesh.positions[ia]!;
+  const vy = mesh.positions[ic + 1]! - mesh.positions[ia + 1]!;
+  return ux * vy - uy * vx;
 }
 
 function inside(volume: ProtectedVolume, vertex: Vertex, tolerance = EPS): boolean {
@@ -116,12 +135,7 @@ function inside(volume: ProtectedVolume, vertex: Vertex, tolerance = EPS): boole
 }
 
 function overlapsPlan(volume: ProtectedVolume, rect: { x0: number; x1: number; z0: number; z1: number }): boolean {
-  return (
-    volume.max.x > rect.x0 &&
-    volume.min.x < rect.x1 &&
-    volume.max.z > rect.z0 &&
-    volume.min.z < rect.z1
-  );
+  return volume.max.x > rect.x0 && volume.min.x < rect.x1 && volume.max.z > rect.z0 && volume.min.z < rect.z1;
 }
 
 /** Pinned straight-rail frame values used by more than one assertion. */
@@ -133,8 +147,9 @@ function fixture() {
   const meshes = buildRailwayMeshes(plan);
   const stone = groupVertices(meshes, 'stone');
   const edgeZ = start.z + railway.width / 2;
-  // The outer deck edge carries the slab top and underside, nothing else.
-  const deckEdge = stone.filter((v) => Math.abs(v.z - edgeZ) < EPS);
+  // The outer deck edge carries the stone plate top, the darker girder band
+  // below it and nothing else, for every emitted material.
+  const deckEdge = vertices(meshes).filter((v) => Math.abs(v.z - edgeZ) < EPS);
   return { plan, railway, start, end, meshes, stone, deckEdge };
 }
 
@@ -157,7 +172,7 @@ describe('buildRailwayMeshes', () => {
       expect(mesh.positions.length).toBeGreaterThan(0);
     }
     const materials = new Set(first.map((mesh) => mesh.material));
-    expect([...materials].sort()).toEqual(['metal', 'roof', 'stone', 'windowGlow']);
+    expect([...materials].sort()).toEqual(['metal', 'paintedWood', 'plaster', 'roof', 'stone', 'windowGlow']);
   });
 
   it('puts the deck top at deckY with a real underside and full continuous coverage', () => {
@@ -212,9 +227,7 @@ describe('buildRailwayMeshes', () => {
     expect(Math.hypot(end.x - start.x, end.z - start.z)).toBeCloseTo(11.1, 6);
 
     for (const station of stations) {
-      const pier = stone.filter(
-        (v) => Math.abs(v.x - station.x) <= 0.25 + EPS && v.y <= deckBottom + EPS,
-      );
+      const pier = stone.filter((v) => Math.abs(v.x - station.x) <= 0.25 + EPS && v.y <= deckBottom + EPS);
       expect(pier.length).toBeGreaterThan(0);
       expect(Math.min(...pier.map((v) => v.y))).toBeCloseTo(0, 6);
       expect(Math.max(...pier.map((v) => v.y))).toBeCloseTo(deckBottom, 6);
@@ -228,9 +241,7 @@ describe('buildRailwayMeshes', () => {
     for (const vertex of stone) {
       if (vertex.y >= deckBottom - EPS) continue;
       const supported = stations.some(
-        (station) =>
-          Math.abs(vertex.x - station.x) <= 0.25 + EPS &&
-          Math.abs(vertex.z - station.z) <= 0.65 + EPS,
+        (station) => Math.abs(vertex.x - station.x) <= 0.25 + EPS && Math.abs(vertex.z - station.z) <= 0.65 + EPS,
       );
       expect(supported).toBe(true);
     }
@@ -274,7 +285,8 @@ describe('buildRailwayMeshes', () => {
   it('centres the train at the trainAt fraction with a separate lit-window group', () => {
     const { railway, start, end, meshes } = fixture();
     const total = Math.hypot(end.x - start.x, end.z - start.z);
-    const body = groupVertices(meshes, 'roof');
+    // The body shell is the lighter plaster group; the roof slab is separate.
+    const body = groupVertices(meshes, 'plaster');
     expect(body.length).toBeGreaterThan(0);
     const bodyBounds = aabb(body);
     const centre = (bodyBounds.minX + bodyBounds.maxX) / 2;
@@ -295,6 +307,95 @@ describe('buildRailwayMeshes', () => {
     // Lit windows on both long sides.
     expect(windowBounds.minZ).toBeLessThan(start.z);
     expect(windowBounds.maxZ).toBeGreaterThan(start.z);
+  });
+
+  it('splits the train into two carriages around the pinned centre', () => {
+    const { railway, start, end, meshes } = fixture();
+    const total = Math.hypot(end.x - start.x, end.z - start.z);
+    const tx = (end.x - start.x) / total;
+    const tz = (end.z - start.z) / total;
+    const centreU = railway.trainAt * total;
+    const along = (v: Vertex): number => (v.x - start.x) * tx + (v.z - start.z) * tz;
+    const us = groupVertices(meshes, 'plaster').map(along);
+    expect(us.length).toBeGreaterThan(0);
+
+    const lower = us.filter((u) => u < centreU);
+    const upper = us.filter((u) => u > centreU);
+    expect(lower.length).toBeGreaterThan(0);
+    expect(upper.length).toBeGreaterThan(0);
+    // A clean inter-carriage gap straddles the centre.
+    const gap = Math.min(...upper) - Math.max(...lower);
+    expect(gap).toBeGreaterThan(0.15);
+    expect(gap).toBeLessThan(0.35);
+
+    // The two carriages are symmetric about the pinned centre and keep the
+    // pinned 6 m overall length.
+    expect((Math.min(...us) + Math.max(...us)) / 2).toBeCloseTo(centreU, 6);
+    expect(Math.max(...us) - Math.min(...us)).toBeCloseTo(6, 6);
+  });
+
+  it('emits lit window triangles on both long sides', () => {
+    const { meshes } = fixture();
+    const windowMesh = meshes.find((mesh) => mesh.material === 'windowGlow');
+    expect(windowMesh).toBeDefined();
+    if (!windowMesh) return;
+    let plusZ = 0;
+    let minusZ = 0;
+    for (let i = 0; i < windowMesh.indices.length; i += 3) {
+      const nz = triangleNormalZ(windowMesh, i);
+      if (nz > EPS) plusZ++;
+      if (nz < -EPS) minusZ++;
+    }
+    // Outward-facing quads exist for the +z and the -z long side.
+    expect(plusZ).toBeGreaterThan(0);
+    expect(minusZ).toBeGreaterThan(0);
+  });
+
+  it('groups body, roof, windows, girder and panels into distinct materials', () => {
+    const { meshes } = fixture();
+    for (const key of ['plaster', 'roof', 'windowGlow', 'paintedWood', 'metal', 'stone'] as const) {
+      expect(groupVertices(meshes, key).length).toBeGreaterThan(0);
+    }
+    const body = aabb(groupVertices(meshes, 'plaster'));
+    const roof = aabb(groupVertices(meshes, 'roof'));
+    // The roof slab rests on the body and stays under the height cap.
+    expect(roof.minY).toBeCloseTo(body.maxY, 6);
+    expect(roof.maxY).toBeLessThanOrEqual(MAX_HEIGHT);
+    const windows = aabb(groupVertices(meshes, 'windowGlow'));
+    expect(windows.minY).toBeGreaterThan(body.minY);
+    expect(windows.maxY).toBeLessThan(body.maxY);
+  });
+
+  it('reads a darker girder band under the deck top and weighted rails on top', () => {
+    const { railway, start, meshes, deckEdge } = fixture();
+    const deckY = railway.deckY;
+    const edgeZ = start.z + railway.width / 2;
+    const girder = groupVertices(meshes, 'paintedWood').filter((v) => Math.abs(v.z - edgeZ) < EPS);
+    expect(girder.length).toBeGreaterThan(0);
+    const girderTop = Math.max(...girder.map((v) => v.y));
+    const girderBottom = Math.min(...girder.map((v) => v.y));
+    expect(girderTop).toBeLessThan(deckY - EPS);
+    expect(girderBottom).toBeGreaterThan(deckY - 0.38 - EPS);
+    // The girder hangs directly under the stone plate: it is the deck underside.
+    expect(girderBottom).toBeCloseTo(Math.min(...deckEdge.map((v) => v.y)), 6);
+    const stoneEdge = groupVertices(meshes, 'stone').filter((v) => Math.abs(v.z - edgeZ) < EPS);
+    expect(Math.max(...stoneEdge.map((v) => v.y))).toBeCloseTo(deckY, 6);
+    expect(girderTop).toBeCloseTo(Math.min(...stoneEdge.map((v) => v.y)), 6);
+
+    // Each rail has a wider sole plate below a narrower running head.
+    const metal = groupVertices(meshes, 'metal');
+    const railBand = metal.filter((v) => v.y > deckY - 0.02 && v.y < deckY + 0.11);
+    for (const side of [-1, 1] as const) {
+      // Straight rail along +x, so the lateral axis is +z.
+      const centreZ = start.z + side * 0.36;
+      const base = railBand.filter((v) => v.y <= deckY + 0.02 && Math.abs(v.z - centreZ) < 0.12);
+      const head = railBand.filter((v) => v.y >= deckY + 0.07 && Math.abs(v.z - centreZ) < 0.12);
+      expect(base.length).toBeGreaterThan(0);
+      expect(head.length).toBeGreaterThan(0);
+      const baseHalf = Math.max(...base.map((v) => Math.abs(v.z - centreZ)));
+      const headHalf = Math.max(...head.map((v) => Math.abs(v.z - centreZ)));
+      expect(baseHalf).toBeGreaterThan(headHalf + 0.02);
+    }
   });
 });
 
@@ -323,9 +424,7 @@ describe('railwayProtection', () => {
       if (!volume) continue;
       expect(volume.min.y).toBeCloseTo(0, 6);
       expect(volume.max.y).toBeCloseTo(deckBottom, 6);
-      const pier = stone.filter(
-        (v) => Math.abs(v.x - station.x) <= 0.25 + EPS && v.y <= deckBottom + EPS,
-      );
+      const pier = stone.filter((v) => Math.abs(v.x - station.x) <= 0.25 + EPS && v.y <= deckBottom + EPS);
       expect(pier.length).toBeGreaterThan(0);
       for (const vertex of pier) expect(inside(volume, vertex)).toBe(true);
     }
@@ -344,9 +443,7 @@ describe('railwayProtection', () => {
     const deckBottom = Math.min(...deckEdge.map((v) => v.y));
     const stations = railwayPierStations(plan);
     for (const station of stations) {
-      const pier = stone.filter(
-        (v) => Math.abs(v.x - station.x) <= 0.25 + EPS && v.y <= deckBottom + EPS,
-      );
+      const pier = stone.filter((v) => Math.abs(v.x - station.x) <= 0.25 + EPS && v.y <= deckBottom + EPS);
       const bounds = aabb(pier);
       const overlaps =
         bounds.maxX > APPROACH.x0 &&

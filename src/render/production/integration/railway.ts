@@ -2,10 +2,11 @@
  * Elevated north railway for the integrated flagged district.
  *
  * Built from the pinned `PlaceRailwayPlan`: a supported deck whose top is at
- * `deckY` with a real slab thickness and open air beneath it, two running rails,
- * stone piers on the nominal cadence that bear the deck underside and reach the
- * ground, and one static train silhouette centred at `trainAt` with a restrained
- * lit-window band.
+ * `deckY` with a pale stone plate over a darker girder band and open air
+ * beneath it, weighted running rails, stone piers on the nominal cadence that
+ * bear the deck underside and reach the ground, and one static two-carriage
+ * train centred at `trainAt` with continuous lit-window bands on both long
+ * sides and a lit end window plus door panel at each carriage end.
  *
  * Geometry is emitted in world space at **plate y 0**: the scene applies the
  * plate lift once, exactly like the other integration meshes. Nothing here is
@@ -23,10 +24,17 @@
 import type { ProtectedVolume } from '../../cameraClearance';
 import { bakeMeshes, MeshBuilder } from '../buildings/kit';
 import type { Vec3 } from '../buildings/contract';
-import type { BuiltMesh, PlacePlan } from '../contract';
+import type { BuiltMesh, MaterialKey, PlacePlan } from '../contract';
 
 /** Deck slab thickness; the deck top is the plan's `deckY`. */
 const DECK_THICKNESS = 0.38;
+/**
+ * Dark girder band occupying the lower part of the deck side. The stone slab
+ * above it keeps the riding surface pale while the side reads as structure.
+ */
+const DECK_GIRDER_HEIGHT = 0.12;
+/** Stone plate thickness; the girder takes the rest of `DECK_THICKNESS`. */
+const DECK_STONE_HEIGHT = DECK_THICKNESS - DECK_GIRDER_HEIGHT;
 /** Small end extension so the end piers sit inside the rendered deck band. */
 const DECK_END_EXTENSION = 0.3;
 
@@ -40,31 +48,47 @@ const PIER_CAP_HEIGHT = 0.2;
 
 /** Half the distance between the two running rails. */
 const RAIL_GAUGE = 0.36;
+/** Rail head width, the visible running surface. */
 const RAIL_WIDTH = 0.09;
 /** Rail top stands this far above the deck top. */
 const RAIL_HEIGHT = 0.1;
 /** Rails sink this far into the deck so their base face is never coplanar. */
 const RAIL_SINK = 0.01;
+/** Wider sole plate under the head, so a rail reads as track up close. */
+const RAIL_BASE_WIDTH = 0.16;
+const RAIL_BASE_HEIGHT = 0.04;
+/** Head sinks into the sole plate so the two metal boxes never share a face. */
+const RAIL_HEAD_SINK = 0.01;
 
 const PARAPET_HEIGHT = 0.38;
 const PARAPET_THICKNESS = 0.12;
 /** Keeps the parapet inner face clear of the train body and the deck edge lip. */
 const PARAPET_INSET = 0.04;
 const PARAPET_SINK = 0.02;
+/** Thin metal coping along the top of each parapet. */
+const PARAPET_CAP_HEIGHT = 0.05;
+const PARAPET_CAP_OVERHANG = 0.02;
 
+/** Whole train length including the gap between carriages. */
 const TRAIN_LENGTH = 6;
+/** Inter-carriage gap, split around the `trainAt` centre. */
+const TRAIN_GAP = 0.22;
+const TRAIN_CARRIAGE_LENGTH = (TRAIN_LENGTH - TRAIN_GAP) / 2;
 const TRAIN_UNDERFRAME_HEIGHT = 0.2;
 const TRAIN_UNDERFRAME_HALF_WIDTH = 0.72;
 const TRAIN_BODY_HEIGHT = 1.2;
 const TRAIN_BODY_HALF_WIDTH = 0.75;
 const TRAIN_ROOF_HEIGHT = 0.14;
 const TRAIN_ROOF_HALF_WIDTH = 0.65;
-/** Lit-window band on both long sides. */
-const TRAIN_WINDOWS = 5;
-const TRAIN_WINDOW_WIDTH = 0.62;
-const TRAIN_WINDOW_GAP = 0.45;
+/** Continuous lit-window band on both long sides of every carriage. */
 const TRAIN_WINDOW_BOTTOM = 0.26;
 const TRAIN_WINDOW_HEIGHT = 0.46;
+/** Band inset from each carriage end. */
+const TRAIN_WINDOW_MARGIN = 0.3;
+/** Lit end window on each carriage end, flush with the end panel. */
+const TRAIN_END_WINDOW_HALF = 0.5;
+const TRAIN_END_WINDOW_BOTTOM = 0.3;
+const TRAIN_END_WINDOW_HEIGHT = 0.42;
 /** Window planes sit a hair proud of the body so they never z-fight. */
 const TRAIN_WINDOW_PROUD = 0.011;
 
@@ -238,18 +262,12 @@ function deckBottom(plan: PlacePlan): number {
 
 /** Train roof height above the plate, used by the protection envelope. */
 function trainTop(deckY: number): number {
-  return (
-    deckY +
-    RAIL_HEIGHT +
-    TRAIN_UNDERFRAME_HEIGHT +
-    TRAIN_BODY_HEIGHT +
-    TRAIN_ROOF_HEIGHT
-  );
+  return deckY + RAIL_HEIGHT + TRAIN_UNDERFRAME_HEIGHT + TRAIN_BODY_HEIGHT + TRAIN_ROOF_HEIGHT;
 }
 
 function facingQuad(
   builder: MeshBuilder,
-  key: 'windowGlow',
+  key: MaterialKey,
   p0: Vec3,
   p1: Vec3,
   p2: Vec3,
@@ -275,42 +293,67 @@ function emitDeckAndRails(builder: MeshBuilder, plan: PlacePlan, spans: readonly
     const cx = (span.ax + span.bx) / 2;
     const cz = (span.az + span.bz) / 2;
 
-    // One continuous slab segment with a real underside; air stays beneath it.
+    // Pale stone riding plate: its top is exactly the plan's deck height.
     builder.orientedBox(
       'stone',
-      [cx, deckY - DECK_THICKNESS / 2, cz],
-      [span.length, DECK_THICKNESS, width],
+      [cx, deckY - DECK_STONE_HEIGHT / 2, cz],
+      [span.length, DECK_STONE_HEIGHT, width],
+      right,
+      [0, 1, 0],
+      normal,
+    );
+
+    // Dark girder band takes the lower thickness along both outer edges, so a
+    // close side view reads stone plate over a shadowed structural beam. The
+    // girder bottom is still the deck underside, so no ground-to-deck slab.
+    builder.orientedBox(
+      'paintedWood',
+      [cx, deckY - DECK_STONE_HEIGHT - DECK_GIRDER_HEIGHT / 2, cz],
+      [span.length, DECK_GIRDER_HEIGHT, width],
       right,
       [0, 1, 0],
       normal,
     );
 
     for (const side of [-1, 1] as const) {
-      // Two running rails, sunk a hair into the deck and standing proud on top.
+      // Each rail is a wider sole plate under a narrower running head.
       const railOffset = side * RAIL_GAUGE;
+      const railX = cx + span.nx * railOffset;
+      const railZ = cz + span.nz * railOffset;
       builder.orientedBox(
         'metal',
-        [
-          cx + span.nx * railOffset,
-          deckY + RAIL_HEIGHT / 2 - RAIL_SINK / 2,
-          cz + span.nz * railOffset,
-        ],
-        [span.length, RAIL_HEIGHT + RAIL_SINK, RAIL_WIDTH],
+        [railX, deckY + RAIL_BASE_HEIGHT / 2 - RAIL_SINK / 2, railZ],
+        [span.length, RAIL_BASE_HEIGHT + RAIL_SINK, RAIL_BASE_WIDTH],
+        right,
+        [0, 1, 0],
+        normal,
+      );
+      const headBottom = deckY + RAIL_BASE_HEIGHT - RAIL_HEAD_SINK;
+      builder.orientedBox(
+        'metal',
+        [railX, (headBottom + deckY + RAIL_HEIGHT) / 2, railZ],
+        [span.length, deckY + RAIL_HEIGHT - headBottom, RAIL_WIDTH],
         right,
         [0, 1, 0],
         normal,
       );
 
-      // A low parapet reads as a viaduct edge without closing the deck view.
+      // A dark parapet edge frames the pale deck top, with a metal coping.
       const parapetOffset = side * (width / 2 - PARAPET_INSET - PARAPET_THICKNESS / 2);
+      const parapetX = cx + span.nx * parapetOffset;
+      const parapetZ = cz + span.nz * parapetOffset;
       builder.orientedBox(
-        'stone',
-        [
-          cx + span.nx * parapetOffset,
-          deckY + PARAPET_HEIGHT / 2 - PARAPET_SINK,
-          cz + span.nz * parapetOffset,
-        ],
+        'paintedWood',
+        [parapetX, deckY + PARAPET_HEIGHT / 2 - PARAPET_SINK, parapetZ],
         [span.length, PARAPET_HEIGHT, PARAPET_THICKNESS],
+        right,
+        [0, 1, 0],
+        normal,
+      );
+      builder.orientedBox(
+        'metal',
+        [parapetX, deckY + PARAPET_HEIGHT + PARAPET_CAP_HEIGHT / 2 - PARAPET_SINK, parapetZ],
+        [span.length, PARAPET_CAP_HEIGHT, PARAPET_THICKNESS + PARAPET_CAP_OVERHANG * 2],
         right,
         [0, 1, 0],
         normal,
@@ -359,58 +402,119 @@ function emitTrain(builder: MeshBuilder, plan: PlacePlan): void {
   const underframeTop = railTop + TRAIN_UNDERFRAME_HEIGHT;
   const bodyBottom = underframeTop;
   const bodyTop = bodyBottom + TRAIN_BODY_HEIGHT;
+  const halfWidth = TRAIN_BODY_HALF_WIDTH;
+  const carriageHalf = TRAIN_CARRIAGE_LENGTH / 2;
+  const carriageCentre = TRAIN_GAP / 2 + carriageHalf;
 
-  builder.orientedBox(
-    'metal',
-    [frame.x, railTop + TRAIN_UNDERFRAME_HEIGHT / 2, frame.z],
-    [TRAIN_LENGTH - 0.2, TRAIN_UNDERFRAME_HEIGHT, TRAIN_UNDERFRAME_HALF_WIDTH * 2],
-    right,
-    [0, 1, 0],
-    normal,
-  );
-  builder.orientedBox(
-    'roof',
-    [frame.x, bodyBottom + TRAIN_BODY_HEIGHT / 2, frame.z],
-    [TRAIN_LENGTH, TRAIN_BODY_HEIGHT, TRAIN_BODY_HALF_WIDTH * 2],
-    right,
-    [0, 1, 0],
-    normal,
-  );
-  builder.orientedBox(
-    'metal',
-    [frame.x, bodyTop + TRAIN_ROOF_HEIGHT / 2, frame.z],
-    [TRAIN_LENGTH - 0.3, TRAIN_ROOF_HEIGHT, TRAIN_ROOF_HALF_WIDTH * 2],
-    right,
-    [0, 1, 0],
-    normal,
-  );
+  /** World point from along-track, height and lateral offsets. */
+  const at = (u: number, y: number, lateral: number): Vec3 => [
+    frame.x + right[0] * u + normal[0] * lateral,
+    y,
+    frame.z + right[2] * u + normal[2] * lateral,
+  ];
 
-  // Restrained lit window band on both long sides, centred on the body.
-  const band = TRAIN_WINDOWS * TRAIN_WINDOW_WIDTH + (TRAIN_WINDOWS - 1) * TRAIN_WINDOW_GAP;
-  const bandStart = -band / 2;
+  // Lit window band on both long sides of each carriage.
   const windowY0 = bodyBottom + TRAIN_WINDOW_BOTTOM;
   const windowY1 = windowY0 + TRAIN_WINDOW_HEIGHT;
-  for (const side of [-1, 1] as const) {
-    const lateral = side * (TRAIN_BODY_HALF_WIDTH + TRAIN_WINDOW_PROUD);
-    for (let i = 0; i < TRAIN_WINDOWS; i++) {
-      const along = bandStart + TRAIN_WINDOW_WIDTH / 2 + i * (TRAIN_WINDOW_WIDTH + TRAIN_WINDOW_GAP);
-      const u0 = along - TRAIN_WINDOW_WIDTH / 2;
-      const u1 = along + TRAIN_WINDOW_WIDTH / 2;
-      const at = (u: number, y: number): Vec3 => [
-        frame.x + frame.tx * u + normal[0] * lateral,
-        y,
-        frame.z + frame.tz * u + normal[2] * lateral,
-      ];
-      facingQuad(
-        builder,
-        'windowGlow',
-        at(u0, windowY0),
-        at(u1, windowY0),
-        at(u1, windowY1),
-        at(u0, windowY1),
+  const endWindowY0 = bodyBottom + TRAIN_END_WINDOW_BOTTOM;
+  const endWindowY1 = endWindowY0 + TRAIN_END_WINDOW_HEIGHT;
+
+  for (const carriage of [-1, 1] as const) {
+    const carriageU = carriage * carriageCentre;
+    const u0 = carriageU - carriageHalf;
+    const u1 = carriageU + carriageHalf;
+
+    // Underframe rails and a lighter body shell split into two carriages.
+    builder.orientedBox(
+      'metal',
+      at(carriageU, railTop + TRAIN_UNDERFRAME_HEIGHT / 2, 0),
+      [TRAIN_CARRIAGE_LENGTH - 0.12, TRAIN_UNDERFRAME_HEIGHT, TRAIN_UNDERFRAME_HALF_WIDTH * 2],
+      right,
+      [0, 1, 0],
+      normal,
+    );
+
+    // Body shell with open ends, closed by the end window and door panels.
+    for (const side of [-1, 1] as const) {
+      const lateral = side * halfWidth;
+      builder.quad(
+        'plaster',
+        at(u0, bodyBottom, lateral),
+        at(u1, bodyBottom, lateral),
+        at(u1, bodyTop, lateral),
+        at(u0, bodyTop, lateral),
         [normal[0] * side, 0, normal[2] * side],
       );
     }
+    builder.quad(
+      'plaster',
+      at(u0, bodyTop, -halfWidth),
+      at(u1, bodyTop, -halfWidth),
+      at(u1, bodyTop, halfWidth),
+      at(u0, bodyTop, halfWidth),
+      [0, 1, 0],
+    );
+    builder.quad(
+      'plaster',
+      at(u0, bodyBottom, -halfWidth),
+      at(u1, bodyBottom, -halfWidth),
+      at(u1, bodyBottom, halfWidth),
+      at(u0, bodyBottom, halfWidth),
+      [0, -1, 0],
+    );
+
+    for (const side of [-1, 1] as const) {
+      const lateral = side * (halfWidth + TRAIN_WINDOW_PROUD);
+      const expected: Vec3 = [normal[0] * side, 0, normal[2] * side];
+      facingQuad(
+        builder,
+        'windowGlow',
+        at(u0 + TRAIN_WINDOW_MARGIN, windowY0, lateral),
+        at(u1 - TRAIN_WINDOW_MARGIN, windowY0, lateral),
+        at(u1 - TRAIN_WINDOW_MARGIN, windowY1, lateral),
+        at(u0 + TRAIN_WINDOW_MARGIN, windowY1, lateral),
+        expected,
+      );
+    }
+
+    // Each carriage end carries a dark door panel and a lit end window.
+    for (const end of [-1, 1] as const) {
+      const faceU = end > 0 ? u1 : u0;
+      const expected: Vec3 = [right[0] * end, 0, right[2] * end];
+      const panel = (l0: number, l1: number, y0: number, y1: number): void =>
+        builder.quad(
+          'paintedWood',
+          at(faceU, y0, l0),
+          at(faceU, y0, l1),
+          at(faceU, y1, l1),
+          at(faceU, y1, l0),
+          expected,
+        );
+      facingQuad(
+        builder,
+        'windowGlow',
+        at(faceU, endWindowY0, -TRAIN_END_WINDOW_HALF),
+        at(faceU, endWindowY0, TRAIN_END_WINDOW_HALF),
+        at(faceU, endWindowY1, TRAIN_END_WINDOW_HALF),
+        at(faceU, endWindowY1, -TRAIN_END_WINDOW_HALF),
+        expected,
+      );
+      // Painted door panels fill the end face around the lit window.
+      panel(-halfWidth, halfWidth, bodyBottom, endWindowY0);
+      panel(-halfWidth, halfWidth, endWindowY1, bodyTop);
+      panel(-halfWidth, -TRAIN_END_WINDOW_HALF, endWindowY0, endWindowY1);
+      panel(TRAIN_END_WINDOW_HALF, halfWidth, endWindowY0, endWindowY1);
+    }
+
+    // Dark roof slab over each carriage, inset from the body ends.
+    builder.orientedBox(
+      'roof',
+      at(carriageU, bodyTop + TRAIN_ROOF_HEIGHT / 2, 0),
+      [TRAIN_CARRIAGE_LENGTH - 0.2, TRAIN_ROOF_HEIGHT, TRAIN_ROOF_HALF_WIDTH * 2],
+      right,
+      [0, 1, 0],
+      normal,
+    );
   }
 }
 
@@ -475,7 +579,8 @@ export function railwayProtection(plan: PlacePlan): ProtectedVolume[] {
 
   const bounds = deckPlanBounds(spans, railway.width);
   const bottom = deckBottom(plan);
-  const top = Math.max(railway.deckY + PARAPET_HEIGHT, trainTop(railway.deckY));
+  const parapetTop = railway.deckY + PARAPET_HEIGHT + PARAPET_CAP_HEIGHT - PARAPET_SINK;
+  const top = Math.max(parapetTop, trainTop(railway.deckY));
   const volumes: ProtectedVolume[] = [
     {
       id: 'railway-deck',
@@ -485,10 +590,8 @@ export function railwayProtection(plan: PlacePlan): ProtectedVolume[] {
   ];
 
   for (const station of railwayPierStations(plan)) {
-    const dx =
-      Math.abs(station.tx) * PIER_HALF_WIDTH + Math.abs(station.tz) * PIER_CAP_HALF_DEPTH;
-    const dz =
-      Math.abs(station.tz) * PIER_HALF_WIDTH + Math.abs(station.tx) * PIER_CAP_HALF_DEPTH;
+    const dx = Math.abs(station.tx) * PIER_HALF_WIDTH + Math.abs(station.tz) * PIER_CAP_HALF_DEPTH;
+    const dz = Math.abs(station.tz) * PIER_HALF_WIDTH + Math.abs(station.tx) * PIER_CAP_HALF_DEPTH;
     volumes.push({
       id: `railway-pier-${station.index}`,
       min: { x: station.x - dx, y: 0, z: station.z - dz },
